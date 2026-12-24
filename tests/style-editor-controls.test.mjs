@@ -21,7 +21,21 @@ test("ползунки редактора под палец: полоса наж
   // (speed.md: иначе браузер пересчитывает стили всех потомков на каждый кадр).
   assert.match(css, /@property --slp \{ syntax: "<number>"; inherits: false; initial-value: 0; \}/);
   assert.match(rule(".fs-slf"), /transform: scaleX\(var\(--slp\)\)/);
-  assert.match(rule(".fs-slk"), /transform: translateX\(calc\(var\(--slp\) \* 100%\)\)/);
+  // Ручка — свой блок 28 px, сдвиг считается от ширины дорожки (100cqw). Слой во всю дорожку, сдвинутый вбок, делал
+  // панель шире себя: на iPhone её забирала боковая прокрутка, и ползунок отпускал палец (Mi 2026-12-24: «захватывается
+  // буквально на секунду, передвигается и всё… и всё поле плавает»).
+  assert.match(rule(".fs-slk"), /left: 0; top: 8px; width: 28px; height: 28px; transform: translateX\(calc\(var\(--slp\) \* \(100cqw - 28px\)\)\)/);
+  assert.doesNotMatch(rule(".fs-slk"), /right:/);
+  assert.match(rule(".fs-slt"), /container-type: inline-size/);
+  // Дорожка забирает палец целиком и держит его с первого касания, как одобренный ползунок «Вида кадра»; панель вбок
+  // не прокручивается вовсе.
+  assert.match(rule(".fs-slt"), /touch-action: none/);
+  assert.match(rule(".fs-body"), /overflow-x: hidden; overflow-y: auto/);
+  const down = js.slice(js.indexOf('root.addEventListener("pointerdown", (e) => {\n      const box = e.target.closest(".fs-slt")'));
+  assert.match(down.slice(0, 900), /box\.setPointerCapture\(sl\.id\)/, "захват пальца с первого касания");
+  // У арабского слоя нет «Между буквами»: ни кадр, ни ролик не раздвигают арабские буквы, а ползунок, который ничего не
+  // меняет, выглядит сломанным.
+  assert.match(js, /\[data-r="fx\.spacing"\]'\)\?\.closest\("\.fs-sl"\)\.classList\.toggle\("hidden", layerLang\(\) === "ar"\)/);
   // Нажатие на дорожку ставит значение при отпускании, а не при касании: прокрутка панели пальцем не меняет настройку.
   assert.match(js, /root\.addEventListener\("pointerup", \(e\) => end\(e, true\)\)/);
   assert.match(js, /function slFill\(inp\) \{/);

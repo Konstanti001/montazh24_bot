@@ -12,7 +12,7 @@ import { pushBack } from "./backstack.js";
 import {
   AYAH, CARD_TEXT, LANG_NAMES, SCRIPT, TR_PLACES, TR_PLACE_Y,
   S, STD_ID, STD_NAME, clone, esc, fillStyle, standardStyle, fontOf, has, lineCss, lineTransform, lookStyle, paint, paintTitle, saved, titleLayer, trLayer,
-} from "./subsettings.js?v=20261224fx";
+} from "./subsettings.js?v=20261224sl";
 import {
   OUTLINE_PRESETS, TF_KEYS, TF_NEUTRAL, TRANSFORM_PRESETS,
   anchorOf, anchorPlace, pullRoom, scaleRoom, applyLookToLayer, dragHandle, formLabel, handleLabel, skewAxis, snapAngle, lineBox, presetAnim, transformIdOf, transformOf,
@@ -75,8 +75,8 @@ const LOOK_TABS = [["text", "Текст"], ["outline", "Обводка"], ["box"
 const TF = [
   ["scaleX", "Ширина", 60, 150, 1, "%"],
   ["scaleY", "Высота", 60, 150, 1, "%"],
-  ["slant", "Наклон ↔", -25, 25, 1, "°"],
-  ["skewY", "Наклон ↕", -25, 25, 1, "°"],
+  ["slant", "Наклон ↔\uFE0E", -25, 25, 1, "°"],
+  ["skewY", "Наклон ↕\uFE0E", -25, 25, 1, "°"],
   ["tilt", "3D вверх/вниз", -70, 70, 1, "°"],
   ["turn", "3D влево/вправо", -70, 70, 1, "°"],
   ["rotate", "Поворот", -180, 180, 1, "°"],
@@ -102,7 +102,7 @@ function loadCss() {
   cssReady = new Promise((res) => {
     const link = document.createElement("link");
     link.rel = "stylesheet";
-    link.href = new URL("./fontstudio.css?v=20261224fx", import.meta.url).href;
+    link.href = new URL("./fontstudio.css?v=20261224sl", import.meta.url).href;
     link.onload = link.onerror = () => res();
     document.head.append(link);
   });
@@ -227,7 +227,7 @@ const HTML = `
     </div>
     <div data-pane="tf" class="hidden">
       <div class="fs-tfp" data-fs="tfPresets">${TRANSFORM_PRESETS.map((p) => `<button type="button" data-tp="${p.id}"><span><b>Аа</b></span><small>${p.title}</small></button>`).join("")}</div>
-      <div class="fs-legend" aria-label="Рычажки на плашке"><span class="c-y">поворот</span><span class="c-c">размер</span><span class="c-g">ширина и высота</span><span class="c-p">наклоны</span><span class="c-b">3D ↔</span><span class="c-v">3D ↕</span></div>
+      <div class="fs-legend" aria-label="Рычажки на плашке"><span class="c-y">поворот</span><span class="c-c">размер</span><span class="c-g">ширина и высота</span><span class="c-p">наклоны</span><span class="c-b">3D ↔&#xFE0E;</span><span class="c-v">3D ↕&#xFE0E;</span></div>
       <button type="button" class="fs-reset" data-fs="tfReset">Выровнять текст</button>
       <details class="fs-more"><summary>Тонкие настройки</summary>
         <div class="fs-grid">${TF.map((x) => slider("tf", x)).join("")}
@@ -2031,6 +2031,9 @@ export async function openFontStudio(opts = {}) {
     q("trLangSeg").innerHTML = Object.entries(LANG_NAMES).filter(([k]) => k !== lang()).map(([k, t]) => `<button type="button" data-tl="${k}" class="${k === trLang() ? "on" : ""}">${t}</button>`).join("");
     q("trLangSeg").querySelectorAll("button").forEach((b) => (b.onclick = () => { V.trLang = b.dataset.tl; fillPanes(); draw(); if (V.open === "presets") renderCards(); }));
     q("trLangRow").classList.toggle("hidden", Boolean(opts.ayah)); // a Quran reel has its translation chosen on the page
+    // Arabic letters are joined: neither the frame nor the reel puts spacing inside an Arabic word (ass.ts `\\fsp0`), so
+    // a layer of Arabic has no «Между буквами»: a slider that changes nothing reads as a broken one.
+    root.querySelector('[data-r="fx.spacing"]')?.closest(".fs-sl").classList.toggle("hidden", layerLang() === "ar");
     layAgain();
     all(".fs-slt input").forEach(slFill);
   }
@@ -2094,8 +2097,11 @@ export async function openFontStudio(opts = {}) {
     box.querySelector(".fs-slk").style.setProperty("--slp", v);
   }
   /*
-   * Sliders under a finger. The panel scrolls up and down, so a slider takes only a sideways move (touch-action: pan-y):
-   * a tap anywhere on the track puts the knob there, a drag carries it; a knob taken by itself does not jump.
+   * Sliders under a finger: a tap anywhere on the track puts the knob there, a drag carries it; a knob taken by itself
+   * does not jump. The track takes the finger whole (touch-action: none) and holds it to the end (pointer capture from
+   * the first touch): with the browser free to scroll, an iPhone took the finger away after a moment (Mi 2026-12-24:
+   * «захватывается буквально на секунду, передвигается и всё»). The panel still scrolls up and down from a track: a
+   * finger that starts along the height moves the panel by script, and the slider keeps its value.
    */
   {
     const KNOB = 28;
@@ -2113,17 +2119,23 @@ export async function openFontStudio(opts = {}) {
       if (!box || e.button > 0 || sl) return;
       const inp = box.querySelector("input"), r = box.getBoundingClientRect();
       const at = r.left + KNOB / 2 + (Number(box._p) || 0) * (r.width - KNOB);
-      sl = { id: e.pointerId, inp, box, x: e.clientX, y: e.clientY, on: false, off: Math.abs(e.clientX - at) <= 22 ? at - e.clientX : 0 };
+      const body = box.closest(".fs-body");
+      sl = { id: e.pointerId, inp, box, x: e.clientX, y: e.clientY, on: false, off: Math.abs(e.clientX - at) <= 22 ? at - e.clientX : 0, body, top: body ? body.scrollTop : 0, scroll: false };
+      try { box.setPointerCapture(sl.id); } catch { /* a pointer that is already gone */ }
     });
     root.addEventListener("pointermove", (e) => {
       if (!sl || e.pointerId !== sl.id) return;
+      if (sl.scroll) { sl.body.scrollTop = sl.top - (e.clientY - sl.y); return; }
       if (!sl.on) {
-        // a finger that goes up or down is scrolling the panel: the slider waits for a sideways move
-        const dx = Math.abs(e.clientX - sl.x);
-        if (dx < 4 || dx < Math.abs(e.clientY - sl.y)) return;
+        const dx = Math.abs(e.clientX - sl.x), dy = Math.abs(e.clientY - sl.y);
+        // The finger is on a slider, so a sideways move of 4 px takes the knob, however the finger wobbles. Only a move
+        // that goes plainly up or down (10 px, twice as far as sideways) scrolls the panel, if it has where to scroll.
+        if (dx < 4) {
+          if (dy >= 10 && dy > dx * 2 && sl.body && sl.body.scrollHeight > sl.body.clientHeight + 1) { sl.scroll = true; sl.body.scrollTop = sl.top - (e.clientY - sl.y); }
+          return;
+        }
         sl.on = true;
         sl.box.classList.add("drag");
-        try { sl.box.setPointerCapture(sl.id); } catch { /* a pointer that is already gone */ }
       }
       put(sl.inp, e.clientX + sl.off);
     });
@@ -2132,7 +2144,8 @@ export async function openFontStudio(opts = {}) {
       const g = sl;
       sl = null;
       g.box.classList.remove("drag");
-      if (tap && !g.on && Math.hypot(e.clientX - g.x, e.clientY - g.y) < 8) { put(g.inp, e.clientX); haptic(); }
+      try { g.box.releasePointerCapture(g.id); } catch { /* released by itself */ }
+      if (tap && !g.on && !g.scroll && Math.hypot(e.clientX - g.x, e.clientY - g.y) < 8) { put(g.inp, e.clientX); haptic(); }
     };
     root.addEventListener("pointerup", (e) => end(e, true));
     root.addEventListener("pointercancel", (e) => end(e, false));
