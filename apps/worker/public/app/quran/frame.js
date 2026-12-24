@@ -787,7 +787,8 @@ export function initFrame(H) {
       if (a.y == null) return `data-z="${a.z}" data-p="1" data-inner="1" style="${a.z === "top" ? "top:10%" : "bottom:10%"}`;
       return `data-z="${a.z}" data-p="1" style="${a.z === "top" ? `top:${(a.y * 100).toFixed(2)}%` : `bottom:${((1 - a.y) * 100).toFixed(2)}%`}`;
     };
-    const fmt = l.page.label || "name";
+    // Как написана подпись: вариант, выбранный у неё самой («Нумерация», Mi 2026-12-24), иначе как задумано в виде.
+    const fmt = (p.labelFmt && smp.label[p.labelFmt] ? p.labelFmt : "") || l.page.label || "name";
     const label = p.label && pv.label.size ? smp.label[fmt] : "";
     const lz = label ? zoneOf(l, p, "label") : "";
     const labIn = lz === "ayah" ? (pv.label.place === "above" ? "above" : "below") : "";

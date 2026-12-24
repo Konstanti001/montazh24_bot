@@ -347,7 +347,7 @@ body.picking #app .hdr .hv { opacity: 0; transition: opacity .12s ease; }
 #app .cr-knob::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .5); transition: transform .15s; }
 #app .cr-track.drag .cr-knob::after { transform: scale(1.45); }
 #app .cr-time { flex: none; min-width: 24px; margin-left: 7px; height: 22px; font-size: 11px; font-weight: 600; line-height: 22px; text-align: right; color: #fff; font-variant-numeric: tabular-nums; text-shadow: 0 1px 2px rgba(0, 0, 0, .7); }
-/* Вспышка ▶ / ❚❚ по нажатию на кадр, как в Reels. */
+/* Вспышка ▶ / ❚❚ в середине кадра: с клавиатуры (Enter на карточке). Пальцем звук включает только ▶ (Mi 2026-12-24). */
 #app .cr-flash { left: 50%; top: 46%; width: 54px; height: 54px; margin: -27px 0 0 -27px; border-radius: 50%; display: grid; place-items: center; background: rgba(0, 0, 0, .45); opacity: 0; pointer-events: none; }
 #app .cr-flash svg { width: 22px; height: 22px; fill: #fff; }
 #app .cr-flash.go { animation: q1-flash .6s ease backwards; }
@@ -550,12 +550,15 @@ body.picking .drum .dx { opacity: 1; transform: none; transition-delay: .36s; }
 #app .menu .sep { height: 8px; background: rgba(0, 0, 0, .28); }
 #app .menu .cap { padding: 8px 16px 6px; font-size: 12px; letter-spacing: .04em; text-transform: uppercase; color: var(--hint); }
 #app .menu .red { color: #FF6B5E; }
-/* «Вид» надписи на кадре (screen.js viewMenu): список с примерами тем же шрифтом и знаки номера. Строка 52 px (пример и
+/* Меню «Шрифт», «Нумерация», «Знак» у надписи на кадре (screen.js viewMenu): список с примерами тем же шрифтом и знаки номера. Строка 52 px (пример и
    название под ним), список прокручивается сам и показывает половину шестой строки: видно, что он длиннее. */
 #app .menu.vm { width: 264px; }
 #app .menu.vm .vm-list { max-height: 288px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
 #app .menu.vm .vm-list::-webkit-scrollbar { display: none; }
 #app .menu.vm .vm-list button { min-height: 52px; }
+/* «Нумерация»: в строке один пример, без названия под ним, строка 44 px (наименьшая зона нажатия по HIG). */
+#app .menu.vm .vm-lab button { min-height: 44px; }
+#app .menu.vm .vm-lab .vm-s { font-size: 16px; }
 #app .menu.vm .vm-s { display: block; max-width: 188px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 18px; line-height: 1.3; font-weight: 400; color: #fff; }
 /* Арабский пример не обрезаем: у Amiri Quran и Мусхафа высокие огласовки, строка под них выше. */
 #app .menu.vm .vm-s.ar { overflow: visible; font-size: 22px; line-height: 38px; height: 38px; text-align: left; }
