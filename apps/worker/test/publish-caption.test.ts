@@ -79,7 +79,8 @@ test("описание по шаблону: сура и мысль, источн
   assert.doesNotMatch(quranPost(job({ ayahs: [{ key: "2:282", n: 1, ar: "x", tr: "слово ".repeat(100) }] }), "ch")!.description, /слово/, "длинный аят не режем");
   assert.doesNotMatch(quranPost(job({ read: "tr" }), "ch")!.description, /Чтец/);
   assert.doesNotMatch(quranPost(job({ reciter: "own.abc123", reciterTitle: { ru: "Неизвестный исполнитель 2", ar: "" } }), "ch")!.description, /Чтец/, "пустая метка файла — не имя");
-  assert.match(quranPost(job({ reciter: "own.abc123", reciterTitle: { ru: "Идрис Абкар", ar: "x" } }), "ch")!.description, /Чтец: Идрис Абкар/);
+  for (const none of ["قارئ غير معروف", "القارئ غير معروف", "قارىء مجهول", "Unknown reciter"]) assert.doesNotMatch(quranPost(job({ reciter: "own.abc123", reciterTitle: { ru: none, ar: "" } }), "ch")!.description, /Чтец/, `«${none}» — тоже не имя`);
+  for (const name of ["Идрис Абкар", "محمد صديق المنشاوي", "القارئ إدريس أبكر"]) assert.ok(quranPost(job({ reciter: "own.abc123", reciterTitle: { ru: name, ar: "x" } }), "ch")!.description.includes(`Чтец: ${name}`), name);
   assert.match(quranPost(job({ tafsir: { slug: "tafsir-as-saadi-russian", text: "Смысл." } }), "ch")!.description, /\nТафсир ас-Саади\n/);
   assert.equal(quranPost({ text_spec: null }, "ch"), null);
   assert.equal(quranPost({ text_spec: '{"text":"x"}' }, "ch"), null);
