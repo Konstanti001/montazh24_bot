@@ -7,6 +7,7 @@
 import { initTelegramWindow } from "../tgwindow.js";
 import { goPage, setPageBack } from "../backstack.js";
 import { authHeader, webLogin, webReady } from "../webpass.js";
+import { DAY_TIMES, dayTimes, listTimes, ownTimes, perDay } from "./daytimes.js?v=20261224perday";
 
 const tg = window.Telegram?.WebApp;
 initTelegramWindow(tg);
@@ -192,7 +193,7 @@ async function showNewTopics() {
     + `<label class="li"><span class="nm">Закончить на суре</span><select id="eSurah">${opt(surahs, till)}</select></label></div>`
     + `<div class="note" id="tNote"></div>`
     + reciterRow(M)
-    + `<div class="sec">Расписание</div><div class="grp">${planRows(M.defaults.times[0])}`
+    + `<div class="sec">Расписание</div><div class="grp">${planRows(M.defaults.times)}`
     + `<a class="li" href="/app/publish/?from=factory"><span class="nm">Площадки</span><span class="val">${esc(to)}</span>${chev}</a></div>`
     + `<div class="sec">Выход</div><div class="grp">${toggle("nCheck", true, "Проверка перед выходом", "ролик выходит только после вашего «да»")}</div>`
     + `<button type="button" id="create" class="make">Дальше: выбрать вид</button>`
@@ -208,18 +209,17 @@ async function showNewTopics() {
     $("sTopic").innerHTML = opt(list.map(([from, name], i) => { const till = (list[i + 1]?.[0] ?? last + 1) - 1; return [i, `${from}${till > from ? `–${till}` : ""} · ${name}`]; }), 0);
   };
   const paint = () => {
-    $("t2row").style.display = $("perDay").value === "2" ? "" : "none";
-    const p = place(), two = $("perDay").value === "2", days = Math.ceil(p.n / (two ? 2 : 1));
+    const p = place(), many = paintPlan(), days = Math.ceil(p.n / many);
     const same = threads.find((c) => c.status !== "done" && seq(c.settings.start) <= seq(p.end) && seq(p.start) <= seq(c.settings.end || { surah: 114, ayah: 6 }));
     $("tNote").innerHTML = !p.n ? '<span class="warn">Последняя сура стоит раньше первой.</span>'
-      : `${p.n} ${plural(p.n, "тема", "темы", "тем")} — столько же роликов. ${two ? "По два" : "По одному"} в день хватит на ${howLong(days)}.`
+      : `${p.n} ${plural(p.n, "тема", "темы", "тем")} — столько же роликов. ${perDay(many)} хватит на ${howLong(days)}.`
         + (same ? ` <span class="warn">Часть этих тем уже идёт в треде «${esc(same.name)}».</span>` : "");
   };
   fillTopics(); paint();
   $("sSurah").onchange = fillTopics;
   root.oninput = root.onchange = paint;
   $("create").onclick = async () => {
-    const p = place(); if (!p.n) return toast("Последняя сура стоит раньше первой");
+    const p = place(), bad = p.n ? planError() : "Последняя сура стоит раньше первой"; if (bad) return toast(bad);
     const reciter = $("nReciter").value || null;
     const st = { ...M.defaults, ...planOf(), ahead: TOPICS_AHEAD, start: p.start, end: p.e < 114 ? p.end : null, reciter, read: true, step: "ruku", stepN: 1, cut: "topics", auto: true, check: $("nCheck").checked, once: null, pick: false };
     const name = `Коран по темам: ${p.s === p.e ? M.surahs[p.s - 1].name : `суры ${p.s}–${p.e}`}`;
@@ -241,10 +241,25 @@ function reciterRow(M) {
   return `<div class="sec">Чтец</div><div class="grp"><label class="li wide"><span class="nm">Кто читает</span><select id="nReciter">${opt(M.reciters.map((r) => [r.id, r.title]), reciter)}</select></label></div>`;
 }
 const keepReciter = (reciter) => { try { localStorage.setItem(NEW_LAST, JSON.stringify({ reciter })); } catch { /* закрытое хранилище */ } };
-/** Строки расписания: сколько роликов в день и во сколько (`planOf` их читает). */
-const planRows = (t1, t2 = "20:00", perDay = 1) => `<label class="li"><span class="nm">Роликов в день</span><select id="perDay">${opt([[1, "1"], [2, "2"]], perDay)}</select></label>`
-  + `<label class="li"><span class="nm">Время выхода</span><input id="t1" type="time" value="${esc(t1)}" /></label>`
-  + `<label class="li" id="t2row"><span class="nm">Второй ролик</span><input id="t2" type="time" value="${esc(t2)}" /></label>`;
+/**
+ * Строки расписания: сколько роликов в день (Mi 2026-12-24: «там надо сделать выбор») и время каждого. Поменяли число —
+ * `paintPlan` ставит времена сам, а то, что владелец поставил своими руками, оставляет. `planOf` их читает.
+ */
+const planRows = (times) => `<label class="li wide"><span class="nm">Роликов в день</span><select id="perDay" data-was="${times.length}">${opt(DAY_TIMES.map((_, i) => [i + 1, i + 1]), times.length)}</select></label>`
+  + DAY_TIMES.map((_, i) => `<label class="li"><span class="nm"></span><input data-slot type="time" value="${esc(times[i] || "")}" /></label>`).join("");
+/** Времена, которые стоят в форме; стёртое время — снова наше. */
+const slotsOf = (n) => { const v = [...root.querySelectorAll("[data-slot]")].slice(0, n).map((x) => x.value); return v.every(Boolean) ? v : dayTimes(n, v.filter(Boolean)); };
+/** Показывает столько времён, сколько роликов в день, и отдаёт это число. */
+function paintPlan() {
+  const sel = $("perDay"), n = Number(sel.value), was = Number(sel.dataset.was), slots = [...root.querySelectorAll("[data-slot]")];
+  if (n !== was) {
+    dayTimes(n, ownTimes(slotsOf(was))).forEach((t, i) => { slots[i].value = t; });
+    sel.dataset.was = n;
+  }
+  slots.forEach((x, i) => { const li = x.closest(".li"); li.hidden = i >= n; li.firstChild.textContent = n > 1 ? `${i + 1}-й ролик` : "Время выхода"; });
+  return n;
+}
+const planError = () => { const t = slotsOf(Number($("perDay").value)); return new Set(t).size < t.length ? "Два ролика стоят на одно время. Поменяйте одно из них" : ""; };
 function showThreads() {
   setPageBack(() => nav("/app/factory/"));
   return listView(({ cycles }) => {
@@ -290,7 +305,7 @@ async function showNewThread() {
     + `<label class="li"><span class="nm">На аяте</span><input id="eAyah" type="number" inputmode="numeric" min="1" max="286" value="" placeholder="конец" /></label>`
     + `<label class="li"><span class="nm">Нарезка</span><select id="nCut">${opt(CUTS.filter(([v]) => v !== "topics"), "ruku")}</select><select id="nStep" style="display:none">${opt(STEPS, d.step === "ayahs" ? String(d.stepN) : d.step)}</select></label></div>`
     + `<div class="note" id="cutNote"></div>`
-    + `<div class="sec">Расписание</div><div class="grp">${planRows(d.times[0])}`
+    + `<div class="sec">Расписание</div><div class="grp">${planRows(d.times)}`
     + `<label class="li"><span class="nm">Запас, дней</span><input id="ahead" type="number" inputmode="numeric" min="1" max="30" value="3" /></label>`
     + `<a class="li" href="/app/publish/?from=factory"><span class="nm">Площадки</span><span class="val">${esc(to)}</span>${chev}</a></div>`
     + `<div id="autoPart"><div class="sec">Выход</div><div class="grp">`
@@ -301,7 +316,7 @@ async function showNewThread() {
     + `<div class="note">После вида тред запустится сам.</div>`;
   let read = true;
   const paint = () => {
-    $("t2row").style.display = $("perDay").value === "2" ? "" : "none";
+    paintPlan();
     $("eAyah").disabled = !$("eSurah").value;
     $("nCut").style.display = read ? "" : "none"; $("nStep").style.display = read ? "none" : "";
     $("autoPart").style.display = read ? "" : "none";
@@ -328,7 +343,7 @@ async function showNewThread() {
     const st = { ...d, ...ayahsOf(M), ...planOf(), reciter: $("nReciter").value || null, read, once: null, pick: false };
     if (read) Object.assign(st, cutOf($("nCut").value), { step: "ruku", auto: $("nAuto").checked, check: $("nCheck").checked });
     else { const v = $("nStep").value; Object.assign(st, { step: v === "ruku" || v === "themes" ? v : "ayahs", stepN: v === "ruku" || v === "themes" ? 1 : Number(v), auto: false }); }
-    const bad = ayahsError(M, st); if (bad) return toast(bad);
+    const bad = ayahsError(M, st) || planError(); if (bad) return toast(bad);
     keepReciter(st.reciter);
     $("create").disabled = true;
     try { const c = await api("/factory/cycles", { method: "POST", body: JSON.stringify({ name, settings: st }) }); HOME = null; goPage(`/app/quran/?cycle=${encodeURIComponent(c.id)}&tpl=1`); }
@@ -358,7 +373,7 @@ function ayahsError(M, st) {
 }
 /** Расписание: время выхода — часы этого телефона, в «Публикациях» ролики стоят по нему же (Mi 2026-12-22). */
 const planOf = () => ({
-  times: $("perDay").value === "2" ? [$("t1").value || "12:00", $("t2").value || "20:00"] : [$("t1").value || "12:00"],
+  times: slotsOf(Number($("perDay").value)).sort(),
   tz: -new Date().getTimezoneOffset(), ahead: Number($("ahead")?.value) || 7,
 });
 
@@ -502,7 +517,7 @@ function roadHtml(c, pipe, M) {
   const k = c.counts, fresh = c.status === "draft", read = !!c.settings.read;
   const lane = pipe?.lanes?.[c.id] || { queued: 0, hold: 0, nextAt: null };
   const reciter = M?.reciters.find((r) => r.id === c.reciter)?.title || "";
-  const times = c.settings.times.join(" и ");
+  const times = listTimes(c.settings.times);
   const step = (mk, title, sub, href, pill = "") => `<${href ? `a href="${href}"` : "div"} class="rs"><i class="mk ${mk}"></i><span class="nm">${title}<small>${sub}</small></span>${pill || (href ? chev : "")}</${href ? "a" : "div"}>`;
   const todo = k.check + k.failed;
   const posts = fresh ? ["", "появятся после запуска"]
@@ -595,7 +610,7 @@ async function showCycle(id) {
       // Mi 2026-12-22: «чтобы этот перевод не терять и не тратить дальше токены».
       + `<label class="li"><span class="nm">Сначала из библиотеки<small>если книгу к этим аятам уже читали и нужное в ней есть, ИИ не читает и не переводит её снова</small></span><input id="lib" type="checkbox"${s.lib === false ? "" : " checked"} /></label>`) + `</div>`
     + fold("plan", "Расписание",
-      planRows(s.times[0], s.times[1], s.times.length)
+      planRows(s.times)
       + `<label class="li"><span class="nm">Запас, дней</span><input id="ahead" type="number" inputmode="numeric" min="1" max="30" value="${s.ahead}" /></label>`
       + `<div id="autoPart">` + toggle("auto", s.auto, "Автомонтаж", "тред сам собирает ролики и ставит их в очередь")
       + toggle("check", s.check !== false, "Проверка перед выходом", "ролик выходит только после вашего «да»") + `</div>`
@@ -614,7 +629,7 @@ async function showCycle(id) {
     const lv = M.levels.find((l) => l.id === $("level").value), mode = M.modes.find((m) => m.id === $("mode").value);
     $("modeAbout").textContent = [mode?.about, lv ? `Зритель: ${lv.title.toLowerCase()}, ${lv.about}` : ""].filter(Boolean).join(". ");
     $("lessonPart").style.display = mode?.tags.some((t) => t.id === LESSON) ? "" : "none";
-    $("t2row").style.display = $("perDay").value === "2" ? "" : "none";
+    const many = paintPlan();
     $("eAyah").disabled = !$("eSurah").value;
     const read = $("kind").value === "read";
     for (const elId of ["tfPart", "booksPart", "stepRow", "stepNote"]) $(elId).style.display = read ? "none" : "";
@@ -632,7 +647,7 @@ async function showCycle(id) {
     $("sum-kind").textContent = read ? "Только чтение" : mode?.title || "";
     $("sum-ayahs").textContent = topics ? `вышло ${c.counts.out} из ${c.topics?.total ?? 0}` : `${M_NAME(Number($("sSurah").value))} ${$("sAyah").value || 1} – ${eS ? `${M_NAME(eS)} ${$("eAyah").value || M.surahs[eS - 1].ayahs}` : "конец Корана"}`;
     $("sum-books").textContent = `${n} ${plural(n, "книга", "книги", "книг")}`;
-    $("sum-plan").textContent = `${$("perDay").value === "2" ? `${$("t1").value} и ${$("t2").value}` : $("t1").value} · запас ${$("ahead").value || 7} дн.${read && !topics && $("auto").checked ? " · автомонтаж" : ""}`;
+    $("sum-plan").textContent = `${many > 2 ? `${many} в день` : listTimes(planOf().times)} · запас ${$("ahead").value || 7} дн.${read && !topics && $("auto").checked ? " · автомонтаж" : ""}`;
   };
   let tags = new Set(s.tags || []);
   const paintTags = () => {
@@ -696,7 +711,7 @@ async function showCycle(id) {
     const st = collect();
     if (!st.read && booksTouched && !st.books.length) return toast("Отметьте хотя бы одну книгу");
     if (st.books.length > 8) return toast("Не больше восьми книг");
-    const bad = ayahsError(M, st); if (bad) return toast(bad);
+    const bad = ayahsError(M, st) || planError(); if (bad) return toast(bad);
     if (!c.hasTemplate && fresh) toast("Настройки сохранены. Теперь выберите вид: тред запустится после этого");
     $("save").disabled = true;
     try {
