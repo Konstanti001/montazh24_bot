@@ -153,6 +153,16 @@ export async function stuckPosts(env: Env, ms: number): Promise<Post[]> {
   const r = await env.DB.prepare(`SELECT * FROM factory_posts WHERE state = 'preparing' AND updated_at < ? ORDER BY updated_at LIMIT 10`).bind(Date.now() - ms).all<PostRow>();
   return r.results.map(postOf);
 }
+/** A reel whose build was cut off before it got its job (a deploy, a crash): its thread takes the post again. */
+export async function freeStuckBuilds(env: Env, ms: number): Promise<void> {
+  const now = Date.now();
+  await env.DB.prepare(`UPDATE factory_posts SET state = 'review', updated_at = ? WHERE state = 'rendering' AND updated_at < ?`).bind(now, now - ms).run();
+}
+/** The thread has made the reel of these very ayahs already: it waits for its time or is out. */
+export async function unitMade(env: Env, cycleId: string, u: { surah: number; from: number; to: number }): Promise<boolean> {
+  return Boolean(await env.DB.prepare(`SELECT 1 AS x FROM factory_posts WHERE cycle_id = ? AND surah = ? AND ayah_from = ? AND ayah_to = ? AND state IN ('rendering', 'ready', 'published') LIMIT 1`)
+    .bind(cycleId, u.surah, u.from, u.to).first());
+}
 
 /** Posts that may be thrown away and made anew: not sent to be made and not out. */
 export const REDO_STATES: readonly PostState[] = ["preparing", "review", "voiced", "failed", "skipped"];

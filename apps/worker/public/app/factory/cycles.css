@@ -7,7 +7,9 @@ body { background: #08080A; padding-bottom: var(--tg-bottom); }
 .fzp { max-width: 560px; margin: 0 auto; padding: 8px 16px 32px; font: 17px/1.3 -apple-system, system-ui, "SF Pro Text", "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
 .fzp button, .fzp a.li, .fzp a.cell, .fzp a.rs { display: block; width: auto; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; font: inherit; color: inherit; text-align: left; text-decoration: none; cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
 .fzp label { margin: 0; font-size: inherit; }
-.fzp h1 { margin: 12px 4px 4px; font-size: 28px; line-height: 1.2; font-weight: 700; letter-spacing: -.01em; overflow-wrap: anywhere; }
+/* Скрытая строка остаётся скрытой: раскладка .li ниже точнее правила браузера для [hidden]. */
+.fzp [hidden] { display: none !important; }
+.fzp h1 { margin: 12px 4px 4px; font-size: 28px; line-height: 1.2; font-weight: 700; letter-spacing: -.01em; overflow-wrap: anywhere; text-wrap: balance; }
 .fzp h1 + .grp, .fzp h1 + .road { margin-top: 12px; }
 .fzp .lead { margin: 0 4px 16px; font-size: 15px; line-height: 1.4; color: var(--hint); }
 .fzp .sec { padding: 20px 4px 6px; font-size: 13px; letter-spacing: .04em; text-transform: uppercase; color: var(--hint); }
@@ -35,6 +37,9 @@ body { background: #08080A; padding-bottom: var(--tg-bottom); }
 .fzp .li input[type="text"], .fzp .li input[type="number"], .fzp .li input[type="time"], .fzp .li select {
   flex: 1; min-width: 0; width: auto; height: 36px; margin: 0; padding: 0; border: 0; outline: 0; border-radius: 0; background: none; color: var(--text); font: inherit; text-align: right; -webkit-appearance: none; appearance: none; }
 .fzp .li select { text-align-last: right; color: var(--accent-light); }
+/* Длинное значение (тема, имя чтеца): подпись занимает своё, остальное место — значению; не влезло — многоточие. */
+.fzp .li.wide .nm { flex: none; }
+.fzp .li select { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fzp .li select option { color: #111; }
 .fzp .li input[type="number"] { flex: none; width: 76px; font-variant-numeric: tabular-nums; }
 .fzp .li input[type="time"] { flex: none; width: 96px; color: var(--accent-light); color-scheme: dark; }

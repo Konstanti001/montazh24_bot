@@ -47,6 +47,8 @@ const M_NAME = (n) => NAMES[n - 1] || `Сура ${n}`;
 const TALKS = [[0, "сколько нужно теме"], [30, "30 секунд"], [60, "1 минута"], [90, "1,5 минуты"], [120, "2 минуты"], [180, "3 минуты"]];
 const isOnce = (c) => !!c.settings?.once;
 const isPick = (c) => !!c.settings?.pick;
+/** «Коран по темам» (Mi 2026-12-24): тред чтения, где одна короткая тема — один ролик. У него свой раздел. */
+const isTopics = (c) => !isOnce(c) && !isPick(c) && !!c.settings?.read && c.settings.cut === "topics";
 const ONCE_LAST = "factoryOnce";
 const opt = (list, cur) => list.map(([v, t]) => `<option value="${esc(v)}"${String(v) === String(cur) ? " selected" : ""}>${esc(t)}</option>`).join("");
 /** Куда ведёт строка треда или ролика: сначала вид, если его ещё нет, потом лента. */
@@ -55,6 +57,8 @@ const feedUrl = (c) => `/app/quran/?cycle=${encodeURIComponent(c.id)}${c.hasTemp
 // ---------- значки (тонкая линия, 24 px) ----------
 const svg = (d) => `<span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24">${d}</svg></span>`;
 const IC = {
+  // Четырёхконечная звезда — наш знак короткой темы (SRC_MARK.qul в quran/themes.js).
+  topics: svg('<path d="M12 2.4 15 9l6.6 3-6.6 3-3 6.6L9 15l-6.6-3L9 9z"/><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"/>'),
   threads: svg('<rect x="8" y="3.5" width="11.5" height="14.5" rx="2.5"/><path d="M4.5 7.5v10.5a2.5 2.5 0 0 0 2.5 2.5h8"/>'),
   once: svg('<rect x="6" y="3.5" width="12" height="17" rx="2.5"/><path d="M10.5 9.6v4.8l4-2.4z"/>'),
   library: svg('<path d="M12 6.6C10.4 5.4 8.2 4.9 5 4.9v12.6c3.2 0 5.4.5 7 1.7 1.6-1.2 3.8-1.7 7-1.7V4.9c-3.2 0-5.4.5-7 1.7zM12 6.6v12.6"/>'),
@@ -84,10 +88,12 @@ function when(ms) {
 }
 const sum = (list, k) => list.reduce((n, c) => n + (c.counts[k] || 0), 0);
 function split(cycles) {
-  return { series: cycles.filter((c) => !isOnce(c)), onces: cycles.filter((c) => isOnce(c) && !isPick(c)), pick: cycles.find(isPick) || null };
+  return { topics: cycles.filter(isTopics), series: cycles.filter((c) => !isOnce(c) && !isTopics(c)), onces: cycles.filter((c) => isOnce(c) && !isPick(c)), pick: cycles.find(isPick) || null };
 }
 // «Назад» у каждого экрана одна: кнопка Telegram (в браузере — наша круглая, backstack.js). Своей в заголовке нет.
-const head = (title) => `<h1>${esc(title)}</h1>`;
+/** «Суры 78–114»: диапазон чисел не рвётся на тире. */
+const nb = (t) => esc(t).replace(/(\d)–(\d)/g, "$1\u2060–\u2060$2");
+const head = (title) => `<h1>${nb(title)}</h1>`;
 const bdg = (n) => (n ? `<span class="bdg" aria-label="на проверке ${n}">${n}</span>` : "");
 const chev = '<i class="chev"></i>';
 
@@ -96,7 +102,7 @@ function showHome() {
   // «Назад» ведёт на главную приложения и в браузере: там теперь всё приложение (Mi 2026-12-21), своя кнопка — backstack.js.
   setPageBack(() => goPage("/app/"));
   return listView(({ cycles, pipe }) => {
-    const { series, onces, pick } = split(cycles);
+    const { topics, series, onces, pick } = split(cycles);
     const check = sum(cycles, "check") + sum(cycles, "failed"), prep = sum(cycles, "preparing") + sum(cycles, "wait");
     const cell = (href, n, label, hot) => `<a class="cell${n ? (hot ? " hot" : "") : " zero"}" href="${href}"><b>${n ?? "—"}</b><span>${label}</span></a>`;
     // Что мешает выходу или когда ближайший ролик: одна строка под конвейером, без пояснений к самим счётчикам.
@@ -112,6 +118,7 @@ function showHome() {
       + (notes.length ? `<div class="note">${notes.join(" · ")}</div>` : "") + (warn ? `<div class="note">${state}</div>` : "")
       // Алгоритмы (слово Mi): что выбрал, то и открылось своим разделом. Справа — сколько постов ждёт проверки.
       + `<div class="sec">Алгоритмы</div><div class="grp">`
+      + `<a class="li big" href="?s=topics">${IC.topics}<span class="nm">Коран по темам<small>одна тема — один короткий ролик</small></span>${bdg(topics.reduce((n, c) => n + topicsWait(c, pipe), 0))}${chev}</a>`
       + `<a class="li big" href="?s=threads">${IC.threads}<span class="nm">Треды<small>серии роликов по порядку аятов</small></span>${bdg(sum(series, "check"))}${chev}</a>`
       + `<a class="li big" href="?s=once">${IC.once}<span class="nm">Разовые ролики<small>один ролик на нужные аяты и вопрос</small></span>${bdg(sum(onces, "check"))}${chev}</a>`
       + `<a class="li big" href="?s=library">${IC.library}<span class="nm">Библиотека тафсиров<small>ролик из готового места книги</small></span>${bdg(pick ? pick.counts.check : 0)}${chev}</a></div>`
@@ -123,18 +130,121 @@ function showHome() {
 function showCheck() {
   setPageBack(() => nav("/app/factory/"));
   return listView(({ cycles }) => {
-    const { series, onces, pick } = split(cycles);
+    const { topics, series, onces, pick } = split(cycles);
     const wait = (c) => c.counts.check + c.counts.failed > 0;
     const row = (c, name) => `<a class="li" href="${feedUrl(c)}"><span class="nm"><span class="one">${escAr(name)}</span><small>${esc(countsLine(c))}</small></span>${bdg(c.counts.check)}${chev}</a>`;
     const part = (title, list, name = (c) => c.name) => (list.length ? `<div class="sec">${title}</div><div class="grp">${list.map((c) => row(c, name(c))).join("")}</div>` : "");
-    const html = part("Треды", series.filter(wait)) + part("Разовые ролики", onces.filter(wait)) + part("Библиотека тафсиров", pick && wait(pick) ? [pick] : [], () => "Из библиотеки");
+    const html = part("Коран по темам", topics.filter(wait)) + part("Треды", series.filter(wait)) + part("Разовые ролики", onces.filter(wait)) + part("Библиотека тафсиров", pick && wait(pick) ? [pick] : [], () => "Из библиотеки");
     const prep = sum(cycles, "preparing");
     root.innerHTML = head("На проверке")
       + (html || `<p class="empty">Всё проверено.${prep ? ` Готовится ещё ${prep} ${plural(prep, "пост", "поста", "постов")}: они появятся здесь через несколько минут.` : " Новые посты появятся здесь, когда бот их подготовит."}</p>`);
   });
 }
 
+// ---------- «Коран по темам» ----------
+// Mi 2026-12-24: «начать публикацию Корана по темам… если такого треда ещё нету, то надо сделать». Тред чтения с
+// автомонтажом, у которого всё, кроме нужного на запуске, уже выбрано: короткая тема — один ролик, её название стоит в
+// кадре и в подписи. Дальше к нему добавятся слои: перевод, тафсир, ролик без чтения.
+const topicsWait = (c, pipe) => c.counts.check + c.counts.failed + (pipe?.lanes?.[c.id]?.hold || 0);
+const ofTopics = (n) => plural(n, "темы", "тем", "тем");
+async function showTopics() {
+  setPageBack(() => nav("/app/factory/"));
+  const my = ++turn; live = false;
+  const d = HOME || await loadHome();
+  if (my !== turn) return;
+  // Тредов ещё нет — открывать пустой список незачем: сразу запуск первого.
+  if (!split(d.cycles).topics.length) return showNewTopics();
+  return listView(({ cycles, pipe }) => {
+    root.innerHTML = head("Коран по темам")
+      + `<div class="grp">${split(cycles).topics.map((c) => `<a class="li" href="?cycle=${esc(c.id)}"><i class="dot ${STATUS[c.status][0]}"></i><span class="nm">${nb(c.name)}<small>${esc(`${STATUS[c.status][1]} · вышло ${c.counts.out} из ${c.topics?.total ?? 0} ${ofTopics(c.topics?.total ?? 0)}`)}</small></span>${bdg(topicsWait(c, pipe))}${chev}</a>`).join("")}</div>`
+      + `<button type="button" class="make" data-nav="?s=topics&new=1">Новый тред</button>`;
+  });
+}
+let TOPICS = null;
+/** Короткие темы каждой суры по порядку: [первый аят, название], с правками владельца. */
+const loadTopics = async () => (TOPICS ||= (await api("/factory/topics")).surahs);
+/** На сколько хватит роликов: днями, месяцами, а целый Коран — годами. */
+const howLong = (days) => {
+  if (days <= 120) return `${days} ${plural(days, "день", "дня", "дней")}`;
+  if (days < 700) { const m = Math.round(days / 30.4); return `${m} ${plural(m, "месяц", "месяца", "месяцев")}`; }
+  const y = Math.round(days / 365);
+  return `${y} ${plural(y, "год", "года", "лет")}`;
+};
+const seq = (p) => p.surah * 1000 + p.ayah;
+/** Запуск треда: чтец, с какой темы и до какой суры, расписание и «Проверка перед выходом»; потом вид. */
+async function showNewTopics() {
+  const my = ++turn; live = false;
+  setPageBack(() => nav("/app/factory/"));
+  const [M, T, home] = await Promise.all([meta(), loadTopics(), HOME ? Promise.resolve(HOME) : loadHome().catch(() => null)]);
+  if (my !== turn) return;
+  const threads = split(home?.cycles || []).topics, pipe = home?.pipe ?? null;
+  if (threads.length) setPageBack(() => nav("?s=topics"));
+  const surahs = M.surahs.map((x) => [x.n, `${x.n}. ${x.name}`]);
+  const to = pipe?.platforms.length ? pipe.platforms.map((x) => PLATFORM[x]).join(", ") : "не подключены";
+  // С 30-го джуза: темы самые короткие и знакомые, с Ан-Наба Mi и просил начать. Следующий тред — джуз перед начатым.
+  const first = Math.min(115, ...threads.map((c) => c.settings.start.surah)), till = first > 1 ? first - 1 : 114;
+  const from = threads.length && first > 1 ? M.juz.filter(([s]) => s <= till).pop()[0] : 78;
+  root.innerHTML = head(threads.length ? "Новый тред" : "Коран по темам")
+    + `<p class="lead">Одна тема — один короткий ролик. Чтец читает её аяты, название темы стоит в кадре.</p>`
+    + `<div class="sec">Темы</div><div class="grp">`
+    + `<label class="li"><span class="nm">Начать с суры</span><select id="sSurah">${opt(surahs, from)}</select></label>`
+    + `<label class="li wide"><span class="nm">С темы</span><select id="sTopic"></select></label>`
+    + `<label class="li"><span class="nm">Закончить на суре</span><select id="eSurah">${opt(surahs, till)}</select></label></div>`
+    + `<div class="note" id="tNote"></div>`
+    + reciterRow(M)
+    + `<div class="sec">Расписание</div><div class="grp">${planRows(M.defaults.times[0])}`
+    + `<a class="li" href="/app/publish/?from=factory"><span class="nm">Площадки</span><span class="val">${esc(to)}</span>${chev}</a></div>`
+    + `<div class="sec">Выход</div><div class="grp">${toggle("nCheck", true, "Проверка перед выходом", "ролик выходит только после вашего «да»")}</div>`
+    + `<button type="button" id="create" class="make">Дальше: выбрать вид</button>`
+    + `<div class="note">После вида тред запустится сам, первый ролик соберётся через несколько минут.</div>`;
+  const place = () => {
+    const s = Number($("sSurah").value), k = Number($("sTopic").value) || 0, e = Number($("eSurah").value);
+    let n = T[s - 1].length - k;
+    for (let i = s; i < e; i++) n += T[i].length;
+    return { s, k, e, n: e < s ? 0 : n, start: { surah: s, ayah: T[s - 1][k][0] }, end: { surah: e, ayah: M.surahs[e - 1].ayahs } };
+  };
+  const fillTopics = () => {
+    const s = Number($("sSurah").value), list = T[s - 1], last = M.surahs[s - 1].ayahs;
+    $("sTopic").innerHTML = opt(list.map(([from, name], i) => { const till = (list[i + 1]?.[0] ?? last + 1) - 1; return [i, `${from}${till > from ? `–${till}` : ""} · ${name}`]; }), 0);
+  };
+  const paint = () => {
+    $("t2row").style.display = $("perDay").value === "2" ? "" : "none";
+    const p = place(), two = $("perDay").value === "2", days = Math.ceil(p.n / (two ? 2 : 1));
+    const same = threads.find((c) => c.status !== "done" && seq(c.settings.start) <= seq(p.end) && seq(p.start) <= seq(c.settings.end || { surah: 114, ayah: 6 }));
+    $("tNote").innerHTML = !p.n ? '<span class="warn">Последняя сура стоит раньше первой.</span>'
+      : `${p.n} ${plural(p.n, "тема", "темы", "тем")} — столько же роликов. ${two ? "По два" : "По одному"} в день хватит на ${howLong(days)}.`
+        + (same ? ` <span class="warn">Часть этих тем уже идёт в треде «${esc(same.name)}».</span>` : "");
+  };
+  fillTopics(); paint();
+  $("sSurah").onchange = fillTopics;
+  root.oninput = root.onchange = paint;
+  $("create").onclick = async () => {
+    const p = place(); if (!p.n) return toast("Последняя сура стоит раньше первой");
+    const reciter = $("nReciter").value || null;
+    const st = { ...M.defaults, ...planOf(), ahead: TOPICS_AHEAD, start: p.start, end: p.e < 114 ? p.end : null, reciter, read: true, step: "ruku", stepN: 1, cut: "topics", auto: true, check: $("nCheck").checked, once: null, pick: false };
+    const name = `Коран по темам: ${p.s === p.e ? M.surahs[p.s - 1].name : `суры ${p.s}–${p.e}`}`;
+    keepReciter(reciter);
+    $("create").disabled = true;
+    try { const c = await api("/factory/cycles", { method: "POST", body: JSON.stringify({ name, settings: st }) }); HOME = null; goPage(`/app/quran/?cycle=${encodeURIComponent(c.id)}&tpl=1`); }
+    catch (e) { toast(e.message); $("create").disabled = false; }
+  };
+}
+/** На сколько дней вперёд тред держит собранные ролики: ролик чтения собирается за минуты, большой запас ни к чему. */
+const TOPICS_AHEAD = 3;
+
 // ---------- треды ----------
+/** Строка «Кто читает» у нового треда: с последним выбранным чтецом. */
+function reciterRow(M) {
+  let last = {};
+  try { last = JSON.parse(localStorage.getItem(NEW_LAST) || "{}"); } catch { /* закрытое хранилище */ }
+  const reciter = M.reciters.some((r) => r.id === last.reciter) ? last.reciter : M.reciters.find((r) => r.id === "ar.alafasy")?.id || M.reciters[0]?.id || "";
+  return `<div class="sec">Чтец</div><div class="grp"><label class="li wide"><span class="nm">Кто читает</span><select id="nReciter">${opt(M.reciters.map((r) => [r.id, r.title]), reciter)}</select></label></div>`;
+}
+const keepReciter = (reciter) => { try { localStorage.setItem(NEW_LAST, JSON.stringify({ reciter })); } catch { /* закрытое хранилище */ } };
+/** Строки расписания: сколько роликов в день и во сколько (`planOf` их читает). */
+const planRows = (t1, t2 = "20:00", perDay = 1) => `<label class="li"><span class="nm">Роликов в день</span><select id="perDay">${opt([[1, "1"], [2, "2"]], perDay)}</select></label>`
+  + `<label class="li"><span class="nm">Время выхода</span><input id="t1" type="time" value="${esc(t1)}" /></label>`
+  + `<label class="li" id="t2row"><span class="nm">Второй ролик</span><input id="t2" type="time" value="${esc(t2)}" /></label>`;
 function showThreads() {
   setPageBack(() => nav("/app/factory/"));
   return listView(({ cycles }) => {
@@ -146,9 +256,12 @@ function showThreads() {
   });
 }
 /** Как резать чтение (Mi 2026-12-23: «по руку, по темам или другим вариантом из имеющихся разбивок»). */
-const CUTS = [["ruku", "По руку"], ["themes", "По темам"], ["1", "По 1 аяту"], ["2", "По 2 аята"], ["3", "По 3 аята"], ["5", "По 5 аятов"], ["10", "По 10 аятов"]];
+// «По темам» (Mi 2026-12-24: «начать публикацию Корана по темам») — короткие темы внутри руку, одна тема = один ролик;
+// у такого треда свой раздел «Коран по темам», поэтому в форме «Новый тред» этой нарезки нет.
+const CUTS = [["topics", "По темам"], ["ruku", "По руку"], ["themes", "По большим отрывкам"], ["1", "По 1 аяту"], ["2", "По 2 аята"], ["3", "По 3 аята"], ["5", "По 5 аятов"], ["10", "По 10 аятов"]];
 const cutVal = (s) => (s.cut === "ayahs" ? String(s.stepN) : s.cut || "ruku");
-const cutOf = (v) => (v === "ruku" || v === "themes" ? { cut: v } : { cut: "ayahs", stepN: Number(v) });
+const WHOLE_CUTS = ["ruku", "themes", "topics"];
+const cutOf = (v) => (WHOLE_CUTS.includes(v) ? { cut: v } : { cut: "ayahs", stepN: Number(v) });
 const READ_NAME = "Чтение Корана";
 const toggle = (id, on, title, sub) => `<label class="li"><span class="nm">${title}${sub ? `<small>${sub}</small>` : ""}</span><input id="${id}" type="checkbox" class="sw"${on ? " checked" : ""} /></label>`;
 /**
@@ -163,27 +276,21 @@ async function showNewThread() {
   if (my !== turn) return;
   const d = M.defaults, surahs = M.surahs.map((x) => [x.n, `${x.n}. ${x.name}`]);
   const pipe = home?.pipe ?? null;
-  let last = {};
-  try { last = JSON.parse(localStorage.getItem(NEW_LAST) || "{}"); } catch { /* закрытое хранилище */ }
-  const reciter = M.reciters.some((r) => r.id === last.reciter) ? last.reciter : M.reciters.find((r) => r.id === "ar.alafasy")?.id || M.reciters[0]?.id || "";
   const to = pipe?.platforms.length ? pipe.platforms.map((x) => PLATFORM[x]).join(", ") : "не подключены";
   root.innerHTML = head("Новый тред")
     + `<div class="grp" role="radiogroup" id="kinds">`
     + `<button type="button" class="li" role="radio" aria-checked="true" data-read="1"><span class="nm">Только чтение<small>чтец читает Коран по порядку</small></span><i class="tick"></i></button>`
     + `<button type="button" class="li" role="radio" aria-checked="false" data-read=""><span class="nm">Чтение и разъяснение<small>после аятов диктор читает разъяснение из тафсиров</small></span><i class="tick"></i></button></div>`
-    + `<div class="sec">Чтец</div><div class="grp"><label class="li"><span class="nm">Кто читает</span><select id="nReciter">${opt(M.reciters.map((r) => [r.id, r.title]), reciter)}</select></label></div>`
+    + reciterRow(M)
     + `<div class="sec">Аяты</div><div class="grp">`
     + `<label class="li"><span class="nm">Джуз целиком</span><select id="juz">${opt([["", "не выбран"], ...M.juz.map((_, i) => [i + 1, `Джуз ${i + 1}`])], "")}</select></label>`
     + `<label class="li"><span class="nm">Начать с суры</span><select id="sSurah">${opt(surahs, 1)}</select></label>`
     + `<label class="li"><span class="nm">С аята</span><input id="sAyah" type="number" inputmode="numeric" min="1" max="286" value="1" /></label>`
     + `<label class="li"><span class="nm">Закончить на суре</span><select id="eSurah">${opt([["", "до конца Корана"], ...surahs], "")}</select></label>`
     + `<label class="li"><span class="nm">На аяте</span><input id="eAyah" type="number" inputmode="numeric" min="1" max="286" value="" placeholder="конец" /></label>`
-    + `<label class="li"><span class="nm">Нарезка</span><select id="nCut">${opt(CUTS, "ruku")}</select><select id="nStep" style="display:none">${opt(STEPS, d.step === "ayahs" ? String(d.stepN) : d.step)}</select></label></div>`
+    + `<label class="li"><span class="nm">Нарезка</span><select id="nCut">${opt(CUTS.filter(([v]) => v !== "topics"), "ruku")}</select><select id="nStep" style="display:none">${opt(STEPS, d.step === "ayahs" ? String(d.stepN) : d.step)}</select></label></div>`
     + `<div class="note" id="cutNote"></div>`
-    + `<div class="sec">Расписание</div><div class="grp">`
-    + `<label class="li"><span class="nm">Роликов в день</span><select id="perDay">${opt([[1, "1"], [2, "2"]], 1)}</select></label>`
-    + `<label class="li"><span class="nm">Время выхода</span><input id="t1" type="time" value="${esc(d.times[0])}" /></label>`
-    + `<label class="li" id="t2row"><span class="nm">Второй ролик</span><input id="t2" type="time" value="20:00" /></label>`
+    + `<div class="sec">Расписание</div><div class="grp">${planRows(d.times[0])}`
     + `<label class="li"><span class="nm">Запас, дней</span><input id="ahead" type="number" inputmode="numeric" min="1" max="30" value="3" /></label>`
     + `<a class="li" href="/app/publish/?from=factory"><span class="nm">Площадки</span><span class="val">${esc(to)}</span>${chev}</a></div>`
     + `<div id="autoPart"><div class="sec">Выход</div><div class="grp">`
@@ -202,7 +309,7 @@ async function showNewThread() {
     const cut = $("nCut").value;
     $("cutNote").textContent = !read ? "Руку — смысловой отрывок суры. «По темам»: ИИ делит руку на темы, на каждую тему свой ролик до 3 минут."
       : cut === "ruku" ? "Руку — смысловой отрывок суры. Короткая сура идёт одним роликом целиком."
-        : cut === "themes" ? "Отрывки по темам из тафсира аз-Зухайли. Короткая сура идёт одним роликом целиком." : "";
+        : cut === "themes" ? "Большие отрывки по тафсиру аз-Зухайли. Короткая сура идёт одним роликом целиком." : "";
     const j = Number($("juz").value), sS = Number($("sSurah").value);
     $("newName").placeholder = read ? `${READ_NAME}: ${j ? `джуз ${j}` : `с суры ${M.surahs[sS - 1].name}`}` : "Джуз Амма";
   };
@@ -222,7 +329,7 @@ async function showNewThread() {
     if (read) Object.assign(st, cutOf($("nCut").value), { step: "ruku", auto: $("nAuto").checked, check: $("nCheck").checked });
     else { const v = $("nStep").value; Object.assign(st, { step: v === "ruku" || v === "themes" ? v : "ayahs", stepN: v === "ruku" || v === "themes" ? 1 : Number(v), auto: false }); }
     const bad = ayahsError(M, st); if (bad) return toast(bad);
-    try { localStorage.setItem(NEW_LAST, JSON.stringify({ reciter: st.reciter })); } catch { /* закрытое хранилище */ }
+    keepReciter(st.reciter);
     $("create").disabled = true;
     try { const c = await api("/factory/cycles", { method: "POST", body: JSON.stringify({ name, settings: st }) }); HOME = null; goPage(`/app/quran/?cycle=${encodeURIComponent(c.id)}&tpl=1`); }
     catch (e) { toast(e.message); $("create").disabled = false; }
@@ -252,7 +359,7 @@ function ayahsError(M, st) {
 /** Расписание: время выхода — часы этого телефона, в «Публикациях» ролики стоят по нему же (Mi 2026-12-22). */
 const planOf = () => ({
   times: $("perDay").value === "2" ? [$("t1").value || "12:00", $("t2").value || "20:00"] : [$("t1").value || "12:00"],
-  tz: -new Date().getTimezoneOffset(), ahead: Number($("ahead").value) || 7,
+  tz: -new Date().getTimezoneOffset(), ahead: Number($("ahead")?.value) || 7,
 });
 
 // ---------- разовые ролики ----------
@@ -420,15 +527,19 @@ function roadHtml(c, pipe, M) {
         : ["done", `сам, каждый день в ${esc(times)} · ${pipe.platforms.map((p) => PLATFORM[p]).join(", ")}${k.out ? ` · вышло ${k.out}` : ""}`];
   return `<div class="road">`
     + step(c.hasTemplate ? "done" : "now", "Чтец и вид", c.hasTemplate ? esc([reciter, "шрифт, фон, подписи"].filter(Boolean).join(" · ")) : "выберите готовый вид и нажмите «Одобрить»", `/app/quran/?cycle=${esc(c.id)}&tpl=1`)
-    + step(fresh ? (c.hasTemplate ? "now" : "") : "done", "Настройки", fresh ? "проверьте ниже и запустите тред" : `${STATUS[c.status][1].toLowerCase()}${c.next ? ` · следующий пост с аята ${esc(c.next)}` : ""}`, "",
+    + step(fresh ? (c.hasTemplate ? "now" : "") : "done", "Настройки", fresh ? "проверьте ниже и запустите тред" : `${STATUS[c.status][1].toLowerCase()}${c.topics?.next[0]?.name ? ` · дальше тема «${esc(c.topics.next[0].name)}»` : c.next ? ` · следующий пост с аята ${esc(c.next)}` : ""}`, "",
       c.status === "active" ? `<button type="button" class="pill" id="pauseTop">Пауза</button>` : c.status === "paused" ? `<button type="button" class="pill gold" id="resumeTop">Продолжить</button>` : "")
     + (auto ? step(auto[0], "Автомонтаж", auto[1], fresh ? "" : `/app/quran/?cycle=${esc(c.id)}`) : step(posts[0], read ? "Монтаж" : "Проверка, озвучка, монтаж", posts[1], fresh ? "" : `/app/quran/?cycle=${esc(c.id)}`))
     + step(queue[0], c.auto && c.settings.check ? "Проверка перед выходом" : "Очередь", queue[1], fresh ? "" : "/app/publish/?from=factory&tab=queue")
     + step(out[0], "Выход в соцсети", out[1], pipe ? "/app/publish/?from=factory" : "")
     + `</div>`;
 }
+/** Ближайшие темы треда «Коран по темам» по названиям: что соберётся следом. */
+const topicsNext = (c) => (c.topics?.next.length ? `<div class="sub">Следующие темы</div>`
+  + c.topics.next.map((t) => `<div class="li"><span class="nm">${esc(t.name)}<small>${esc(`${M_NAME(t.surah)} ${t.from}${t.to > t.from ? `–${t.to}` : ""}`)}</small></span></div>`).join("")
+  + `<div class="sub">Откуда и докуда</div>` : "");
 /** Сворачиваемая группа настроек: заголовок с коротким итогом справа, под ним строки. */
-const fold = (id, title, body, open) => `<div class="grp fold${open ? " open" : ""}" data-fold="${id}"><button type="button" class="li fold-h" aria-expanded="${open ? "true" : "false"}"><span class="nm">${title}</span><span class="val" id="sum-${id}"></span><i class="chev"></i></button><div class="fold-b"${open ? "" : " inert"}><div class="fold-in">${body}</div></div></div>`;
+const fold = (id, title, body, open, hide) => `<div class="grp fold${open ? " open" : ""}" data-fold="${id}"${hide ? " hidden" : ""}><button type="button" class="li fold-h" aria-expanded="${open ? "true" : "false"}"><span class="nm">${title}</span><span class="val" id="sum-${id}"></span><i class="chev"></i></button><div class="fold-b"${open ? "" : " inert"}><div class="fold-in">${body}</div></div></div>`;
 
 async function showCycle(id) {
   const my = ++turn; live = false;
@@ -438,6 +549,9 @@ async function showCycle(id) {
   NAMES = M.surahs.map((x) => x.name);
   if (isPick(c)) return nav("?s=library");
   if (isOnce(c)) return showOnce(c);
+  // «Коран по темам»: тот же путь и те же настройки, только вместо нарезки и книг — темы.
+  const topics = isTopics(c), list = topics ? "?s=topics" : "?s=threads";
+  setPageBack(() => nav(list));
   const s = c.settings, fresh = c.status === "draft";
   const surahs = M.surahs.map((x) => [x.n, `${x.n}. ${x.name}`]);
   const stepVal = s.step === "ayahs" ? String(s.stepN) : s.step;
@@ -446,9 +560,9 @@ async function showCycle(id) {
   root.innerHTML = head(c.name)
     + roadHtml(c, home?.pipe ?? null, M)
     + `<div class="sec">Настройки</div>`
-    + fold("name", "Название и описание",
+    + fold("name", topics ? "Название" : "Название и описание",
       `<label class="li"><span class="nm" style="flex:none">Название</span><input id="name" type="text" maxlength="60" value="${esc(c.name)}" autocomplete="off" /></label>`
-      + `<div class="note">Описание для себя: о чём тред. По нему ИИ пишет наказ.</div><textarea id="about" maxlength="600" placeholder="Например: разбор трудных слов последнего джуза, что о них сказали муфассиры">${esc(c.about)}</textarea>`)
+      + `<div class="note">Описание для себя: о чём тред.${topics ? "" : " По нему ИИ пишет наказ."}</div><textarea id="about" maxlength="600" placeholder="Например: разбор трудных слов последнего джуза, что о них сказали муфассиры">${esc(c.about)}</textarea>`)
     // «Чтение по руку» (Mi 2026-12-20): ролик — только чтение Корана по руку, короткая сура одним роликом.
     + fold("kind", "Что в роликах",
       `<label class="li"><span class="nm">Ролик</span><select id="kind">${opt([["tafsir", "Чтение и разъяснение"], ["read", "Только чтение"]], s.read ? "read" : "tafsir")}</select></label>`
@@ -463,13 +577,14 @@ async function showCycle(id) {
       // аятам можно завести несколько циклов: у каждого свои темы и свой наказ.
       + `<div class="sub">Темы</div><div class="chips" id="tags"></div><div class="note">Какие места брать из книг. «Все» — любые темы режима. К одним аятам можно завести несколько тредов: у каждого свои темы и свой наказ.</div>`
       + `<div class="sub">Наказ для ИИ</div><textarea id="prompt" class="tall" maxlength="4000" placeholder="Что выбирать в этом треде и что не брать. Можно оставить пустым или нажать «Написать за меня».">${esc(s.prompt)}</textarea>`
-      + `<button type="button" id="draft" class="gl"${M.ai ? "" : " disabled"}>Написать за меня</button></div>`)
-    + fold("ayahs", "Аяты",
-      `<label class="li"><span class="nm">Джуз целиком</span><select id="juz">${opt([["", "не выбран"], ...M.juz.map((_, i) => [i + 1, `Джуз ${i + 1}`])], "")}</select></label>`
+      + `<button type="button" id="draft" class="gl"${M.ai ? "" : " disabled"}>Написать за меня</button></div>`, false, topics)
+    + fold("ayahs", topics ? "Темы" : "Аяты",
+      topicsNext(c)
+      + `<label class="li"${topics ? " hidden" : ""}><span class="nm">Джуз целиком</span><select id="juz">${opt([["", "не выбран"], ...M.juz.map((_, i) => [i + 1, `Джуз ${i + 1}`])], "")}</select></label>`
       + `<label class="li"><span class="nm">Начать с суры</span><select id="sSurah"${started ? " disabled" : ""}>${opt(surahs, s.start.surah)}</select></label>`
-      + `<label class="li"><span class="nm">С аята</span><input id="sAyah" type="number" inputmode="numeric" min="1" max="286" value="${s.start.ayah}"${started ? " disabled" : ""} /></label>`
+      + `<label class="li"${topics && s.start.ayah === 1 ? " hidden" : ""}><span class="nm">С аята</span><input id="sAyah" type="number" inputmode="numeric" min="1" max="286" value="${s.start.ayah}"${started ? " disabled" : ""} /></label>`
       + `<label class="li"><span class="nm">Закончить на суре</span><select id="eSurah">${opt([["", "до конца Корана"], ...surahs], s.end ? s.end.surah : "")}</select></label>`
-      + `<label class="li"><span class="nm">На аяте</span><input id="eAyah" type="number" inputmode="numeric" min="1" max="286" value="${s.end ? s.end.ayah : ""}" placeholder="конец" /></label>`
+      + `<label class="li"${topics ? " hidden" : ""}><span class="nm">На аяте</span><input id="eAyah" type="number" inputmode="numeric" min="1" max="286" value="${s.end ? s.end.ayah : ""}" placeholder="конец" /></label>`
       + `<label class="li" id="stepRow"><span class="nm">Шаг</span><select id="step">${opt(STEPS, stepVal)}</select></label>`
       + `<label class="li" id="cutRow"><span class="nm">Нарезка</span><select id="cut">${opt(CUTS, cutVal(s))}</select></label>`
       + `<div class="note" id="stepNote">${started ? "Начало треда уже не меняется: первый пост создан. " : ""}Руку — смысловой отрывок суры. «По темам»: ИИ сначала делит руку на темы (например, Ан-Наба 1–30 на три), и на каждую тему выходит свой рилс до 3 минут; в тафсирах ищется главная мысль темы и почему так сказано.</div>`
@@ -480,17 +595,17 @@ async function showCycle(id) {
       // Mi 2026-12-22: «чтобы этот перевод не терять и не тратить дальше токены».
       + `<label class="li"><span class="nm">Сначала из библиотеки<small>если книгу к этим аятам уже читали и нужное в ней есть, ИИ не читает и не переводит её снова</small></span><input id="lib" type="checkbox"${s.lib === false ? "" : " checked"} /></label>`) + `</div>`
     + fold("plan", "Расписание",
-      `<label class="li"><span class="nm">Роликов в день</span><select id="perDay">${opt([[1, "1"], [2, "2"]], s.times.length)}</select></label>`
-      + `<label class="li"><span class="nm">Время выхода</span><input id="t1" type="time" value="${esc(s.times[0])}" /></label>`
-      + `<label class="li" id="t2row"><span class="nm">Второй ролик</span><input id="t2" type="time" value="${esc(s.times[1] || "20:00")}" /></label>`
+      planRows(s.times[0], s.times[1], s.times.length)
       + `<label class="li"><span class="nm">Запас, дней</span><input id="ahead" type="number" inputmode="numeric" min="1" max="30" value="${s.ahead}" /></label>`
       + `<div id="autoPart">` + toggle("auto", s.auto, "Автомонтаж", "тред сам собирает ролики и ставит их в очередь")
       + toggle("check", s.check !== false, "Проверка перед выходом", "ролик выходит только после вашего «да»") + `</div>`
       + `<div class="note">Бот держит готовыми ролики на столько дней вперёд. Ролик выходит в это время по часам вашего телефона, если в «Публикациях» включено расписание.</div>`, fresh)
     + (fresh ? `<button type="button" id="save" class="make">Запустить тред</button>` : `<div class="savebar" id="savebar"><button type="button" id="save" class="make">Сохранить настройки</button></div>`)
     + (fresh ? "" : `<div class="sec">Управление</div><div class="grp">`
-      + `<button type="button" class="li" id="more"><span class="nm">Подготовить ещё один пост сейчас</span></button>`
-      + `<button type="button" class="li" id="restart"><span class="nm">Пересобрать посты заново<small>посты на проверке удалятся, и тред подготовит их снова по нынешним настройкам</small></span></button>`
+      + `<button type="button" class="li" id="more"><span class="nm">${topics ? "Собрать ещё один ролик сейчас" : "Подготовить ещё один пост сейчас"}</span></button>`
+      + (c.auto
+        ? `<button type="button" class="li" id="restart"><span class="nm">Собрать ролики заново<small>те, что ждут вашего «да» или ещё не собраны, выйдут с нынешним видом и чтецом</small></span></button>`
+        : `<button type="button" class="li" id="restart"><span class="nm">Пересобрать посты заново<small>посты на проверке удалятся, и тред подготовит их снова по нынешним настройкам</small></span></button>`)
       + `</div>`)
     + `<div class="sec"></div><div class="grp"><button type="button" class="li red" id="del"><span class="nm">Удалить тред</span></button></div>`;
 
@@ -503,7 +618,8 @@ async function showCycle(id) {
     $("eAyah").disabled = !$("eSurah").value;
     const read = $("kind").value === "read";
     for (const elId of ["tfPart", "booksPart", "stepRow", "stepNote"]) $(elId).style.display = read ? "none" : "";
-    for (const elId of ["cutRow", "autoPart"]) $(elId).style.display = read ? "" : "none";
+    $("autoPart").style.display = read ? "" : "none";
+    $("cutRow").style.display = read && !topics ? "" : "none";
     $("check").closest(".li").style.display = $("auto").checked ? "" : "none";
     if ($("readNote")) $("readNote").style.display = read ? "" : "none";
     $("kindAbout").textContent = read
@@ -514,9 +630,9 @@ async function showCycle(id) {
     const eS = Number($("eSurah").value), n = picked().length;
     $("sum-name").textContent = "";
     $("sum-kind").textContent = read ? "Только чтение" : mode?.title || "";
-    $("sum-ayahs").textContent = `${M_NAME(Number($("sSurah").value))} ${$("sAyah").value || 1} – ${eS ? `${M_NAME(eS)} ${$("eAyah").value || M.surahs[eS - 1].ayahs}` : "конец Корана"}`;
+    $("sum-ayahs").textContent = topics ? `вышло ${c.counts.out} из ${c.topics?.total ?? 0}` : `${M_NAME(Number($("sSurah").value))} ${$("sAyah").value || 1} – ${eS ? `${M_NAME(eS)} ${$("eAyah").value || M.surahs[eS - 1].ayahs}` : "конец Корана"}`;
     $("sum-books").textContent = `${n} ${plural(n, "книга", "книги", "книг")}`;
-    $("sum-plan").textContent = `${$("perDay").value === "2" ? `${$("t1").value} и ${$("t2").value}` : $("t1").value} · запас ${$("ahead").value || 7} дн.${read && $("auto").checked ? " · автомонтаж" : ""}`;
+    $("sum-plan").textContent = `${$("perDay").value === "2" ? `${$("t1").value} и ${$("t2").value}` : $("t1").value} · запас ${$("ahead").value || 7} дн.${read && !topics && $("auto").checked ? " · автомонтаж" : ""}`;
   };
   let tags = new Set(s.tags || []);
   const paintTags = () => {
@@ -531,7 +647,7 @@ async function showCycle(id) {
     return {
       ...s, ...ayahsOf(M), ...planOf(), ...(read ? cutOf($("cut").value) : {}), auto: read && $("auto").checked, check: $("check").checked,
       mode: $("mode").value, tags: [...tags], prompt: $("prompt").value.trim(), level: $("level").value, words: Number($("words").value), maxChars: Number($("maxChars").value) || 1500,
-      ...(read && $("cut").value !== "ruku" && $("cut").value !== "themes" ? { step: "ruku" } : { step: step === "ruku" || step === "themes" ? step : "ayahs", stepN: step === "ruku" || step === "themes" ? 1 : Number(step) }),
+      ...(read && !WHOLE_CUTS.includes($("cut").value) ? { step: "ruku" } : { step: step === "ruku" || step === "themes" ? step : "ayahs", stepN: step === "ruku" || step === "themes" ? 1 : Number(step) }),
       books: booksTouched ? picked() : [], lessonBooks: [...root.querySelectorAll("[data-lesson]")].filter((b) => b.checked).map((b) => b.dataset.lesson),
       once: null, read, lib: $("lib").checked,
     };
@@ -566,6 +682,8 @@ async function showCycle(id) {
   };
   root.querySelectorAll("[data-book]").forEach((b) => { b.onchange = () => { booksTouched = true; }; });
   wireAyahs(M, started);
+  // У тем своих полей «с аята» и «на аяте» нет: другая сура — с её первой темы, конец — вся сура.
+  if (topics) { $("sSurah").onchange = () => { $("sAyah").value = 1; }; $("eSurah").onchange = () => { $("eAyah").value = ""; }; }
   $("draft").onclick = async () => {
     const b = $("draft"); b.disabled = true; b.textContent = "Пишу наказ…";
     try {
@@ -612,12 +730,14 @@ async function showCycle(id) {
   const restart = $("restart");
   if (restart) restart.onclick = async () => {
     const n = c.counts.check + c.counts.preparing + c.counts.failed + c.counts.skipped;
-    if (!(await ask(`Пересобрать посты? ${n ? `${n} ${plural(n, "пост", "поста", "постов")} на проверке удалятся, и ` : ""}тред соберёт их заново с того же аята по нынешним настройкам${c.status === "paused" ? ". Тред на паузе: посты начнут готовиться, когда нажмёте «Продолжить»" : ""}.`))) return;
+    const later = c.status === "paused" ? ". Тред на паузе: ролики начнут собираться, когда нажмёте «Продолжить»" : "";
+    if (!(await ask(c.auto ? `Собрать заново? Ролики, которые ждут вашего «да», уйдут из очереди, и тред соберёт их снова с нынешним видом. Одобренные и вышедшие останутся${later}.`
+      : `Пересобрать посты? ${n ? `${n} ${plural(n, "пост", "поста", "постов")} на проверке удалятся, и ` : ""}тред соберёт их заново с того же аята по нынешним настройкам${c.status === "paused" ? ". Тред на паузе: посты начнут готовиться, когда нажмёте «Продолжить»" : ""}.`))) return;
     restart.disabled = true;
-    api(`/factory/cycles/${id}/restart`, { method: "POST", body: "{}" }).then((r) => { toast(`Удалено постов: ${r.dropped}. ${c.status === "paused" ? "Нажмите «Продолжить», и посты начнут собираться заново" : "Новые посты появятся в ленте через несколько минут"}`); return again(); }, (e) => { restart.disabled = false; toast(e.message); });
+    api(`/factory/cycles/${id}/restart`, { method: "POST", body: "{}" }).then((r) => { toast(c.auto ? (c.status === "paused" ? "Нажмите «Продолжить», и ролики соберутся заново" : "Ролики собираются заново. Первый придёт в чат бота через несколько минут") : `Удалено постов: ${r.dropped}. ${c.status === "paused" ? "Нажмите «Продолжить», и посты начнут собираться заново" : "Новые посты появятся в ленте через несколько минут"}`); return again(); }, (e) => { restart.disabled = false; toast(e.message); });
   };
-  act("more", async () => { await api(`/factory/cycles/${id}/more`, { method: "POST", body: "{}" }); toast("Готовлю ещё один пост. Он появится в ленте через несколько минут"); await again(); });
-  wireDelete(c, `Удалить тред «${c.name}» и все его посты? Вернуть будет нельзя.`, "?s=threads");
+  act("more", async () => { await api(`/factory/cycles/${id}/more`, { method: "POST", body: "{}" }); toast(topics ? "Собираю ещё один ролик. Через несколько минут он придёт в чат бота" : "Готовлю ещё один пост. Он появится в ленте через несколько минут"); await again(); });
+  wireDelete(c, `Удалить тред «${c.name}» и все его посты? Вернуть будет нельзя.`, list);
 }
 
 // ---------- переходы ----------
@@ -626,6 +746,7 @@ function route() {
   const q = new URLSearchParams(location.search), s = q.get("s");
   root.oninput = root.onchange = null; root.classList.remove("dirty");
   if (q.get("cycle")) return showCycle(q.get("cycle"));
+  if (s === "topics") return q.get("new") ? showNewTopics() : showTopics();
   if (s === "threads") return q.get("new") ? showNewThread() : showThreads();
   if (s === "once") return q.get("new") ? showOnceNew() : showOnceList();
   if (s === "library") return showLibrary();

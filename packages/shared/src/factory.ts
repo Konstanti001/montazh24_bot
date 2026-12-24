@@ -3,7 +3,7 @@ import { SURAH_AYAHS } from "./quran.ts";
 
 /** Ayahs in one reel of the factory (the reel the old 30-ayah limit was made for; the main screen now limits by length). */
 export const FACTORY_MAX_AYAHS = 30;
-import { ownParts, rukuName, rukuOf, rukuRange, subtopicsOfRuku, type SubtopicEdits } from "./quran-themes.ts";
+import { ownParts, rukuName, rukuOf, rukuRange, subtopicsOfRuku, type QuranTheme, type SubtopicEdits } from "./quran-themes.ts";
 import { ZUH_BASE, ZUHAYLI, zuhOf, zuhSegment } from "./quran-zuhayli.ts";
 import { proofInfo, sourceLabel, sourceTitle } from "./proofs.ts";
 import type { SourceSay } from "./source-caption.ts";
@@ -100,7 +100,9 @@ export const CycleSettingsSchema = z.object({
    * How a reading thread is cut (Mi 2026-12-23: «по руку, по темам или другим вариантом из имеющихся разбивок»): by our
    * ruku, by the passages of az-Zuhayli's tafsir («по темам», the markup the bot already has, no AI), or `stepN` ayahs.
    */
-  cut: z.enum(["ruku", "themes", "ayahs"]).default("ruku"),
+  // `topics` (Mi 2026-12-24: «начать публикацию Корана по темам»): the short topics inside a ruku, one topic = one reel
+  // (our division `quran-subtopics-ours.ts`, the admin's edits, else QUL). `themes` are the longer passages of az-Zuhayli.
+  cut: z.enum(["ruku", "themes", "topics", "ayahs"]).default("ruku"),
   /**
    * «Автомонтаж» (Mi 2026-12-23: «запустить тред, который будет публиковать ролики на автомате… надо сделать автомонтаж
    * для тредов»): a reading thread builds its reels itself and puts them in the queue of «Публикации». The reel is the
@@ -145,7 +147,7 @@ const before = (a: FactoryPlace, b: FactoryPlace) => a.surah < b.surah || (a.sur
  * The ayahs of the post that starts at `at`, and where the next one starts (null: the cycle is over).
  * A ruku is taken from `at` to its end; no post goes over the end of its surah, the cycle's last ayah or the reel's limit.
  */
-export function nextUnit(at: FactoryPlace, s: Pick<CycleSettings, "step" | "stepN" | "end"> & { once?: CycleSettings["once"]; read?: boolean; cut?: CycleSettings["cut"] }, wholeSurah = false): FactoryUnit | null {
+export function nextUnit(at: FactoryPlace, s: Pick<CycleSettings, "step" | "stepN" | "end"> & { once?: CycleSettings["once"]; read?: boolean; cut?: CycleSettings["cut"] }, wholeSurah = false, edits?: SubtopicEdits): FactoryUnit | null {
   const max = SURAH_AYAHS[at.surah - 1];
   if (!max || !Number.isInteger(at.ayah) || at.ayah < 1 || at.ayah > max) return null;
   if (s.end && before(s.end, at)) return null;
@@ -156,14 +158,43 @@ export function nextUnit(at: FactoryPlace, s: Pick<CycleSettings, "step" | "step
   }
   // «Чтение по руку»: всегда руку; короткая сура (её чтение помещается в ролик) — одним роликом с первого аята.
   // Чтение можно резать и по отрывкам аз-Зухайли («по темам») или по `stepN` аятов (Mi 2026-12-23).
-  const readTo = s.cut === "ayahs" ? at.ayah + s.stepN - 1 : s.cut === "themes" ? zuhSegment(zuhOf(at.surah, at.ayah))?.to ?? at.ayah : rukuRange(rukuOf(at.surah, at.ayah))?.to ?? at.ayah;
-  let to = s.read ? (wholeSurah && at.ayah === 1 && s.cut !== "ayahs" ? max : readTo)
+  // «По темам» (Mi 2026-12-24) — короткая тема внутри руку: одна тема = один ролик, поэтому и короткая сура идёт по темам.
+  const ruku = () => rukuRange(rukuOf(at.surah, at.ayah))?.to ?? at.ayah;
+  const readTo = s.cut === "ayahs" ? at.ayah + s.stepN - 1 : s.cut === "themes" ? zuhSegment(zuhOf(at.surah, at.ayah))?.to ?? at.ayah
+    : s.cut === "topics" ? topicAt(at.surah, at.ayah, edits)?.to ?? ruku() : ruku();
+  let to = s.read ? (wholeSurah && at.ayah === 1 && s.cut !== "ayahs" && s.cut !== "topics" ? max : readTo)
     : s.step !== "ayahs" ? rukuRange(rukuOf(at.surah, at.ayah))?.to ?? at.ayah : at.ayah + s.stepN - 1;
   to = Math.min(to, max, at.ayah + FACTORY_MAX_AYAHS - 1);
   if (s.end && s.end.surah === at.surah) to = Math.min(to, s.end.ayah);
   let next: FactoryPlace | null = to < max ? { surah: at.surah, ayah: to + 1 } : at.surah < 114 ? { surah: at.surah + 1, ayah: 1 } : null;
   if (next && s.end && before(s.end, next)) next = null;
   return { surah: at.surah, from: at.ayah, to, next };
+}
+/** The short topic an ayah stands in (the admin's edit of the ruku, our division, else QUL): its ayahs and its name. */
+export function topicAt(surah: number, ayah: number, edits?: SubtopicEdits, names?: ReadonlyMap<number, string>): QuranTheme | null {
+  return subtopicsOfRuku(rukuOf(surah, ayah), edits, names).find((x) => x.surah === surah && x.from <= ayah && ayah <= x.to) ?? null;
+}
+/** «Коран по темам» (Mi 2026-12-24): the thread whose every reel is one short topic, the recitation alone. */
+export const isTopicsThread = (s: Pick<CycleSettings, "read" | "cut" | "once" | "pick">): boolean => s.read && s.cut === "topics" && !s.once && !s.pick;
+/**
+ * The topics such a thread walks from `at` to its end, by the very steps its reels take (`nextUnit`): how many there are,
+ * and the first `take` of them with their names.
+ */
+export function topicsAhead(at: FactoryPlace | null, end: FactoryPlace | null, take = 0, edits?: SubtopicEdits, names?: ReadonlyMap<number, string>): { count: number; first: { surah: number; from: number; to: number; name: string }[] } {
+  const first: { surah: number; from: number; to: number; name: string }[] = [];
+  let count = 0;
+  for (let p = at; p;) {
+    const u = nextUnit(p, { step: "ruku", stepN: 1, end, read: true, cut: "topics" }, false, edits);
+    if (!u) break;
+    if (count++ < take) first.push({ surah: u.surah, from: u.from, to: u.to, name: topicAt(u.surah, u.from, edits, names)?.name ?? "" });
+    p = u.next;
+  }
+  return { count, first };
+}
+/** The short topic these ayahs of one surah are, whole and exactly; null for a part of a topic or several of them. */
+export function wholeTopic(surah: number, from: number, to: number, edits?: SubtopicEdits, names?: ReadonlyMap<number, string>): QuranTheme | null {
+  const t = topicAt(surah, from, edits, names);
+  return t && t.from === from && t.to === to ? t : null;
 }
 export const unitLabel = (u: { surah: number; from: number; to: number }) => `${u.surah}:${u.from}${u.to > u.from ? `–${u.to}` : ""}`;
 
