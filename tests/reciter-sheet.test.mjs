@@ -79,7 +79,10 @@ test("загрузка своих чтецов открывается из «К�
   const ok = new RegExp(/const APP_URL = \/(.+)\/\.test\(BACK\)/.exec(adm)[1]);
   for (const u of ["/app/quran/?cycle=ab-1&post=c_2&tpl=1", "/app/factory/?s=topics&new=1", "/app/quran/"]) assert.ok(ok.test(u), u);
   for (const u of ["https://evil.example/", "//evil.example/app/", "javascript:alert(1)", "/admin/", ""]) assert.ok(!ok.test(u), u);
-  // Имя сохраняется, пока его пишут, и до ухода со страницы.
-  assert.match(rec, /\$\(id\)\.addEventListener\("input", namesSoon\)/);
+  // Имена вместе и сверху, над «Данными записей»; сохраняет кнопка, уход с поля и уход со страницы (Mi: «имя не изменяется»).
+  const html = read("admin/index.html");
+  for (const id of ["rcName", "rcAr", "rcEn", "rcSave", "rcPick"]) assert.ok(html.indexOf(`id="${id}"`) > 0 && html.indexOf(`id="${id}"`) < html.indexOf('id="rcMeta"'), id);
+  assert.match(rec, /\$\("rcSave"\)\.onclick = saveNames;/);
+  assert.match(rec, /async function toList\(\) \{ await saveNames\(\);/);
   assert.match(adm, /await Promise\.race\(\[window\.recitersSaved\?\.\(\)/);
 });

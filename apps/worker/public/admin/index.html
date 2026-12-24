@@ -77,9 +77,15 @@
       </div>
       <div id="rcOne" class="hidden">
         <button id="rcBack" class="link">← Чтецы</button>
+        <!-- Все имена вместе и сверху (Mi 2026-12-24: писал имя в «Данные записей», в поле латиницы, а чтец оставался прежним). -->
         <label class="lbl" for="rcName">Имя чтеца<span id="rcSaved" class="saved" role="status"></span></label>
-        <input id="rcName" class="field big" type="text" maxlength="60" placeholder="Имя по-русски" aria-label="Имя чтеца по-русски" />
-        <input id="rcAr" class="field" type="text" maxlength="60" dir="auto" placeholder="Имя по-арабски (для кадра)" aria-label="Имя чтеца по-арабски" />
+        <input id="rcName" class="field big" type="text" maxlength="60" placeholder="Имя по-русски" />
+        <label class="lbl" for="rcAr">По-арабски, для кадра</label>
+        <input id="rcAr" class="field" type="text" maxlength="60" dir="auto" placeholder="Например: مشاري راشد العفاسي" />
+        <label class="lbl" for="rcEn">Латиницей, для подписей MP3</label>
+        <input id="rcEn" class="field" type="text" maxlength="60" placeholder="Например: Mishary Rashid Alafasy" />
+        <button id="rcSave" class="primary wide hidden">Сохранить имя</button>
+        <button id="rcTr" class="link">Перевести имя на другие языки</button>
         <label class="access" for="rcPublic"><span>Показывать всем<small class="muted">Выключено: чтеца видят только админы</small></span><input id="rcPublic" type="checkbox" class="sw" /></label>
         <!-- Загрузка сур сразу под именем: за ней сюда и приходят (Mi 2026-12-24), «Данные записей» ниже. -->
         <input id="rcFiles" type="file" multiple accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.opus,.flac" class="hidden" />
@@ -102,9 +108,6 @@
               <div id="rcPrevAlbum" class="muted small"></div>
             </div>
           </div>
-          <label class="lbl">Кто читает латиницей</label>
-          <input id="rcEn" class="field" type="text" maxlength="60" placeholder="Например: Mishary Rashid Alafasy" aria-label="Имя чтеца латиницей" />
-          <button id="rcTr" class="link">Перевести имя на другие языки</button>
           <label class="lbl">Язык подписей</label>
           <div class="chips" id="rcLang">
             <button data-v="ru" class="chip">Русский</button>

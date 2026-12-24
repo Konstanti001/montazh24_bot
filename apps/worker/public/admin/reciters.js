@@ -62,6 +62,8 @@
     const r = R.data.reciter;
     if (document.activeElement !== $("rcName")) $("rcName").value = r.name;
     if (document.activeElement !== $("rcAr")) $("rcAr").value = r.nameAr;
+    if (document.activeElement !== $("rcEn")) $("rcEn").value = r.nameEn || "";
+    paintSave();
     $("rcPublic").checked = r.public;
     fillMeta();
     paintSurahs();
@@ -298,7 +300,6 @@
     // Страница перечитывает чтеца каждые 10 с, пока режутся суры: не сбрасывать то, что админ ещё не применил.
     if (M.for === r.id) { paintMeta(); return; }
     M.for = r.id;
-    if (document.activeElement !== $("rcEn")) $("rcEn").value = r.nameEn || "";
     if (document.activeElement !== $("rcAlbum")) $("rcAlbum").value = r.album || "";
     M.lang = r.lang; M.form = r.titleForm; M.cover = r.coverMode; M.oneImg = null;
     paintMeta();
@@ -462,7 +463,7 @@
       b.onclick = () => {
         const f = /[\u0600-\u06ff]/.test(v) ? "rcAr" : /[а-яё]/i.test(v) ? "rcName" : "rcEn";
         $(f).value = v.slice(0, 60);
-        if (f !== "rcEn") saveReciter(f === "rcAr" ? { nameAr: $(f).value } : { name: $(f).value });
+        saveNames();
         paintMeta();
       };
       box.append(b);
@@ -481,7 +482,8 @@
       if (!empty.length && changes.length && !(await confirmMsg(`Заменить имя?\n${changes.map(([, v]) => v).join("\n")}`))) return;
       for (const [f, v] of changes) $(f).value = v;
       await api(`/reciters/${encodeURIComponent(R.id)}`, { method: "PATCH", body: JSON.stringify({ name: $("rcName").value, nameAr: $("rcAr").value, nameEn: $("rcEn").value }) });
-      R.data.reciter.nameEn = $("rcEn").value.trim();
+      Object.assign(R.data.reciter, { name: $("rcName").value.trim(), nameAr: $("rcAr").value.trim(), nameEn: $("rcEn").value.trim() });
+      paintSave();
       paintMeta();
     } catch (e) { alertMsg(e.message); }
     finally { btn.disabled = false; btn.textContent = "Перевести имя на другие языки"; }
@@ -596,10 +598,7 @@
       img.src = URL.createObjectURL(f);
     };
     $("rcForm").onchange = () => { M.form = $("rcForm").value; paintMeta(); };
-    $("rcEn").oninput = metaChanged;
     $("rcAlbum").oninput = metaChanged;
-    $("rcName").addEventListener("input", metaChanged);
-    $("rcAr").addEventListener("input", metaChanged);
     $("rcTr").onclick = translateName;
     $("rcApply").onclick = applyMeta;
     $("rcTags").onclick = async () => {
@@ -610,31 +609,38 @@
     };
   }
 
-  // Имя чтеца сохраняется, пока его пишут (Mi 2026-12-24 переименовывает чтеца): кнопка «Назад» Telegram не снимает
-  // курсор с поля, и по одному `change` новое имя терялось. Короче двух букв не шлём: это ещё набирают.
+  // Имена чтеца (Mi 2026-12-24: «попробовал изменить имя, но оно не изменяется»). Поменяли — появляется «Сохранить имя».
+  // Без кнопки имя тоже не теряется: сохраняется, когда ушли с поля, со страницы или свернули приложение («Назад»
+  // Telegram не снимает курсор с поля, и `change` не приходил). По буквам, пока набирают, не шлём.
   let namesTimer = 0, savedTimer = 0, saving = Promise.resolve();
-  function namesSoon() { clearTimeout(namesTimer); namesTimer = setTimeout(saveNames, 700); }
+  const NAMES = [["rcName", "name"], ["rcAr", "nameAr"], ["rcEn", "nameEn"]];
+  function namesPatch() {
+    const r = R.data?.reciter, patch = {};
+    if (!R.id || !r || r.id !== R.id) return patch;
+    for (const [f, k] of NAMES) { const v = $(f).value.trim(); if (v !== (r[k] || "") && (k !== "name" || v.length >= 2)) patch[k] = v; }
+    return patch;
+  }
+  function paintSave() {
+    const dirty = Object.keys(namesPatch()).length > 0;
+    $("rcSave").classList.toggle("hidden", !dirty);
+    if (dirty) $("rcSaved").textContent = "";
+  }
   /** Сохранить имена, если они поменялись; обещание выполняется, когда сервер ответил и на прошлое сохранение. */
   function saveNames() {
     clearTimeout(namesTimer);
-    const r = R.data?.reciter;
-    if (!R.id || !r || r.id !== R.id) return saving;
-    const name = $("rcName").value.trim(), nameAr = $("rcAr").value.trim(), patch = {};
-    if (name.length >= 2 && name !== r.name) patch.name = name;
-    if (nameAr !== r.nameAr) patch.nameAr = nameAr;
+    const patch = namesPatch(), r = R.data?.reciter, id = R.id;
     if (!Object.keys(patch).length) return saving;
-    const was = { name: r.name, nameAr: r.nameAr }, id = R.id;
+    const was = Object.fromEntries(Object.keys(patch).map((k) => [k, r[k]]));
     Object.assign(r, patch);
     return (saving = saving.then(() => saveReciter(patch, id)).then((ok) => {
-      if (!ok) { Object.assign(r, was); return; }
-      $("rcSaved").textContent = "Сохранено";
-      clearTimeout(savedTimer);
-      savedTimer = setTimeout(() => { $("rcSaved").textContent = ""; }, 2500);
+      if (!ok) Object.assign(r, was);
+      else { $("rcSaved").textContent = "Сохранено"; clearTimeout(savedTimer); savedTimer = setTimeout(() => { $("rcSaved").textContent = ""; }, 4000); }
+      if (R.id === id) { paintSave(); paintMeta(); }
     }));
   }
 
   async function saveReciter(patch, id = R.id) {
-    try { await api(`/reciters/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(patch) }); return true; }
+    try { await api(`/reciters/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(patch), keepalive: true }); return true; }
     catch (e) { alertMsg(`Не сохранилось: ${e.message}`); return false; }
   }
 
@@ -647,11 +653,14 @@
     $("rcPick").onclick = () => $("rcFiles").click();
     $("rcUpload").onclick = uploadAll;
     $("rcClear").onclick = () => { if (!R.uploading) { R.picked = []; paintPicked(); } };
-    for (const id of ["rcName", "rcAr"]) {
-      $(id).addEventListener("input", namesSoon);
-      // Пустое имя не сохраняем: возвращается прежнее.
-      $(id).onchange = () => { if (id === "rcName" && $(id).value.trim().length < 2) $(id).value = R.data?.reciter.name || ""; saveNames(); metaChanged(); };
+    for (const [id] of NAMES) {
+      $(id).addEventListener("input", () => { clearTimeout(namesTimer); paintSave(); metaChanged(); });
+      // Пустое имя не сохраняем: возвращается прежнее. Чуть позже, чем ушли с поля: нажатие на кнопку приходит первым.
+      $(id).onchange = () => { if (id === "rcName" && $(id).value.trim().length < 2) $(id).value = R.data?.reciter.name || ""; clearTimeout(namesTimer); namesTimer = setTimeout(saveNames, 300); };
+      $(id).addEventListener("keydown", (e) => { if (e.key === "Enter") e.target.blur(); });
     }
+    $("rcSave").onclick = saveNames;
+    document.addEventListener("visibilitychange", () => { if (document.hidden) saveNames(); });
     $("rcPublic").onchange = () => saveReciter({ public: $("rcPublic").checked });
     initMeta();
   }
