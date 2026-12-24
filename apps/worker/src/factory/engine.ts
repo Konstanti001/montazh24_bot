@@ -3,7 +3,7 @@ import {
   ayahsByArabic, cleanAyahPick, findFocus, libraryWish, FIND_MAX, FIND_AYAHS_MAX, type FactoryPoolItem,
   autoChars, ayahId, cycleMode, isAutoSize, selectionRefs, SIZE_AUTO, type CycleSettings, type FactoryQuote,
   byCycleTags, cleanSelection, READ_ADD_SEC, readNeedsSense, rukuOf, withRefs, rukuRange, surahFitsReel, SURAH_AYAHS, questionTheme, talkChars, partPiece, reelChars, cleanThemes, cycleBooks, reciteSec, themeChars, themeLines, themeHints, themesSystem, themesUser, cycleReserve, factoryCandidates, fitPost, nextUnit, notebookChars, NotebookSchema, NOTEBOOK_MAX_ITEMS, NOTEBOOK_PARTS_MAX, poolFromParts, poolOf, QUOTE_BOOKS, QUOTE_MODES, selectionSystem, selectionUser,
-  cleanHadithPick, HADITH_PICK_SYSTEM, writerText,
+  cleanHadithPick, HADITH_PICK_SYSTEM, topicAt, writerText,
   writeSystem, writeUser, type FactoryPart, type FactoryTheme, type NotebookItem, type QuoteBookId, type TafsirQuote,
 } from "@montazher/shared";
 import { fetchAyahs, findQuotes, meaningMedia, namedHadiths, notebookKey, QuranError, sahihHadiths, subtopicEdits, themeNames, type Env } from "./bridge.ts";
@@ -34,7 +34,10 @@ const send = (env: Env, postId: string, delaySeconds = 0) => env.RENDER_QUEUE.se
  * «Руку по темам» the AI first divides the ruku into themes and each theme becomes a post (Mi 2026-12-20).
  */
 export async function createNextPost(env: Env, c: Cycle): Promise<string | null> {
-  const unit = c.cursor ? nextUnit(c.cursor, c.settings, c.settings.read && await shortSurah(env, c.cursor)) : null;
+  // «По темам» (Mi 2026-12-24): границы тем с правками Mi из приложения, пост несёт название своей темы.
+  const byTopic = Boolean(c.settings.read && c.settings.cut === "topics" && !c.settings.once);
+  const edits = byTopic ? await subtopicEdits(env) : undefined;
+  const unit = c.cursor ? nextUnit(c.cursor, c.settings, c.settings.read && !byTopic && await shortSurah(env, c.cursor), edits) : null;
   if (!unit || !c.cursor) { await updateCycle(env, c.id, { status: "done", cursor: null }); return null; }
   const from = c.cursor;
   // «Разовый ролик»: один пост, тема — вопрос владельца.
@@ -44,7 +47,10 @@ export async function createNextPost(env: Env, c: Cycle): Promise<string | null>
   if (!(await claimCursor(env, c.id, from, unit.next))) { c.cursor = (await getCycle(env, c.id, null))?.cursor ?? null; return null; }
   c.cursor = unit.next;
   const ids: string[] = [];
-  for (const t of themes ?? [null]) ids.push(await addPost(env, c, t ? { surah: unit.surah, from: t.from, to: t.to } : unit, t ? { theme: t } : undefined));
+  // The reel covers the whole topic, so it takes the topic's name (a topic cut by the end of the thread stays unnamed).
+  const topic = byTopic ? topicAt(unit.surah, unit.from, edits, await themeNames(env)) : null;
+  const named: FactoryTheme | null = topic && topic.name && topic.from === unit.from && topic.to === unit.to ? { from: unit.from, to: unit.to, title: topic.name, focus: "", wide: false } : null;
+  for (const t of themes ?? [null]) ids.push(await addPost(env, c, t ? { surah: unit.surah, from: t.from, to: t.to } : unit, t ? { theme: t } : named ? { theme: named } : undefined));
   for (const id of ids) await send(env, id);
   return ids[0]!;
 }

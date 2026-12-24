@@ -740,3 +740,26 @@ test("хадисов к аяту много (Mi 2026-12-22): смотрим да
     assert.equal((await make()).proofs.length, 12);
   } finally { restore(); }
 });
+
+test("тред «Коран по темам» (Mi 2026-12-24): пост = одна тема, несёт её название, оно идёт в очередь публикаций", async () => {
+  const asked = { quotes: 0, pick: 0, write: 0, system: [] as string[] } as any;
+  const restore = withFetch(asked);
+  try {
+    const { json, sent, env, db } = setup();
+    const settings = { read: true, auto: true, cut: "topics", start: { surah: 78, ayah: 1 }, end: { surah: 78, ayah: 40 }, ahead: 2, times: ["09:00"], tz: 180, reciter: "ar.husary" };
+    const c = await json("/factory/cycles", { name: "Коран по темам", settings });
+    assert.equal(c.settings.cut, "topics");
+    await json(`/factory/cycles/${c.id}/template`, { prefs: { reciter: "ar.husary" }, render: { reciter: "ar.husary", translation: "ru.kuliev", format: "9:16", subtitles: { enabled: true } } }, "PUT");
+    const posts = sent.filter((m) => m.factory).map((m) => m.factory!);
+    assert.equal(posts.length, 2);
+    const rows = db.prepare(`SELECT n, ayah_from AS a_from, ayah_to AS a_to, content FROM factory_posts WHERE cycle_id = ? ORDER BY n`).all(c.id).map((r: any) => [r.n, r.a_from, r.a_to, JSON.parse(r.content).theme?.title]);
+    assert.deepEqual(rows, [[1, 1, 5, "Спор о великой вести"], [2, 6, 16, "Знамения творения земли"]]);
+    assert.equal((await json(`/factory/cycles/${c.id}`)).next, "78:17");
+    for (const id of posts) await runFactoryMessage(env, id);
+    assert.equal(asked.quotes + asked.pick + (asked.write ?? 0), 0, "чтение по темам идёт без ИИ");
+    const q = db.prepare(`SELECT title, hold FROM publish_queue WHERE lane = ?`).all(c.id) as any[];
+    assert.equal(q.length, 1);
+    assert.match(q[0].title, /Спор о великой вести/);
+    assert.equal(q[0].hold, 1, "ролик ждёт «да»");
+  } finally { restore(); }
+});
