@@ -17,6 +17,8 @@ export interface NewsItem {
 
 interface Source {
   name: string;
+  /** Тег в конце поста, без решётки: по нему читатель ищет всё об этом сервисе. */
+  tag: string;
   feed: string;
   parse: (body: string, feed: string) => RawItem[];
   /** Новость дня у этих лент состоит из нескольких, каждая под своим заголовком. */
@@ -32,14 +34,14 @@ export const FRESH_DAYS = 14;
 const TEXT_LIMIT = 12_000;
 
 export const SOURCES = {
-  lovable: { name: "Lovable", feed: "https://docs.lovable.dev/changelog/rss.xml", parse: parseRss, split: "h3", md: true },
-  replit: { name: "Replit", feed: "https://docs.replit.com/updates", parse: parseReplit, md: true },
-  openai: { name: "OpenAI", feed: "https://openai.com/products/release-notes/rss.xml", parse: parseRss },
-  claude: { name: "Anthropic", feed: "https://claude.com/changelog/rss.xml", parse: parseRss },
-  google: { name: "Google", feed: "https://blog.google/innovation-and-ai/technology/ai/rss/", parse: parseRss },
-  cursor: { name: "Cursor", feed: "https://cursor.com/changelog/rss.xml", parse: parseRss },
-  telegram: { name: "Telegram", feed: "https://core.telegram.org/bots/api-changelog.md", parse: parseTelegram, md: true },
-  n8n: { name: "n8n", feed: "https://blog.n8n.io/rss/", parse: parseRss },
+  lovable: { name: "Lovable", tag: "Lovable", feed: "https://docs.lovable.dev/changelog/rss.xml", parse: parseRss, split: "h3", md: true },
+  replit: { name: "Replit", tag: "Replit", feed: "https://docs.replit.com/updates", parse: parseReplit, md: true },
+  openai: { name: "OpenAI", tag: "ChatGPT", feed: "https://openai.com/products/release-notes/rss.xml", parse: parseRss },
+  claude: { name: "Anthropic", tag: "Claude", feed: "https://claude.com/changelog/rss.xml", parse: parseRss },
+  google: { name: "Google", tag: "Google", feed: "https://blog.google/innovation-and-ai/technology/ai/rss/", parse: parseRss },
+  cursor: { name: "Cursor", tag: "Cursor", feed: "https://cursor.com/changelog/rss.xml", parse: parseRss },
+  telegram: { name: "Telegram", tag: "Telegram", feed: "https://core.telegram.org/bots/api-changelog.md", parse: parseTelegram, md: true },
+  n8n: { name: "n8n", tag: "n8n", feed: "https://blog.n8n.io/rss/", parse: parseRss },
 } satisfies Record<string, Source>;
 export type SourceKey = keyof typeof SOURCES;
 const source = (key: SourceKey): Source => SOURCES[key];

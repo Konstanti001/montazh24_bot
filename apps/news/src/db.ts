@@ -55,12 +55,14 @@ export async function forgetItems(env: Env, before: number): Promise<void> {
 
 export interface PostRow {
   chat_message: number | null; prev: string | null;
+  /** Мнение от имени Mi отдельно от текста, короткий заголовок на картинке, теги через пробел. */
+  opinion: string | null; cover: string | null; tags: string | null;
   id: number; rubric: Rubric; title: string; body: string; source_label: string | null; source_url: string | null; item_id: string | null; idea: string | null;
   status: "draft" | "publishing" | "published" | "rejected" | "unsure"; warning: string | null; edited: number; message_id: number | null; url: string | null; created_at: number; published_at: number | null;
 }
 export async function addPost(env: Env, d: Draft, now: number, from: { itemId?: string; idea?: string } = {}): Promise<number> {
-  const r = await env.DB.prepare("INSERT INTO posts (rubric, title, body, source_label, source_url, item_id, idea, warning, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id")
-    .bind(d.rubric, d.title, d.body, d.sourceLabel ?? null, d.sourceUrl ?? null, from.itemId ?? null, from.idea ?? null, d.warning, now).first<{ id: number }>();
+  const r = await env.DB.prepare("INSERT INTO posts (rubric, title, body, opinion, cover, tags, source_label, source_url, item_id, idea, warning, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id")
+    .bind(d.rubric, d.title, d.body, d.opinion ?? null, d.cover ?? null, d.tags ?? null, d.sourceLabel ?? null, d.sourceUrl ?? null, from.itemId ?? null, from.idea ?? null, d.warning, now).first<{ id: number }>();
   return r!.id;
 }
 export const getPost = (env: Env, id: number) => env.DB.prepare("SELECT * FROM posts WHERE id = ?").bind(id).first<PostRow>();

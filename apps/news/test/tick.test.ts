@@ -1,22 +1,23 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { connectChannel, site } from "../src/channel.ts";
+import { textProblems } from "../src/post.ts";
 import { addPost, getPost, getSetting, listPosts, setSetting } from "../src/db.ts";
 import type { Env } from "../src/env.ts";
 import { AskError, type Ask } from "../src/llm.ts";
 import { applyEdit, type Edit, onButton, onText, showNew } from "../src/chat.ts";
 import { autoPublish, collect, MAX_WAITING, publish, settle, tick, type Deps } from "../src/tick.ts";
-import { makeD1 } from "./d1.ts";
+import { makeD1, migrate } from "./d1.ts";
 import { fakeSite } from "./site.ts";
 
 const T0 = Date.parse("2026-12-24T07:05:00Z"), HOUR = 3_600_000;
 const RSS = `<rss><item><title>Build native apps</title><link>https://openai.com/a#1</link><guid>1</guid><pubDate>Thu, 17 Dec 2026 10:00:00 GMT</pubDate><description>Apps from a prompt, in beta. Costs $99 a year.</description></item>
 <item><title>SSO for admins</title><link>https://openai.com/a#2</link><guid>2</guid><pubDate>Thu, 17 Dec 2026 10:00:00 GMT</pubDate><description>Enterprise only</description></item></rss>`;
-const GOOD = { fit: true, why_not: "", title: "Приложение по описанию", what: "17 декабря вышло обновление.", can: "Сделать запись клиентов.", consider: "Бета, 99 $ в год.", task: "" };
+const GOOD = { fit: true, why_not: "", title: "Приложение по описанию", cover: "Приложение словами", what: "17 декабря вышло обновление.", gain: "Сделать запись клиентов.", consider: "Бета, 99 $ в год.", task: "", opinion: "По-моему, нужно не всем." };
 
-function setup(over: { post?: object[]; problems?: object[][]; fail?: string; owner?: number; rewrite?: object } = {}) {
+function setup(over: { post?: object[]; problems?: object[][]; fail?: string; owner?: number; rewrite?: object; opinion?: object } = {}) {
   const { raw, d1 } = makeD1();
-  raw.exec("DELETE FROM posts"); // без трёх первых постов из миграции
+  raw.exec("DELETE FROM posts; DELETE FROM settings WHERE key = 'notice'"); // без первых постов и письма из миграций
   const { SITE, calls, on } = fakeSite({ owner: over.owner });
   const edits: Edit[] = [];
   const env = { DB: d1, SITE, EDITS: { send: async (e: Edit) => { edits.push(e); } }, PUBLIC_URL: "https://n.example", ANTHROPIC_API_KEY: "k" } as unknown as Env;
@@ -28,7 +29,8 @@ function setup(over: { post?: object[]; problems?: object[][]; fail?: string; ow
     if (over.fail) throw new AskError(over.fail, 0.5);
     const data = /отбираешь/.test(system) ? { picks: [{ n: /1\. \[OpenAI[^\n]*native/.test(user) ? 1 : 2, score: 9, why: "можно попробовать" }] }
       : /строгий редактор/.test(system) ? { problems: problems.shift() ?? [] }
-      : /написал, что изменить/.test(system) ? over.rewrite
+      : /что изменить в тексте/.test(system) ? over.rewrite
+      : /что изменить в этом мнении/.test(system) ? over.opinion
       : posts.shift() ?? GOOD;
     return { data: schema.parse(data), usd: 0.1 };
   };
@@ -53,6 +55,8 @@ test("Сбор: подходящая новость и одна идея ста�
   const news = posts.find((p) => p.rubric === "news")!;
   assert.equal(news.warning, null);
   assert.equal(news.source_label, "Источник: OpenAI, 17 декабря 2026");
+  assert.deepEqual([news.opinion, news.cover, news.tags], ["По-моему, нужно не всем.", "Приложение словами", "#вайбкодинг #чтовышло #ChatGPT"]);
+  assert.doesNotMatch(news.body, /По-моему/);
   assert.equal(calls.length, 0);
   assert.deepEqual({ ...raw.prepare("SELECT status, COUNT(*) AS n FROM items GROUP BY status ORDER BY status").all()[0] as object }, { status: "skip", n: 1 });
   assert.ok(Math.abs(run(raw).usd - 0.5) < 1e-9, "отбор, пост, сверка, идея, сверка");
@@ -108,7 +112,7 @@ test("Пока у бота нет владельца, ничего не соби
   await setSetting(env, "want", "1");
   assert.deepEqual(await tick(env, d), ["manual"]);
   setNow(T0 + 24 * HOUR);
-  assert.deepEqual(await tick(env, d), ["collect"]);
+  assert.deepEqual(await tick(env, d), ["collect", "show"], "вторая идея недели");
 });
 
 test("Канал: адрес в любом виде, отказ сайта объясняем словами", async () => {
@@ -206,7 +210,7 @@ test("Автовыход: выключен сам по себе; включён�
 
 // ---------- проверка постов в чате ----------
 
-const REWRITE = { title: "Т", body: "Текст короче", source: true, note: "" };
+const REWRITE = { title: "Т", cover: "Т", body: "Текст короче", tags: "#вайбкодинг", source: true, note: "" };
 /** Пост показан Mi, канал подключён; журнал вызовов чистый. */
 async function shown(over: Parameters<typeof setup>[0] = {}, post: Partial<typeof draft> & { warning?: string | null } = {}) {
   const s = setup(over);
@@ -226,11 +230,12 @@ test("Чат: пост на проверке выглядит точно как 
   const [, note, post] = s.first;
   assert.match(note!.html, /Проверьте следующий пост.*\nнет в источнике/);
   assert.equal(note!.buttons, undefined);
-  assert.deepEqual(post!.buttons.map((r: any[]) => r.map((b) => b.text)), [["Опубликовать"], ["Изменить пост", "Не надо"]]);
+  assert.deepEqual(post!.buttons.map((r: any[]) => r.map((b) => b.text)), [["Опубликовать"], ["Изменить текст", "Экспертное мнение"], ["Не надо"]]);
   assert.equal(await showNew(s.env, s.d), 0);
   assert.equal(await onButton(s.env, s.d, `post:pub:${s.id}`, s.msg), "Пост в канале");
   assert.deepEqual(s.calls.map((c) => c.action), ["publish", "edit"]);
-  assert.equal(s.calls[0]!.html, post!.html);
+  assert.deepEqual([s.calls[0]!.rich, s.calls[0]!.html, s.calls[0]!.photo], [post!.rich, post!.html, post!.photo]);
+  assert.match(post!.photo, new RegExp(`^https://n\\.example/card/${s.id}-[0-9a-f]{16}\\.png$`));
   assert.match(s.calls[1]!.buttons[0][0].url, /^https:\/\/t\.me\/kanal\//);
 });
 
@@ -267,14 +272,14 @@ test("Чат: Telegram не ответил на публикацию, Mi реш�
   assert.equal((await getPost(s.env, s.id))!.status, "draft");
 });
 
-test("«Изменить пост»: слова Mi уходят нейросети, новая версия приходит с кнопками, старая остаётся без них", async () => {
+test("«Изменить текст»: слова Mi уходят нейросети, новая версия приходит с кнопками, старая остаётся без них", async () => {
   const s = await shown({ rewrite: REWRITE });
   assert.equal(await onText(s.env, s.d, 0, "привет"), false, "правку никто не просил");
-  await onButton(s.env, s.d, `post:edit:${s.id}`, s.msg);
+  await onButton(s.env, s.d, `post:text:${s.id}`, s.msg);
   const ask = s.calls.at(-1)!;
   assert.ok(ask.ask && /Что изменить/.test(ask.html));
   assert.equal(await onText(s.env, s.d, 101 + 1, "  короче  "), true, "ответ на вопрос");
-  assert.deepEqual(s.edits, [{ post: s.id, words: "короче" }]);
+  assert.deepEqual(s.edits, [{ post: s.id, words: "короче", part: "text" }]);
   s.calls.length = 0;
   await applyEdit(s.env, s.d, s.edits[0]!);
   const p = (await getPost(s.env, s.id))!;
@@ -282,9 +287,9 @@ test("«Изменить пост»: слова Mi уходят нейросет
   assert.equal(p.status, "draft");
   assert.equal(p.source_url, draft.sourceUrl);
   assert.ok(p.chat_message! > s.msg);
-  assert.deepEqual(s.calls.map((c) => c.action), ["edit", "message"]);
-  assert.deepEqual([s.calls[0]!.message, s.calls[0]!.buttons], [s.msg, []]);
-  assert.match(s.calls[1]!.html, /Текст короче/);
+  assert.deepEqual(s.calls.map((c) => c.action), ["message", "edit"]);
+  assert.deepEqual([s.calls[1]!.message, s.calls[1]!.buttons], [s.msg, []]);
+  assert.match(s.calls[0]!.html, /Текст короче/);
   assert.match(s.asked[0]!.user, /Текст\n[\s\S]*Что написал автор:\nкороче/);
   assert.equal(run(s.raw).kind, "edit");
   // Следующая правка: просто сообщением, ответом на сам пост или спустя время.
@@ -297,23 +302,79 @@ test("«Изменить пост»: слова Mi уходят нейросет
   assert.equal(await onText(s.env, s.d, 0, "спустя час"), false);
 });
 
-test("«Изменить пост»: ссылку на источник можно убрать и вернуть, новое число видно в замечании", async () => {
+test("«Изменить текст»: ссылку на источник можно убрать и вернуть, новое число видно в замечании", async () => {
   const rewrite = { ...REWRITE, source: false, body: "Экономит 40 % времени", note: "Картинку поставить не могу." };
   const s = await shown({ rewrite });
-  await applyEdit(s.env, s.d, { post: s.id, words: "убери ссылку, поставь картинку" });
+  await applyEdit(s.env, s.d, { post: s.id, words: "убери ссылку, поставь картинку", part: "text" });
   let p = (await getPost(s.env, s.id))!;
   assert.equal(p.source_url, null);
   assert.match(p.warning!, /40/);
   assert.ok(s.calls.some((c) => c.html === "Картинку поставить не могу."));
   Object.assign(rewrite, { source: true, body: "Текст", note: "" });
-  await applyEdit(s.env, s.d, { post: s.id, words: "верни ссылку" });
+  await applyEdit(s.env, s.d, { post: s.id, words: "верни ссылку", part: "text" });
   p = (await getPost(s.env, s.id))!;
   assert.deepEqual([p.source_url, p.source_label, p.warning], [draft.sourceUrl, draft.sourceLabel, null]);
 });
 
-test("«Изменить пост»: сбой нейросети и поздняя правка пост не портят", async () => {
+test("«Экспертное мнение»: меняется только мнение, текст только текст, «верни» помнит каждую часть", async () => {
+  const s = await shown({ rewrite: { ...REWRITE, title: "Новый", cover: "Новый", note: "" }, opinion: { opinion: "Экспертное мнение. Советую подождать.", note: "" } }, { opinion: "По-моему, рано." } as object);
+  await onButton(s.env, s.d, `post:view:${s.id}`, s.msg);
+  assert.match(s.calls.at(-1)!.html, /Какое мнение/);
+  await onText(s.env, s.d, 0, "другое мнение");
+  await onText(s.env, s.d, s.msg, "мнение помягче");
+  await onText(s.env, s.d, s.msg, "короче");
+  assert.deepEqual(s.edits.map((e) => e.part), ["view", "view", "text"]);
+  await applyEdit(s.env, s.d, s.edits[0]!);
+  let p = (await getPost(s.env, s.id))!;
+  assert.deepEqual([p.title, p.body, p.opinion, p.edited], ["Т", "Текст", "Советую подождать.", 1]);
+  assert.match(s.asked[0]!.user, /Мнение сейчас:\nПо-моему, рано\./);
+  const before = s.calls.filter((c) => c.photo).at(-1)!.photo;
+  await applyEdit(s.env, s.d, s.edits[2]!);
+  p = (await getPost(s.env, s.id))!;
+  assert.deepEqual([p.title, p.body, p.opinion, p.tags], ["Новый", "Текст короче", "Советую подождать.", "#вайбкодинг"]);
+  assert.notEqual(s.calls.filter((c) => c.photo).at(-1)!.photo, before, "другой заголовок, другая картинка");
+  await applyEdit(s.env, s.d, s.edits[1]!);
+  assert.match(s.asked[2]!.user, /Прошлая версия мнения:\nПо-моему, рано\./);
+
+  const none = await shown({ opinion: { opinion: "", note: "" } }, { opinion: "По-моему, рано." } as object);
+  await applyEdit(none.env, none.d, { post: none.id, words: "убери мнение", part: "view" });
+  assert.equal((await getPost(none.env, none.id))!.opinion, null);
+  assert.doesNotMatch(none.calls.find((c) => c.rich)!.rich, /Экспертное/);
+
+  const lie = await shown({ opinion: { opinion: "Я проверил, работает.", note: "" } });
+  await applyEdit(lie.env, lie.d, { post: lie.id, words: "другое", part: "view" });
+  assert.match((await getPost(lie.env, lie.id))!.warning!, /опыт, о котором вы не говорили/);
+  await applyEdit(lie.env, lie.d, { post: lie.id, words: "напиши: я проверил, работает", part: "view" });
+  assert.equal((await getPost(lie.env, lie.id))!.warning, null);
+});
+
+test("Автовыход: мнение, которого Mi не подтверждал, само не выходит", async () => {
+  const s = setup(), noon = Date.parse("2026-12-24T09:00:00Z");
+  await connectChannel(s.d.site, "@kanal");
+  await setSetting(s.env, "auto", "1");
+  s.setNow(noon);
+  await addPost(s.env, { ...draft, opinion: "По-моему, рано." }, noon - 5 * HOUR);
+  await autoPublish(s.env, s.d);
+  assert.doesNotMatch(s.calls.find((c) => c.action === "publish")!.rich, /По-моему/);
+});
+
+test("Миграция: три первых поста приходят заново в новом виде, перед ними одно письмо, под старыми кнопок нет", async () => {
+  const { raw, d1 } = makeD1(3);
+  raw.exec("UPDATE posts SET chat_message = id + 10; UPDATE posts SET edited = 1 WHERE id = 2; INSERT INTO settings VALUES ('greeted', '77')");
+  migrate(raw, 4);
+  const { SITE, calls } = fakeSite(), env = { DB: d1, SITE, PUBLIC_URL: "https://n.example" } as unknown as Env;
+  const d = { now: () => T0, ask: null, site: site(env), fetcher: fetch } as Deps;
+  assert.equal(await showNew(env, d), 2, "пост, который Mi правил, не трогаем");
+  assert.match(calls[0]!.html, /^Посты переделаны/);
+  assert.equal(calls.filter((c) => c.rich && /Экспертное мнение/.test(c.rich) && /#вайбкодинг/.test(c.rich)).length, 2);
+  assert.deepEqual(calls.filter((c) => c.action === "edit").map((c) => [c.message, c.buttons]), [[11, []], [13, []]]);
+  assert.equal(await showNew(env, d), 0);
+  for (const p of await listPosts(env, ["draft"], 10)) if (p.opinion) assert.deepEqual(textProblems(p, p.rubric), [], p.title);
+});
+
+test("Правка: сбой нейросети и поздняя правка пост не портят", async () => {
   const s = await shown({ fail: "Отказ" });
-  await applyEdit(s.env, s.d, { post: s.id, words: "короче" });
+  await applyEdit(s.env, s.d, { post: s.id, words: "короче", part: "text" });
   let p = (await getPost(s.env, s.id))!;
   assert.deepEqual([p.body, p.chat_message], ["Текст", s.msg]);
   assert.match(s.calls.at(-1)!.html, /остался прежним/);
@@ -321,7 +382,7 @@ test("«Изменить пост»: сбой нейросети и поздня
   await onText(s.env, s.d, s.msg, "");
   assert.match(s.calls.at(-1)!.html, /только текст/);
   await onButton(s.env, s.d, `post:pub:${s.id}`, s.msg);
-  await applyEdit(s.env, s.d, { post: s.id, words: "короче" });
+  await applyEdit(s.env, s.d, { post: s.id, words: "короче", part: "text" });
   p = (await getPost(s.env, s.id))!;
   assert.deepEqual([p.status, p.body], ["published", "Текст"]);
   await onText(s.env, s.d, s.msg, "короче");

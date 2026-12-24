@@ -31,6 +31,14 @@ $WR d1 migrations apply "$NAME" --remote
 echo "== выпуск"
 $WR deploy
 
+echo "== картинка к посту рисуется"
+for i in 1 2 3 4 5 6; do
+  TYPE=$(curl -sS -o /tmp/card.png -w '%{http_code} %{content_type} %{size_download}' "$PUBLIC_URL/card/sample.png" || true)
+  case "$TYPE" in "200 image/png "*) echo "$TYPE"; break ;; esac
+  if [ "$i" = 6 ]; then echo "::error::Картинка не рисуется: $TYPE. Посты уйдут обычным текстом."; exit 1; fi
+  sleep 10
+done
+
 echo "== ключ нейросети"
 if [ -n "${ANTHROPIC_API_KEY:-}" ]; then printf '%s' "$ANTHROPIC_API_KEY" | $WR secret put ANTHROPIC_API_KEY; else echo "::notice::Нет ANTHROPIC_API_KEY: посты писать и править некому."; fi
 echo "### Канал: $PUBLIC_URL" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"

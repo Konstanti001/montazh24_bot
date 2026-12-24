@@ -98,9 +98,10 @@
       return el("article", { class: "card" }, [head,
         el("label", { for: "t" + p.id }, "Заголовок"), field(editing.title, { id: "t" + p.id, rows: 2, style: "min-height:0", maxlength: 120 }, function (v) { editing.title = v; }),
         el("label", { for: "b" + p.id }, "Текст"), field(editing.body, { id: "b" + p.id, maxlength: 3000 }, function (v) { editing.body = v; }),
+        el("label", { for: "o" + p.id }, "Экспертное мнение"), field(editing.opinion, { id: "o" + p.id, maxlength: 1200 }, function (v) { editing.opinion = v; }),
         el("div", { class: "row" }, [
           btn("Сохранить", "main", key, function () {
-            act(key, function () { return api("POST", "posts/" + p.id + "/save", { title: editing.title, body: editing.body }).then(function (n) { swap(n); editing = null; toast("Сохранено"); }); });
+            act(key, function () { return api("POST", "posts/" + p.id + "/save", { title: editing.title, body: editing.body, opinion: editing.opinion }).then(function (n) { swap(n); editing = null; toast("Сохранено. Новая версия и в чате с ботом"); }); });
           }),
           el("button", { type: "button", class: "btn", on: function () { editing = null; draw(); } }, "Отмена"),
         ])]);
@@ -115,7 +116,7 @@
           });
         }),
         el("div", { class: "row" }, [
-          el("button", { type: "button", class: "btn", disabled: !!busy[key], on: function () { editing = { id: p.id, title: p.title, body: p.body }; draw(); } }, "Поправить"),
+          el("button", { type: "button", class: "btn", disabled: !!busy[key], on: function () { editing = { id: p.id, title: p.title, body: p.body, opinion: p.opinion }; draw(); } }, "Поправить"),
           el("button", { type: "button", class: "btn quiet", disabled: !!busy[key], on: function () { act(key, function () { return api("POST", "posts/" + p.id + "/reject").then(function () { gone[p.id] = true; }); }); } }, "Не надо"),
         ]),
       ])]);
@@ -158,7 +159,7 @@
     if (S.channel && !channelOpen) add(channelCard());
     add(el("div", { class: "card" }, [
       el("div", { class: "line" }, [
-        el("div", { id: "autol" }, [el("div", {}, "Выпускать без проверки"), el("div", { class: "small" }, "Один пост в день в 12:00 по Москве. Посты с замечанием всё равно ждут вас.")]),
+        el("div", { id: "autol" }, [el("div", {}, "Выпускать без проверки"), el("div", { class: "small" }, "Один пост в день в 12:00 по Москве, без мнения: его подтверждаете только вы. Посты с замечанием всё равно ждут вас.")]),
         el("button", { type: "button", class: "switch", role: "switch", "aria-checked": S.auto ? "true" : "false", "aria-labelledby": "autol", disabled: !!busy.auto, on: function () {
           var on = !S.auto;
           (on ? confirmed("Посты будут выходить сами, без вашего «да». Включить?") : Promise.resolve(true)).then(function (yes) {
