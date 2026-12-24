@@ -9,10 +9,10 @@ import { buildLine, canShareVideo, fileLine, fmtMb, saveJobFile, saveToGallery }
 
 /**
  * Шаг пути, который раскрывается: `head` — отметка и слова строки, ниже место для ролика. Ролик ставится при первом
- * раскрытии и живёт отдельно от слов: они меняются, а он играет дальше (`paintRoad` в cycles.js). От `data-step` и
- * `data-url` зависит, что видно под роликом (cycles.css): куда идти дальше, пока он не отправлен, и ссылка, когда вышел.
+ * раскрытии и живёт отдельно от слов: они меняются, а он играет дальше (`paintRoad` в cycles.js). `data-url` — ролик
+ * вышел: под ним появляется «Открыть на YouTube» (cycles.css).
  */
-export const reelStep = (job, at, url, head) => `<div class="rsx" data-reel="${job}" data-step="${at}"${url ? ` data-url="${url}"` : ""}><button type="button" class="rs" aria-expanded="false">${head}<i class="chev"></i></button><div class="fold-b" inert><div class="rv"></div></div></div>`;
+export const reelStep = (job, url, head) => `<div class="rsx" data-reel="${job}"${url ? ` data-url="${url}"` : ""}><button type="button" class="rs" aria-expanded="false">${head}<i class="chev"></i></button><div class="fold-b" inert><div class="rv"></div></div></div>`;
 
 const OPEN_MS = 280; // столько раскрывается .fold-b (cycles.css)
 const GONE = "Ролика уже нет в хранилище. Соберите пробный ещё раз.";
@@ -37,7 +37,7 @@ export function wireReel(step, reel, { api, when, openOut, post }) {
     return [dt, dd];
   }));
   const draw = () => {
-    box.innerHTML = '<div class="rv-in"><label class="li rv-sw"><span class="nm">Как в YouTube</span><input type="checkbox" class="sw" /></label><div class="rv-v"></div><div class="rv-post"></div><dl class="rv-d"></dl><button type="button" class="gl" data-save hidden></button><button type="button" class="gl" data-yt>Открыть на YouTube</button><div class="note">Понравится — нажмите «Отправить&nbsp;пробный» под этим роликом в чате бота.</div></div>';
+    box.innerHTML = '<div class="rv-in"><label class="li rv-sw"><span class="nm">Как в YouTube</span><input type="checkbox" class="sw" /></label><div class="rv-v"></div><div class="rv-post"></div><dl class="rv-d"></dl><button type="button" class="gl" data-save hidden></button><button type="button" class="gl" data-yt>Открыть на YouTube</button></div>';
     box.querySelector("[data-yt]").onclick = () => openOut(step.dataset.url);
     box.querySelector(".rv-post").append(post().el);
     const sw = box.querySelector(".sw"), { layer } = post();
@@ -81,8 +81,8 @@ export function wireReel(step, reel, { api, when, openOut, post }) {
   const reveal = () => {
     const v = box.querySelector(".rv-v");
     if (!v || !step.classList.contains("open")) return;
-    // Поля страницы — место под часами и кнопками Telegram сверху и под полоской «домой» снизу.
-    const pad = getComputedStyle(document.body), over = v.getBoundingClientRect().bottom + 12 + parseFloat(pad.paddingBottom) - window.innerHeight;
+    // Поля страницы — место под часами и кнопками Telegram сверху; снизу ролик заслоняли бы кнопки страницы (.savebar).
+    const pad = getComputedStyle(document.body), over = v.getBoundingClientRect().bottom + 4 - document.getElementById("savebar").getBoundingClientRect().top;
     const room = head.getBoundingClientRect().top - parseFloat(pad.paddingTop);
     if (over > 0 && room > 0) window.scrollBy({ top: Math.min(over, room), behavior: calm() ? "auto" : "smooth" });
   };

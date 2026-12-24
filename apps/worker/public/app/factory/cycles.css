@@ -54,11 +54,18 @@ body { background: #08080A; padding-bottom: var(--tg-bottom); }
 .fzp textarea { display: block; width: 100%; min-height: 96px; margin: 0; padding: 12px 14px; border: 0; outline: 0; resize: vertical; border-radius: 12px; background: var(--card); color: var(--text); font: 17px/1.45 -apple-system, system-ui, sans-serif; }
 .fzp textarea.tall { min-height: 168px; }
 .fzp .li:focus-within { background: rgba(255, 255, 255, .04); }
+/* «Сохранить» прямо в поле (Mi 2026-12-24: «пиктограмму внутри поля поставить, которая символизирует действие
+   „Сохранить“»): галочка в круге 28 px, касание 44 px. Сохранять нечего — серая, название поменяли — золотая. Место у неё
+   постоянное, поэтому слова в поле не прыгают. */
+.fzp .li .ok { position: relative; flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: var(--accent-text); transition: background-color .15s, color .15s; }
+.fzp .li .ok::after { content: ""; position: absolute; inset: -8px; }
+.fzp .li .ok:disabled { background: rgba(118, 118, 128, .24); color: var(--hint); opacity: 1; }
+.fzp .li .ok svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .fzp button:focus-visible, .fzp a:focus-visible { outline: 2px solid var(--accent-light); outline-offset: 2px; }
 .fzp .make { display: block; width: 100%; height: 50px; margin-top: 20px; border-radius: 14px; font-size: 17px; font-weight: 600; text-align: center; color: var(--accent-text); background: linear-gradient(135deg, #E2C27A, #C5A059 55%, #A98544); box-shadow: 0 10px 26px rgba(197, 160, 89, .22); transition: transform .12s ease; }
 .fzp .make:active { transform: scale(.98); }
 .fzp .make:disabled { opacity: .4; box-shadow: none; }
-/* Та же главная кнопка, когда нажимать её не обязательно («Собрать пробный ещё раз»): вид как у .gl. */
+/* Та же главная кнопка, когда сейчас важнее другая («Запустить тред» рядом с «Отправить пробный»): вид как у .gl. */
 .fzp .make.quiet { font-weight: 400; color: inherit; background: rgba(255, 255, 255, .08); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .14); }
 .fzp .gl { display: block; width: 100%; height: 50px; margin-top: 12px; border-radius: 14px; font-size: 17px; text-align: center; background: rgba(255, 255, 255, .08); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .14); }
 .fzp .empty { margin: 48px 8px; text-align: center; color: var(--hint); font-size: 15px; line-height: 1.45; }
@@ -147,13 +154,20 @@ body { background: #08080A; padding-bottom: var(--tg-bottom); }
 .fzp .rv-d dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
 .fzp .rv .gl { height: 44px; border-radius: 12px; font-size: 16px; }
 .fzp .rv .gl:active, .fzp .rv-v.no .pill:active { background: rgba(255, 255, 255, .16); }
-.fzp .rsx:not([data-url]) [data-yt], .fzp .rsx:not([data-step="ready"]) .rv .note { display: none; }
-.fzp .rv .note { padding: 10px 0 0; }
+.fzp .rsx:not([data-url]) [data-yt] { display: none; }
 
 /* Сворачиваемая группа настроек (Mi 2026-12-04: длинное складываем, чтобы не листать «простыню»). Раскрытие —
    grid-template-rows 0fr → 1fr (design-foundations: высоту не анимируем), 280 мс, кривая шторок iOS. */
 .fzp .fold-h .nm { flex: none; max-width: none; white-space: nowrap; }
 .fzp .fold-h .val { flex: 1 1 0; min-width: 0; max-width: none; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
+/* Текущая тема мелко под словом «Темы» (Mi 2026-12-24: «мелким шрифтом написать текущая тема… чтобы она даже не повлияла на
+   разметку»): заголовок остаётся ростом 48 px, как соседние (слова 22 + 17 px); тема одной строкой, длинная — с
+   многоточием, её название чуть светлее подписи, как строка книги выше. */
+.fzp .fold-h:has(.one) { padding-top: 0; padding-bottom: 0; }
+.fzp .fold-h .nm:has(.one) { flex: 1 1 auto; min-width: 0; }
+.fzp .fold-h .nm:has(.one) + .val { flex: none; }
+.fzp .fold-h .nm .one { margin-top: 0; }
+.fzp .fold-h .nm b { font-weight: 400; color: rgba(235, 235, 245, .78); }
 /* Группа книг стоит в своей обёртке: отступ между группами держим и вокруг неё. */
 .fzp #booksPart + .grp, .fzp .grp + #booksPart { margin-top: 8px; }
 .fzp .fold-h .chev { transform: rotate(135deg); margin: -4px 2px 0 0; transition: transform .2s cubic-bezier(.2, 0, 0, 1); }
@@ -209,10 +223,17 @@ body { background: #08080A; padding-bottom: var(--tg-bottom); }
 /* Выбор одного из двух: строка с галочкой справа, как в «Настройках» iPhone. */
 .fzp .li .tick { flex: none; width: 7px; height: 13px; margin-right: 6px; border-right: 2px solid var(--accent-light); border-bottom: 2px solid var(--accent-light); transform: rotate(45deg); opacity: 0; }
 .fzp .li[aria-checked="true"] .tick { opacity: 1; }
-/* «Сохранить» появляется, только когда что-то поменяли, и стоит у нижнего края. */
+/* Главное действие треда у нижнего края (Mi 2026-12-24: «самой кнопки „Отправить“ или „Запустить“ нету»): у незапущенного
+   видно всегда, у идущего «Сохранить» появляется, когда что-то поменяли. Кнопок две — золотая справа, как в Telegram и по
+   HIG; ширину они делят по длине слов. */
 .fzp .savebar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; padding: 12px 16px calc(var(--tg-bottom) + 12px); background: linear-gradient(to top, #08080A 62%, rgba(8, 8, 10, 0)); transform: translateY(110%); transition: transform .2s ease-in; pointer-events: none; }
 .fzp .savebar.show { transform: none; transition: transform .28s cubic-bezier(.32, .72, 0, 1); pointer-events: auto; }
-.fzp .savebar .make { max-width: 528px; margin: 0 auto; }
-.fzp.dirty { padding-bottom: 104px; }
+.fzp .savebar > div { display: flex; gap: 8px; max-width: 528px; margin: 0 auto; }
+.fzp .savebar .make { flex: 1 1 auto; margin: 0; padding: 0 8px; white-space: nowrap; }
+.fzp .savebar .make.quiet { background: #1C1C1E; }
+.fzp.barred { padding-bottom: 104px; }
+.fzp.barred ~ .fz-toast { bottom: calc(var(--tg-bottom) + 84px); }
+@media (max-width: 399px) { .fzp .savebar .make { font-size: 16px; } }
+@media (max-width: 359px) { .fzp .savebar .make { padding: 0 4px; font-size: 15px; } }
 @media (max-width: 359px) { .fzp a.cell { padding-left: 12px; } .fzp .cell b { font-size: 24px; } }
 @media (prefers-reduced-motion: reduce) { .fz-toast, .fzp .make, .fzp .fold-b, .fzp .fold-h .chev, .fzp .rsx > .rs .chev, .fzp .savebar { transition: none; } .fzp.go { animation: none; } }

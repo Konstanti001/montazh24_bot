@@ -51,11 +51,19 @@ const OPEN = /[«"“([]+$/, CLOSE = /^[»"”)\]]+/;
 const near = (a, b) => (a === "номер суры" && b === "название суры" ? " " : /суры$/.test(a) && b === "аяты" ? ", " : "");
 /**
  * Вставка на своём месте в названии. Порядок у вставок один (`ids`): «Тема», «Номер суры», «Название суры», «Аяты»,
- * «Чтец», — поэтому снятая и поставленная снова встаёт туда же. Слова человека не трогаются.
+ * «Чтец», — поэтому снятая и поставленная снова встаёт туда же. Слова человека не трогаются. «Название треда» (первая в
+ * `ids`) стоит в начале, через двоеточие; если те же слова (`value`) уже написаны руками, вставкой становятся они.
  */
-export function addToTitle(text, id, ids) {
+export function addToTitle(text, id, ids, value) {
   const has = fieldsIn(text, ids), at = ids.indexOf(id), word = `{${id}}`;
-  const prev = has.filter((t) => ids.indexOf(t.id) < at).sort((a, b) => ids.indexOf(b.id) - ids.indexOf(a.id))[0];
+  if (id === ids[0]) {
+    const parts = text.split(SEP), same = parts.findIndex((p, i) => i % 2 === 0 && value && fieldId(p) === fieldId(value));
+    if (same < 0) return text.trim() ? `${word}: ${text.trim()}` : word;
+    parts[same] = word;
+    return parts.join("");
+  }
+  // Название треда — начало всего названия, а не сосед: после него стоит двоеточие, и вставка идёт за двоеточием.
+  const prev = has.filter((t) => t.id !== ids[0] && ids.indexOf(t.id) < at).sort((a, b) => ids.indexOf(b.id) - ids.indexOf(a.id))[0];
   const next = has.filter((t) => ids.indexOf(t.id) > at).sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id))[0];
   const after = (glue) => { const to = prev.to + (glue ? 0 : CLOSE.exec(text.slice(prev.to))?.[0].length ?? 0); return `${text.slice(0, to)}${glue || " · "}${word}${text.slice(to)}`; };
   const before = (glue) => { const from = next.from - (glue ? 0 : OPEN.exec(text.slice(0, next.from))?.[0].length ?? 0); return `${text.slice(0, from)}${word}${glue || " · "}${text.slice(from)}`; };

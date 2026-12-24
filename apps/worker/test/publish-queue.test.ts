@@ -11,6 +11,7 @@ import { checkChannel, channelRef } from "../src/lib/publish-channel.ts";
 import { afterPublication, approve, checkYouTube, enqueue, jobGone, queueSummary, ownLane, publishTick, putLane, queueLine, runRelease, slotText, syncQueue } from "../src/lib/publish-queue.ts";
 import { channelCard, freeBox, onPublishChoice, runPublication, saveAccount } from "../src/lib/publish.ts";
 import { addTrial, reelRows, TRIAL_BIG, TRIAL_LINE } from "../src/lib/publish-trial.ts";
+import { sendTrial } from "../src/factory/trial.ts";
 import { callbackToken } from "../src/lib/crypto.ts";
 
 const UID = 100, OTHER = 300;
@@ -509,11 +510,28 @@ test("«Пробный ролик» (Mi 2026-12-24): приходит в чат 
   } finally { net.stop(); }
 });
 
+test("«Отправить пробный» на странице треда (Mi 2026-12-24: «самой кнопки „Отправить“… нету»): то же нажатие, что под роликом в чате, и второй загрузки не даёт", async () => {
+  const s = setup(), send = (id = "cy") => sendTrial(s.env, { id, userId: UID });
+  assert.deepEqual(await send(), { error: "trial_not_ready" });
+  s.post("f1", 1); s.reel("a", { status: "rendering", sec: 25 });
+  await addTrial(s.env, UID, "a", "cy", Date.now() + 5);
+  assert.deepEqual(await send(), { error: "trial_not_ready" }, "ролик ещё собирается");
+  s.db.prepare(`UPDATE jobs SET status = 'done', output_key = 'users/100/a.mp4'`).run();
+  assert.deepEqual(await send(), { error: "no_youtube" }, "страница предложит войти в YouTube");
+  await s.youtube();
+  assert.deepEqual(await send("other"), { error: "trial_not_ready" }, "ролик другого треда не уходит");
+  assert.equal(s.sent.length, 0);
+  const net = withNet(undefined, () => new Response("", { status: 500 }));
+  try { assert.deepEqual([await send(), await send()], [null, null], "и без сообщения в чат ролик уже в пути"); } finally { net.stop(); }
+  const pub = s.db.prepare(`SELECT id, status, privacy FROM publications`).get() as any;
+  assert.deepEqual([pub.status, pub.privacy, s.sent.map((x) => x.msg)], ["queued", "unlisted", [{ publishId: pub.id }]]);
+});
+
 test("название и описание из треда «Коран по темам» (Mi 2026-12-24): у пробного, у ролика в очереди и у вышедшего; вышедшему новое название не достаётся", async () => {
   const s = setup();
   await s.channel(); await s.youtube();
-  const now = Date.now(), thread = (post: object | null, more = {}) => s.db.prepare(`INSERT INTO factory_cycles (id, user_id, name, settings, created_at, updated_at) VALUES ('cy', ?, 'Т', ?, 1, 1) ON CONFLICT(id) DO UPDATE SET settings = excluded.settings`)
-    .run(UID, JSON.stringify({ read: true, cut: "topics", trial: true, post, ...more }));
+  const now = Date.now(), thread = (post: object | null, more = {}, name = "Коран по темам") => s.db.prepare(`INSERT INTO factory_cycles (id, user_id, name, settings, created_at, updated_at) VALUES ('cy', ?, ?, ?, 1, 1) ON CONFLICT(id) DO UPDATE SET name = excluded.name, settings = excluded.settings`)
+    .run(UID, name, JSON.stringify({ read: true, cut: "topics", trial: true, post, ...more }));
   s.db.prepare(`INSERT INTO factory_posts (id, cycle_id, user_id, n, surah, ayah_from, ayah_to, state, content, created_at, updated_at) VALUES ('p1', 'cy', ?, 1, 78, 1, 5, 'ready', '{"theme":{"title":"Спор о великой вести"}}', ?, ?)`).run(UID, now, now);
   const spec = JSON.stringify({ quran: { reciter: "ar.alafasy", ayahs: [1, 2, 3, 4, 5].map((n) => ({ key: `78:${n}`, n: 1, ar: "x", tr: "" })) } });
   for (const id of ["a", "b"]) { s.reel(id, { sec: 25 }); s.db.prepare(`UPDATE jobs SET text_spec = ? WHERE id = ?`).run(spec, id); }
@@ -530,6 +548,9 @@ test("название и описание из треда «Коран по т�
     const q = await enqueue(s.env, UID, "b", { lane: "cy", postId: "p1", ord: 1 });
     const shown = async () => (await s.json()).queue[0].title;
     assert.equal(await shown(), "Коран по темам: Спор о великой вести · Сура 78 Ан-Наба, аяты 1–5");
+    // Тред переименовали (Mi 2026-12-24: «поменяю название… автоподстановка будет „Коран“»): ролик в очереди следует за ним.
+    thread(null, { trial: false }, "Коран");
+    assert.equal(await shown(), "Коран: Спор о великой вести · Сура 78 Ан-Наба, аяты 1–5");
     thread({ title: "Тема: {тема}", text: null }, { trial: false });
     assert.equal(await shown(), "Тема: Спор о великой вести");
     s.sent.length = 0;
@@ -576,6 +597,25 @@ test("миграция 0049: у роликов «Коран по темам» в
   add("1", "topics", auto); add("2", "topics", "Моё название"); add("3", "ruku", auto); add("4", "topics", auto, "out");
   for (const f of files.filter((x) => x >= "0049")) db.exec(readFileSync(new URL(f, dir), "utf8"));
   assert.deepEqual(db.prepare(`SELECT title FROM publish_queue ORDER BY id`).all().map((r: any) => r.title), [null, "Моё название", auto, auto]);
+});
+
+test("миграция 0050: из прежних названий тредов «Коран по темам» уходит хвост с сурами, своё название ролика начинается со вставки", () => {
+  const db = new DatabaseSync(":memory:"), dir = new URL("../migrations/", import.meta.url), files = readdirSync(dir).sort();
+  for (const f of files.filter((x) => x < "0050")) db.exec(readFileSync(new URL(f, dir), "utf8"));
+  const add = (id: string, name: string, cut: string, post: object | null = null) => {
+    db.prepare(`INSERT INTO factory_cycles (id, user_id, name, settings, created_at, updated_at) VALUES (?, 1, ?, ?, 1, 1)`).run(id, name, JSON.stringify({ read: true, cut, trial: true, ...(post ? { post } : {}) }));
+    db.prepare(`INSERT INTO publish_lanes (user_id, id, name, times, updated_at) VALUES (1, ?, ?, '[]', 1)`).run(id, name);
+  };
+  add("1", "Коран по темам: суры 78–114", "topics", { title: "Коран по темам: {тема} · {аяты}", text: null });
+  add("2", "Коран по темам: Ан-Наба", "topics", { title: "Моё: {тема}", text: "Коран по темам: {тема}" });
+  add("3", "Коран по темам тест", "topics"); add("4", "Коран по темам: суры 78–114", "ruku");
+  for (const f of files.filter((x) => x >= "0050")) db.exec(readFileSync(new URL(f, dir), "utf8"));
+  assert.deepEqual(db.prepare(`SELECT c.name, l.name AS lane, json_extract(c.settings, '$.post.title') AS title, json_extract(c.settings, '$.post.text') AS text, json_extract(c.settings, '$.trial') AS trial FROM factory_cycles c JOIN publish_lanes l ON l.id = c.id ORDER BY c.id`).all().map((r: any) => Object.values(r)), [
+    ["Коран по темам", "Коран по темам", "{название треда}: {тема} · {аяты}", null, 1],
+    ["Коран по темам: Ан-Наба", "Коран по темам: Ан-Наба", "Моё: {тема}", "Коран по темам: {тема}", 1],
+    ["Коран по темам тест", "Коран по темам тест", null, null, 1],
+    ["Коран по темам: суры 78–114", "Коран по темам: суры 78–114", null, null, 1],
+  ]);
 });
 
 test("«Пробный ролик» больше 50 МБ (Mi 2026-12-24: «в бот они уже не уйдут»): в чат приходит сообщение с теми же кнопками, где сказано, что смотреть его можно в треде", async () => {

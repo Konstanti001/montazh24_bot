@@ -1,6 +1,6 @@
 import { isShorts, isTopicsThread, topicsAhead } from "@montazher/shared";
 import {
-  cleanTemplate, cleanTitle, JOB_POST, postTexts, postValues, quranPost, reciterNow, subtopicEdits, TEMPLATE_FIELDS, TEMPLATE_MAX, templateOf, themeNames, TITLE_FIELDS, TITLE_MAX, TOPICS_TITLE,
+  cleanTemplate, cleanTitle, JOB_POST, postTexts, postValues, quranPost, reciterNow, subtopicEdits, TEMPLATE_MAX, templateOf, themeNames, THREAD_TEXT_FIELDS, TITLE_FIELDS, TITLE_MAX, TOPICS_TITLE,
   type Env, type PostText, type ReelJob,
 } from "./bridge.ts";
 import { templateRender } from "./auto.ts";
@@ -40,11 +40,11 @@ async function sampleReel(env: Env, cy: Cycle): Promise<Sample> {
 
 export async function postTextsView(env: Env, cy: Cycle): Promise<PostTextsView> {
   const [tpl, reel] = await Promise.all([templateOf(env, cy.userId), sampleReel(env, cy)]), { title, text } = cy.settings.post ?? { title: null, text: null };
-  const job: ReelJob = { ...reel, thread_now: JSON.stringify({ ...(JSON.parse(reel.thread_now!) as object), title, text }) };
+  const job: ReelJob = { ...reel, thread_now: JSON.stringify({ ...(JSON.parse(reel.thread_now!) as object), name: cy.name, title, text }) };
   const v = postValues(job, "yt", tpl.site);
   return {
     title: { text: title ?? TOPICS_TITLE, own: title !== null, max: TITLE_MAX, fields: TITLE_FIELDS.map((f) => ({ ...f, value: v?.[f.id] ?? "" })) },
-    text: { text: text ?? tpl.text, own: text !== null, max: TEMPLATE_MAX, fields: TEMPLATE_FIELDS.map((f) => ({ ...f, value: v?.[f.id] ? "…" : "" })) },
+    text: { text: text ?? tpl.text, own: text !== null, max: TEMPLATE_MAX, fields: THREAD_TEXT_FIELDS.map((f) => ({ ...f, value: v?.[f.id] ? "…" : "" })) },
     youtube: postTexts(null, quranPost(job, "yt", tpl), "youtube", { short: isShorts(reel.duration_sec, reel.format ?? "9:16") }),
   };
 }

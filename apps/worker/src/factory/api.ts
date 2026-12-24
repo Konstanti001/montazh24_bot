@@ -15,7 +15,7 @@ import { draftPrompt, findForPost, queueStart, keepInNotebook, postChars, postAy
 import { postFromLibrary } from "./library-post.ts";
 import { loadPool, poolKey } from "./pool.ts";
 import { hasPostTexts, postTextsView, savePostTexts } from "./post-text.ts";
-import { dropTrial, remakeTrial, seriesOn, trialView } from "./trial.ts";
+import { dropTrial, remakeTrial, sendTrial, seriesOn, trialView } from "./trial.ts";
 import { keepSize, openSize, savedSize, sizeKeys } from "./sizes.ts";
 
 /**
@@ -60,12 +60,15 @@ async function cycleView(env: Env, c: Cycle) {
     counts: { check: sum(["review", "voiced"]) - wait, wait, preparing: counts.preparing ?? 0, failed: counts.failed ?? 0, ready: sum(["rendering", "ready"]), out: counts.published ?? 0, skipped: counts.skipped ?? 0 },
   };
 }
-/** «Коран по темам» (Mi 2026-12-24): how many topics the thread has, how many are still ahead and which come next. */
+/** «Коран по темам» (Mi 2026-12-24): which surahs the thread goes through, how many topics it has, how many are still ahead and which come next. */
 async function topicsView(env: Env, c: Cycle) {
   const [edits, names] = await Promise.all([subtopicEdits(env), themeNames(env)]);
-  // A trial takes no topic from the series: all of them are still ahead.
-  const { start, end, trial } = c.settings, ahead = topicsAhead(trial ? start : c.cursor, end, 3, edits, names);
-  return { total: topicsAhead(start, end, 0, edits).count, left: ahead.count, next: ahead.first };
+  // A trial takes no topic from the series: all of them are still ahead, and its own one is the first.
+  const { start, end, trial } = c.settings, ahead = topicsAhead(trial ? start : c.cursor, end, trial ? 4 : 3, edits, names);
+  // «Текущая тема» (Mi 2026-12-24) is the one the thread took last; the next ones follow it.
+  const now = trial ? ahead.first.shift()?.name : (await env.DB.prepare(`SELECT json_extract(content, '$.theme.title') AS name FROM factory_posts WHERE cycle_id = ? ORDER BY n DESC LIMIT 1`).bind(c.id).first<{ name: string | null }>())?.name;
+  const last = end?.surah ?? SURAH_NAMES.length;
+  return { place: start.surah === last ? SURAH_NAMES[last - 1] : `Суры ${start.surah}–${last}`, total: topicsAhead(start, end, 0, edits).count, left: ahead.count, now: now ?? null, next: ahead.first };
 }
 /** Posts of a reading thread that «Автомонтаж» will build by itself (nothing for the owner to do). */
 async function autoWaiting(env: Env, cycleId: string): Promise<number> {
@@ -254,6 +257,13 @@ factory.put("/cycles/:id", async (c) => {
   if (patch.settings || patch.name) await laneChanged(c.env, cy.userId, cy.id, laneOf({ ...cy, name: patch.name ?? cy.name, settings: patch.settings ?? cy.settings }));
   await start(c.env, cy.id);
   return c.json(await cycleView(c.env, (await getCycle(c.env, cy.id, null))!));
+});
+/** «Отправить пробный» на странице треда: то же нажатие, что под роликом в чате. */
+factory.post("/cycles/:id/trial/send", async (c) => {
+  const cy = await getCycle(c.env, c.req.param("id"), c.get("user").id);
+  if (!cy?.settings.trial) return c.json({ error: "not_found" }, 404);
+  const no = await sendTrial(c.env, cy);
+  return no ? c.json(no, 409) : c.json(await cycleView(c.env, cy));
 });
 // ---------- «Название и описание роликов» в соцсетях (Mi 2026-12-24) ----------
 const PostPatch = z.object({ title: z.string().max(1000).nullable().optional(), text: z.string().max(4000).nullable().optional() });
