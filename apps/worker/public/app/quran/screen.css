@@ -120,7 +120,7 @@ body.picking #app .hdr .hv { opacity: 0; transition: opacity .12s ease; }
 /* Под открытой плашкой уменьшается сцена с лентой, а не сама лента: прокручиваемый блок на iPhone не трогаем transform,
    иначе после анимации его содержимое может рывком встать на место. */
 #app .stage { position: relative; z-index: 1; flex: 1 1 auto; min-height: 0; display: flex; align-items: center; transition: transform var(--plate-t) var(--plate-ease); will-change: transform; }
-#app .dk { display: flex; align-items: flex-start; gap: 12px; width: 100%; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; padding: 9px 0 12px; scrollbar-width: none; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
+#app .dk { display: flex; align-items: flex-start; gap: 12px; width: 100%; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; padding: 9px 0 38px; scrollbar-width: none; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
 #app .dk::-webkit-scrollbar { display: none; }
 /* Ширина телефона --pw: screen.js (putPw) пишет её при каждой смене места прямо на тех, кто её берёт: распорки по краям
    ленты, карточку и телефон. Ненаследуемая, чтобы не пересчитывать каждый элемент внутри всех карточек (правило плавности).
@@ -129,17 +129,28 @@ body.picking #app .hdr .hv { opacity: 0; transition: opacity .12s ease; }
 #app .dk .sp { flex: 0 0 calc((100% - var(--pw)) / 2 - 12px); }
 #app .dk.drag { scroll-snap-type: none; cursor: grabbing; }
 /* Кнопки «‹ ›» ленты: только при мыши (на телефоне их нет, лента листается пальцем). 36 px как .gbtn, с полем нажатия 44 px.
-   Стоят у краёв телефона, поверх соседних карточек: --nx пишет screen.js (layout) прямо на кнопки по ширине телефона. */
+   Стоят у краёв телефона, поверх соседних карточек (по высоте на 13 px выше прежнего: под лентой теперь место «Редактора стиля»): --nx пишет screen.js (layout) прямо на кнопки по ширине телефона. */
 @property --nx { syntax: "*"; inherits: false; }
 #app .dkn { display: none; }
 @media (hover: hover) and (pointer: fine) {
-  #app .dkn { position: absolute; z-index: 2; top: 50%; left: calc(50% + var(--nx, 200px) * var(--s)); width: 36px; height: 36px; margin: -18px 0 0 -18px; display: grid; place-items: center; border-radius: 50%; background: rgba(20, 20, 22, .72); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .18), 0 8px 24px rgba(0, 0, 0, .35); color: var(--paper); transition: opacity .15s; }
+  #app .dkn { position: absolute; z-index: 2; top: 50%; left: calc(50% + var(--nx, 200px) * var(--s)); width: 36px; height: 36px; margin: -31px 0 0 -18px; display: grid; place-items: center; border-radius: 50%; background: rgba(20, 20, 22, .72); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .18), 0 8px 24px rgba(0, 0, 0, .35); color: var(--paper); transition: opacity .15s; }
   #app .dkn[data-s="-1"] { --s: -1; } #app .dkn[data-s="1"] { --s: 1; }
   #app .dkn::after { content: ""; position: absolute; inset: -4px; }
   #app .dkn:hover { background: rgba(44, 44, 48, .86); }
   #app .dkn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   #app .dkn.end, #app.mp3on .dkn { opacity: 0; pointer-events: none; }
 }
+/* «Редактор стиля» под названием выбранного вида (Mi 2026-12-24: «этот редактор надо куда-то вынести… на передний план…
+   я вот реально сам даже забыл, где. А человек, который не знает, что он есть, тем более»): вход словами, а не за «⋯».
+   Стоит в сцене, а не в ленте: карточки и их прокрутку не трогает, вместе со сценой уходит под открытую плашку. Место ему
+   оставляет нижний отступ ленты (38 px = 4 + 28 + 6), высоту от середины сцены --edy пишет screen.js (layout) прямо на
+   кнопку. Капсула 28 px с зоной нажатия 44 px (design-foundations), текст 13 px. */
+@property --edy { syntax: "*"; inherits: false; }
+#app .edb { position: absolute; z-index: 2; left: 50%; top: 50%; height: 28px; padding: 0 12px 0 10px; display: flex; align-items: center; gap: 6px; border-radius: 999px; background: rgba(255, 255, 255, .08); box-shadow: inset 0 0 0 .5px rgba(232, 195, 106, .45); color: #E8C36A; font-size: 13px; font-weight: 600; line-height: 1; white-space: nowrap; transform: translate(-50%, var(--edy, 200px)); transition: opacity .2s; }
+#app .edb::after { content: ""; position: absolute; inset: -8px 0; }
+#app .edb:active { background: rgba(255, 255, 255, .16); }
+#app .edb svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#app.plateopen .edb, #app.mp3on .edb { opacity: 0; pointer-events: none; }
 #app .ph { flex: 0 0 var(--pw); width: var(--pw); display: flex; flex-direction: column; align-items: center; gap: 8px; scroll-snap-align: center; transform-origin: 50% 50%; will-change: transform; color: var(--text); cursor: pointer; }
 /* Дальние карточки (ставит screen.js, keepNear): на экране их нет, браузер не раскладывает и не рисует их содержимое.
    Подошла ближе — класс снимается раньше, чем её край выйдет на экран. Класс стоит внутри .pv, а не на самой карточке:
