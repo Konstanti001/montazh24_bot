@@ -1,5 +1,5 @@
 /**
- * Картинка к посту: градиент, внизу рубрика, короткий заголовок, линия и адрес сайта. Шаблон один на все посты, вид целиком
+ * Картинка к посту: градиент, внизу рубрика, короткий заголовок, линия, слоган и адрес сайта. Шаблон один на все посты, вид целиком
  * лежит в `STYLE`: другой градиент, адрес, слоган или узор меняются там, раскладка остаётся. Чужих картинок здесь нет.
  */
 import type { PostRow } from "./db.ts";
@@ -7,8 +7,8 @@ import { escapeHtml, renderHtml, renderRich, RUBRICS, type Rubric } from "./post
 import { WIDTHS } from "./widths.ts";
 
 export const W = 1280, H = 720;
-/** Раскладка шаблона «Подпись внизу» (лист `avatar/kanal/shablon-kartinki`, тред о стиле канала), в пикселях картинки. */
-const LEFT = 64, COLUMN = W - LEFT * 2, TITLE_BOTTOM = 566, LINE = 598, SIGN = 661;
+/** Раскладка шаблона «Подпись внизу» (файлы проекта, `avatar/kanal/shablon-kartinki/chistovoi/CHITAI.md`), в пикселях картинки. */
+const LEFT = 64, COLUMN = W - LEFT * 2, TITLE_BOTTOM = 570, LINE = 602, SIGN = 664;
 const SMALL = 34, SIZES = [92, 84, 76, 70];
 const MAX_LINES = 3, LEADING = 1.06, TRACKING = -0.018;
 
@@ -17,8 +17,8 @@ export const STYLE = {
   ink: "#ffffff",
   /** Из угла в угол, как `linear-gradient(135deg, первый 25%, второй 100%)`. */
   gradient: ["#111316", "#454c57"],
-  /** Слева внизу, адрес тогда уходит вправо. Пусто: слоган Mi ещё не выбрал(а). */
-  slogan: "",
+  /** Mi: «может быть, какой-то слоган». Этот предложен, Mi ещё не подтвердил(а). Пусто: адрес встанет слева. */
+  slogan: "От идеи до программы",
   /** Mi купит свой домен: тогда адрес меняется только здесь. */
   site: "lichnyi-brend.myrsaljat.workers.dev",
   /** Узор поверх градиента: SVG без внешнего тега. Пусто, пока Mi не попросит. */
@@ -83,7 +83,7 @@ export function cardSvg(rubric: Rubric, cover: string): string {
     `<g font-family="Inter" fill="${STYLE.ink}">${text(LEFT, top - 28, SMALL, 600, RUBRICS[rubric])}` +
     lines.map((l, i) => text(LEFT, base(i), size, 700, l, ` letter-spacing="${(size * TRACKING).toFixed(2)}"`)).join("") +
     `<rect x="${LEFT}" y="${LINE}" width="${COLUMN}" height="2" opacity=".38"/>` +
-    (STYLE.slogan ? text(LEFT, SIGN, 38, 700, STYLE.slogan) + text(W - LEFT, SIGN, SMALL, 600, STYLE.site, ' text-anchor="end"') : text(LEFT, SIGN, SMALL, 600, STYLE.site)) +
+    (STYLE.slogan ? text(LEFT, SIGN, 36, 600, STYLE.slogan) + text(W - LEFT, SIGN, SMALL, 600, STYLE.site, ' text-anchor="end" opacity=".88"') : text(LEFT, SIGN, SMALL, 600, STYLE.site)) +
     "</g></svg>";
 }
 
