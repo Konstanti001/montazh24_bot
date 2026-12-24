@@ -30,11 +30,12 @@ const HEAD = "{сура}\n{мысль}\n\nИсточники и тафсир э�
 export const PLAIN_TEMPLATE: PostTemplate = { text: `${HEAD}\n\nСделать свой ролик с аятами в нашем Telegram-боте: {бот}\n\n{хэштеги}`, site: null };
 /**
  * The owner's channels: the block about himself (Mi 2026-12-24: «сделать личный бренд лучше», the name is «Абу Шаддад»,
- * «я делаю не только автоматизации, нужно написать»). The link is his Telegram until the page about the bot is on his site.
+ * «я делаю не только автоматизации, нужно написать»). The link is the page about this bot on the owner's site; `from` is set
+ * per platform by markLinks. A link typed in the panel is stored in publish_settings.site and wins over this one.
  */
 export const OWNER_TEMPLATE: PostTemplate = {
   text: `${HEAD}\n\nЯ Абу Шаддад, делаю ботов, приложения и автоматизации с помощью ИИ.\nЭтот канал ведёт мой бот: сам монтирует и публикует ролики.\nНужен бот или приложение для своего дела? {сайт}\n\n{хэштеги}`,
-  site: "https://t.me/abuShddad",
+  site: "https://lichnyi-brend.myrsaljat.workers.dev/primery/ii-montazher?from=yt",
 };
 export const defaultTemplate = (env: Pick<Env, "OWNER_ID">, uid: number): PostTemplate => (isOwner(env, uid) ? OWNER_TEMPLATE : PLAIN_TEMPLATE);
 

@@ -289,9 +289,9 @@ test("подпись Коран-ролика: в канал — слова-сс�
     const cap = net.chat.find((c) => c.method === "sendVideo")!.body.caption;
     assert.match(cap, /^<b>Аят аль-Курси · Сура Аль-Бакара, аят 255<\/b>\n\nВеличайший аят\.\n\n<a href=/);
     assert.match(cap, /\n<a href="https:\/\/t\.me\/montazh24_bot\?start=d_ab12cd34-ch">Источники и тафсир этого ролика<\/a>\n/);
-    assert.match(cap, /\n<a href="https:\/\/t\.me\/abuShddad">Нужен бот или приложение для своего дела\?<\/a>\n\n#Коран/, "блок о себе у каналов владельца");
+    assert.match(cap, /\n<a href="https:\/\/lichnyi-brend\.myrsaljat\.workers\.dev\/primery\/ii-montazher\?from=ch">Нужен бот или приложение для своего дела\?<\/a>\n\n#Коран/, "блок о себе у каналов владельца");
     assert.match(yt[0].description, /^Сура Аль-Бакара, аят 255\nВеличайший аят\.\n\nИсточники и тафсир этого ролика: t\.me\/basair_tafsir\n/);
-    assert.match(yt[0].description, /своего дела\? t\.me\/abuShddad\n\n#Коран #Тафсир #АльБакара #Ислам #Shorts$/);
+    assert.match(yt[0].description, /своего дела\? lichnyi-brend\.myrsaljat\.workers\.dev\/primery\/ii-montazher\n\n#Коран #Тафсир #АльБакара #Ислам #Shorts$/);
     assert.match(yt[1].description, /этого ролика: https:\/\/t\.me\/montazh24_bot\?start=d_ab12cd34-yt\n/, "в канал этот ролик не идёт: источники по прямой ссылке");
   } finally { net.stop(); }
 });
