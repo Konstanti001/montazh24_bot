@@ -698,7 +698,7 @@ export async function tellTrial(env: Env, pubId: string): Promise<void> {
   if (!pub?.trial) return;
   const url = escapeHtml(pub.url ?? "");
   const [text, keyboard]: [string, InlineKeyboard] = pub.status === "done"
-    ? [`✅ Пробный ролик на YouTube: <a href="${url}">${url}</a>\nОн открывается только по этой ссылке: подписчики его не видят, на канале его нет. YouTube ещё несколько минут обрабатывает видео.\n\nПонравилось — откройте тред и запустите его: ролики пойдут с первой темы.`,
+    ? [`✅ Пробный ролик на YouTube: <a href="${url}">${url}</a>\nОн открывается только по этой ссылке: подписчики его не видят, на канале его нет. YouTube ещё несколько минут обрабатывает видео.\n\nПонравилось — откройте тред, выберите, сколько роликов в день, и запустите его: ролики пойдут с первой темы.`,
       [[{ text: "🎬 Открыть тред", web_app: { url: threadUrl(env, pub.trial) } }]]]
     : [`😔 Пробный ролик не загрузился на YouTube. ${escapeHtml(pub.error ?? "")}`,
       (await liveAccount(env, pub.user_id, pub.platform)) ? [[{ text: "🔁 Повторить", callback_data: `pc:${pub.id}:unlisted` }]] : await connectKeyboard(env, pub.user_id, pub.platform, pub.id)];

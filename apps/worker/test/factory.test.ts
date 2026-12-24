@@ -960,9 +960,82 @@ test("«Пробный ролик» (Mi 2026-12-24): тред собирает �
     assert.deepEqual(db.prepare(`SELECT title, hold FROM publish_queue ORDER BY ord LIMIT 1`).all().map((r: any) => ({ ...r })), [{ title: "Спор о великой вести · Сура Ан-Наба, аяты 1–5", hold: 1 }]);
     assert.equal(queued(), 4);
     assert.equal(pubs().filter((p) => p.trial).length, 3, "серия новых пробных не заводит");
-    // Идущий тред пробным не становится.
-    v = await json(`/factory/cycles/${c.id}`, { settings }, "PUT");
-    assert.deepEqual([v.settings.trial, v.trial, posts().length], [false, undefined, 4]);
+  } finally { restore(); }
+});
+
+test("«Пробный ролик» у уже созданного треда (Mi 2026-12-24: «вот здесь пробного нету в настройках. Здесь, наверное, тоже надо добавить»): выбирается, пока ни один ролик серии не одобрен", async () => {
+  const asked = { quotes: 0, pick: 0, write: 0, system: [] as string[] } as any;
+  const restore = withFetch(asked);
+  try {
+    const { json, call, sent, env, db } = setup();
+    const series = { read: true, auto: true, cut: "topics", start: { surah: 78, ayah: 1 }, end: { surah: 78, ayah: 40 }, ahead: 2, times: ["12:00"], tz: 180, reciter: "ar.husary", trial: false };
+    const trial = { ...series, trial: true };
+    const look = { prefs: { translation: "ru.kuliev" }, render: { reciter: "ar.husary", translation: "ru.kuliev", format: "9:16", subtitles: { enabled: true } } };
+    const c = await json("/factory/cycles", { name: "Коран по темам", settings: series });
+    const view = () => json(`/factory/cycles/${c.id}`), save = (settings: unknown) => json(`/factory/cycles/${c.id}`, { settings }, "PUT");
+    const build = async (finish = true) => {
+      for (const m of sent.splice(0)) if (m.factory) await runFactoryMessage(env, m.factory);
+      if (finish) db.prepare(`UPDATE jobs SET status = 'done', output_key = 'users/100/' || id || '.mp4' WHERE status = 'queued'`).run();
+      await factoryTick(env);
+    };
+    const posts = () => db.prepare(`SELECT surah || ':' || ayah_from AS at FROM factory_posts WHERE cycle_id = ? ORDER BY n`).all(c.id).map((r: any) => r.at) as string[];
+    const queue = () => db.prepare(`SELECT id, job_id, hold FROM publish_queue WHERE status = 'queued' ORDER BY ord`).all() as any[];
+    const trials = () => (db.prepare(`SELECT COUNT(*) AS n FROM publications WHERE trial = ?`).get(c.id) as any).n;
+
+    // Не запущен, вида ещё нет: пробный сохраняется и ждёт вида, одобрение собирает один ролик.
+    assert.deepEqual([c.canTrial, c.trial], [true, undefined]);
+    let v = await save(trial);
+    assert.deepEqual([v.status, v.canTrial, v.trial.step, v.reserve], ["draft", true, "new", 1]);
+    assert.equal((await call(`/factory/cycles/${c.id}`, OWNER, { settings: { ...trial, auto: false } }, "PUT")).status, 400, "пробный собирает сам тред");
+    v = await save(series);
+    assert.deepEqual([v.status, v.trial], ["draft", undefined], "передумал: снова обычный тред");
+    // Вид выбран, но не одобрен: «Собрать пробный ролик» на странице треда собирает его с этим видом.
+    await json(`/factory/cycles/${c.id}/template`, { ...look, approved: false }, "PUT");
+    v = await save(trial);
+    assert.deepEqual([v.status, v.trial.step], ["active", "build"]);
+    await build(); await build();
+    assert.deepEqual([posts(), (await view()).trial.step, queue().length, trials()], [["78:1"], "ready", 0, 1]);
+
+    // Другая первая сура у пробного: настройки сохраняются, ролик пересобирается на её первую тему.
+    await save({ ...trial, start: { surah: 79, ayah: 1 }, end: null });
+    await json(`/factory/cycles/${c.id}/restart`, {});
+    assert.deepEqual(posts(), ["79:1"]);
+    await save(trial);
+    await json(`/factory/cycles/${c.id}/restart`, {});
+    assert.deepEqual(posts(), ["78:1"]);
+    await build(); await build();
+
+    // Запустили серию: один ролик собран и ждёт «да», второй собирается. Выбран пробный: они уходят, собирается один.
+    v = await save(series);
+    assert.deepEqual([v.trial, v.canTrial], [undefined, true]);
+    await build();
+    assert.deepEqual([posts(), queue().map((q) => q.hold)], [["78:1", "78:6"], [1, 1]], "ролики серии ждут «да»");
+    const job = (id: string) => (db.prepare(`SELECT status FROM jobs WHERE id = ?`).get(id) as any).status;
+    const going = queue().map((q) => q.job_id).filter((id) => job(id) === "queued"), n = trials();
+    assert.equal(going.length, 1, "одна сборка серии ещё идёт");
+    v = await save({ ...trial, times: ["09:00"] });
+    assert.deepEqual([v.status, v.trial.step, v.topics.left, v.reserve], ["active", "build", 6, 1]);
+    assert.deepEqual([queue().length, posts()], [0, ["78:1"]], "очередь пустая, тред собирает только первую тему");
+    assert.equal(job(going[0]), "error", "идущая сборка остановлена");
+    await build(); await build(); await build();
+    assert.deepEqual([posts(), (await view()).trial.step, queue().length, trials()], [["78:1"], "ready", 0, n + 1], "сколько бы движок ни ходил, ролик один");
+
+    // Снова серия, первый ролик одобрен: тред уже идёт, пробного у него нет, и ролики серии не теряются.
+    await save(series);
+    await build(); await build();
+    const [first] = queue(), left = queue().length, at = posts();
+    assert.equal(at[0], "78:1", "серия и во второй раз идёт с первой темы");
+    assert.equal(await approve(env, OWNER, first.id), 1);
+    assert.equal((await view()).canTrial, false);
+    const no = await call(`/factory/cycles/${c.id}`, OWNER, { settings: trial }, "PUT");
+    assert.deepEqual([no.status, ((await no.json()) as any).error], [409, "series_on"]);
+    v = await view();
+    assert.deepEqual([v.settings.trial, v.trial, queue().length, posts()], [false, undefined, left, at]);
+    // И обычные настройки идущего треда сохраняются как раньше.
+    assert.deepEqual((await save({ ...series, times: ["09:00", "18:00"] })).settings.times, ["09:00", "18:00"]);
+    // Ролик вышел: тоже нет.
+    db.prepare(`UPDATE publish_queue SET status = 'out' WHERE id = ?`).run(first.id);
+    assert.equal((await view()).canTrial, false);
   } finally { restore(); }
 });
 

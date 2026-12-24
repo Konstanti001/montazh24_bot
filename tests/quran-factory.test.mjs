@@ -130,8 +130,8 @@ test("роликов в день от одного до пяти (Mi 2026-12-24)
   assert.equal(listTimes(["12:00", "20:00"]), "12:00 и 20:00");
   assert.equal(listTimes(DAY_TIMES[2]), "09:00, 14:00 и 20:00");
   assert.deepEqual([1, 2, 5].map(perDay), ["По одному в день", "По два в день", "По пять в день"]);
-  // Те же строки у нового раздела, у «Нового треда» и на странице идущего треда.
-  assert.equal([...cyc.matchAll(/planRows\((?:M\.defaults|d|s)\.times(?:, true)?\)/g)].length, 3);
+  // Те же строки у нового раздела, у «Нового треда» и на странице созданного треда.
+  assert.equal([...cyc.matchAll(/planRows\((?:M\.defaults|d|s)\.times[,)]/g)].length, 3);
   assert.match(cyc, /days = Math\.ceil\(p\.n \/ many\)/, "счёт «на сколько дней» идёт по выбранному числу");
   assert.equal([...cyc.matchAll(/planError\(\)/g)].length, 3, "два ролика на одно время не сохраняются");
 });
@@ -188,20 +188,38 @@ test("«Назад» из «Публикаций» и админки — ров�
 });
 
 test("«Пробный ролик» (Mi 2026-12-24): стоит первым в том же выборе, только у «Коран по темам»; понравился — «Запустить тред» теми же настройками", () => {
-  assert.equal([...cyc.matchAll(/planRows\([^)]*, true\)/g)].length, 1, "у «Нового треда» и на странице идущего треда пробного нет");
+  assert.equal([...cyc.matchAll(/planRows\([^)]*, true\)/g)].length, 1, "форма раздела предлагает его всегда");
+  assert.match(cyc, /\$\{planRows\(d\.times\)\}/, "у «Нового треда» пробного нет");
   assert.match(cyc, /Роликов в день<\/span><select id="perDay" [^>]*>\$\{opt\(\[\.\.\.\(trial \? \[\[TRIAL, "Пробный ролик"\]\] : \[\]\), \.\.\.DAY_TIMES\.map/, "рядом с числами от 1 до 5");
   assert.match(cyc, /once: null, pick: false, trial: isTrial\(\) \}/, "форма отдаёт пометку пробного");
   assert.match(cyc, /const p = place\(\), many = paintPlan\(\)[^;]*trial = isTrial\(\);/);
   assert.match(cyc, /n = isTrial\(\) \? 0 : planN\(\)[\s\S]{0,400}li\.hidden = i >= n;/, "время выхода у пробного убирается");
-  assert.match(cyc, /id="toNote">Пробный уйдёт только на YouTube по закрытой ссылке/, "площадки остаются, под ними сказано, куда уйдёт сам пробный");
+  assert.match(cyc, /const TRIAL_TO = "Пробный уйдёт только на YouTube по закрытой ссылке/);
+  assert.match(cyc, /id="toNote">\$\{TRIAL_TO\}</, "площадки остаются, под ними сказано, куда уйдёт сам пробный");
   assert.match(cyc, /\$\("toNote"\)\.hidden = !trial;/);
-  assert.match(cyc, /lib: \$\("lib"\)\.checked, trial: false,/, "«Запустить тред» снимает пометку: серия идёт с первой темы");
   assert.match(cyc, /const threads = all\.filter\(\(c\) => !c\.trial\);/, "темы пробного треда свободны");
   // У каждого состояния сервера есть свои слова на странице и в списке.
   const steps = /step: ("new"[^;]+);/.exec(readFileSync(new URL("../apps/worker/src/factory/trial.ts", import.meta.url), "utf8"))[1].match(/\w+/g);
   const words = cyc.slice(cyc.indexOf("const TRIAL_STEP = {"), cyc.indexOf("};", cyc.indexOf("const TRIAL_STEP = {")));
   assert.deepEqual([...words.matchAll(/^  (\w+): \[/gm)].map((m) => m[1]), steps);
-  assert.match(cyc, /act\("again", async \(\) => \{ await api\(`\/factory\/cycles\/\$\{id\}\/restart`/, "не понравился — собирается ещё раз");
+});
+
+test("«Пробный ролик» и в настройках уже созданного треда (Mi 2026-12-24: «вот здесь пробного нету… здесь, наверное, тоже надо добавить»)", () => {
+  const page = cyc.slice(cyc.indexOf("async function showCycle("), cyc.indexOf("// ---------- переходы ----------"));
+  assert.match(page, /planRows\(s\.times, c\.canTrial, trial\)/, "та же строка, что в форме; у пробного треда он и выбран");
+  assert.match(cyc, /on \? TRIAL : times\.length\)/);
+  assert.match(readFileSync(new URL("../apps/worker/src/factory/api.ts", import.meta.url), "utf8"), /canTrial: c\.settings\.trial \|\| c\.status === "draft" \|\| !\(await seriesOn\(env, c\)\)/, "можно ли его выбрать, решает сервер");
+  assert.match(page, /lib: \$\("lib"\)\.checked, trial: isTrial\(\),/, "что выбрано, то и сохраняется: число снимает пометку, и серия идёт с первой темы");
+  assert.match(page, /auto: read && \(isTrial\(\) \|\| \$\("auto"\)\.checked\)/, "пробный всегда собирает сам тред");
+  assert.match(page, /for \(const elId of \["ahead", "auto"\]\) \$\(elId\)\.closest\("\.li"\)\.hidden = tryOut;/, "вместе со временем убирается и запас");
+  // Главная кнопка говорит и делает то, что выбрано: раньше у пробного треда стояло «1» и «Запустить тред».
+  assert.match(page, /\$\("save"\)\.textContent = tryOut \? \(made \? "Собрать пробный ещё раз" : "Собрать пробный ролик"\) : idle \? "Запустить тред" : "Сохранить настройки";/);
+  assert.equal([...page.matchAll(/id="save"/g)].length, 2, "одна кнопка: под настройками или в полоске внизу у идущего треда");
+  assert.match(page, /if \(st\.trial && made\) await api\(`\/factory\/cycles\/\$\{id\}\/restart`/, "не понравился — собирается ещё раз с сохранёнными настройками");
+  assert.match(page, /if \(st\.trial && !idle && !\(await ask\("Вернуть тред к пробному ролику\?/, "у идущего треда ролики серии уходят из очереди: сначала вопрос");
+  assert.match(cyc, /series_on: "/, "ролик серии одобрили, пока страница была открыта: сказано, почему нельзя");
+  // Вопрос показывает Telegram, в его окошко помещается 256 знаков.
+  for (const [, text] of page.matchAll(/ask\("([^"]+)"\)/g)) assert.ok(text.length <= 256, `${text.length}: ${text}`);
 });
 
 test("проверка перед выходом: ролик ждёт «да» наверху очереди, кнопки «Одобрить» и «Одобрить все»", () => {

@@ -26,7 +26,7 @@ const ask = (text) => new Promise((done) => { if (tg?.showConfirm && tg.initData
 const ERR = {
   unauthorized: "Вход не выполнен. Напишите боту /zavod и откройте ссылку из его ответа.", forbidden: "Этот раздел открыт только владельцу бота.",
   bad_settings: "Проверьте настройки: одно из полей заполнено неверно.", too_many: "Тредов уже слишком много. Удалите ненужный.", busy: "Уже готовятся три поста. Подождите, пока они появятся в ленте.",
-  done: "Аяты треда закончились.", bad_ayahs: "Таких аятов в суре нет.", too_many_ayahs: "В одном ролике не больше 30 аятов.", bad_request: "Проверьте, что всё заполнено.", not_ready: "Сначала одобрите вид и сохраните настройки.", no_ai: "Не подключён ключ ИИ.", not_found: "Тред не найден.",
+  series_on: "Ролики этого треда уже одобрены или вышли: пробный собирается только до начала серии.", done: "Аяты треда закончились.", bad_ayahs: "Таких аятов в суре нет.", too_many_ayahs: "В одном ролике не больше 30 аятов.", bad_request: "Проверьте, что всё заполнено.", not_ready: "Сначала одобрите вид и сохраните настройки.", no_ai: "Не подключён ключ ИИ.", not_found: "Тред не найден.",
 };
 async function api(path, opts = {}) {
   await webReady;
@@ -211,7 +211,7 @@ async function showNewTopics() {
     + reciterRow(M)
     + `<div class="sec">Расписание</div><div class="grp">${planRows(M.defaults.times, true)}`
     + `<a class="li" href="/app/publish/?from=factory"><span class="nm">Площадки</span><span class="val">${esc(to)}</span>${chev}</a></div>`
-    + `<div class="note" id="toNote">Пробный уйдёт только на YouTube по закрытой ссылке: подписчики его не увидят. На все площадки выходит серия.</div>`
+    + `<div class="note" id="toNote">${TRIAL_TO}</div>`
     + `<div class="sec">Выход</div><div class="grp">${toggle("nCheck", true, "Проверка перед выходом", "ролик выходит только после вашего «да»")}</div>`
     + `<button type="button" id="create" class="make">Дальше: выбрать вид</button>`
     + `<div class="note" id="goNote"></div>${ANEW}`;
@@ -228,7 +228,7 @@ async function showNewTopics() {
   const paint = () => {
     const p = place(), many = paintPlan(), days = Math.ceil(p.n / many), trial = isTrial();
     $("toNote").hidden = !trial;
-    $("goNote").textContent = trial ? "После вида соберётся один ролик и придёт вам в чат бота. Посмотрите его и отправьте кнопкой под ним. Понравится — запустите весь тред одной кнопкой."
+    $("goNote").textContent = trial ? "После вида соберётся один ролик и придёт вам в чат бота. Посмотрите его и отправьте кнопкой под ним. Понравится — выберите, сколько роликов в день, и запустите весь тред."
       : "После вида тред запустится сам, первый ролик соберётся через несколько минут.";
     const same = threads.find((c) => c.status !== "done" && seq(c.settings.start) <= seq(p.end) && seq(p.start) <= seq(c.settings.end || { surah: 114, ayah: 6 }));
     $("tNote").innerHTML = !p.n ? '<span class="warn">Последняя сура стоит раньше первой.</span>'
@@ -287,10 +287,12 @@ const keepReciter = (reciter) => { try { localStorage.setItem(NEW_LAST, JSON.str
 /**
  * Строки расписания: сколько роликов в день (Mi 2026-12-24: «там надо сделать выбор») и время каждого. Поменяли число —
  * `paintPlan` ставит времена сам, а то, что владелец поставил своими руками, оставляет. `planOf` их читает. `trial`: первым
- * в том же выборе стоит «Пробный ролик» (Mi 2026-12-24: «время убирается, площадки остаются»), у него времени выхода нет.
+ * в том же выборе стоит «Пробный ролик» (Mi 2026-12-24: «время убирается, площадки остаются»), у него времени выхода нет;
+ * `on`: он и выбран (страница пробного треда).
  */
 const TRIAL = "trial";
-const planRows = (times, trial) => `<label class="li wide"><span class="nm">Роликов в день</span><select id="perDay" data-was="${times.length}">${opt([...(trial ? [[TRIAL, "Пробный ролик"]] : []), ...DAY_TIMES.map((_, i) => [i + 1, i + 1])], times.length)}</select></label>`
+const TRIAL_TO = "Пробный уйдёт только на YouTube по закрытой ссылке: подписчики его не увидят. На все площадки выходит серия.";
+const planRows = (times, trial, on) => `<label class="li wide"><span class="nm">Роликов в день</span><select id="perDay" data-was="${times.length}">${opt([...(trial ? [[TRIAL, "Пробный ролик"]] : []), ...DAY_TIMES.map((_, i) => [i + 1, i + 1])], on ? TRIAL : times.length)}</select></label>`
   + DAY_TIMES.map((_, i) => `<label class="li"><span class="nm"></span><input data-slot="${i}" type="time" value="${esc(times[i] || "")}" /></label>`).join("");
 /** Времена, которые стоят в форме; стёртое время — снова наше. */
 const slotsOf = (n) => { const v = [...root.querySelectorAll("[data-slot]")].slice(0, n).map((x) => x.value); return v.every(Boolean) ? v : dayTimes(n, v.filter(Boolean)); };
@@ -634,7 +636,8 @@ async function showCycle(id) {
   setPageBack(() => nav(list));
   const s = c.settings, fresh = c.status === "draft";
   // Пробный ролик: тред собирает его до запуска, поэтому страница та же, что у незапущенного, с «Запустить тред».
-  const trial = !!c.trial, idle = fresh || trial;
+  // `made`: вид уже одобрен, и пробный хотя бы раз собирали.
+  const trial = !!c.trial, idle = fresh || trial, made = trial && !fresh;
   const surahs = M.surahs.map((x) => [x.n, `${x.n}. ${x.name}`]);
   const stepVal = s.step === "ayahs" ? String(s.stepN) : s.step;
   const books = new Set(c.books);
@@ -677,14 +680,14 @@ async function showCycle(id) {
       // Mi 2026-12-22: «чтобы этот перевод не терять и не тратить дальше токены».
       + `<label class="li"><span class="nm">Сначала из библиотеки<small>если книгу к этим аятам уже читали и нужное в ней есть, ИИ не читает и не переводит её снова</small></span><input id="lib" type="checkbox"${s.lib === false ? "" : " checked"} /></label>`) + `</div>`
     + fold("plan", "Расписание",
-      planRows(s.times)
+      // «Пробный ролик» здесь тот же, что в форме нового треда (Mi 2026-12-24: «здесь, наверное, тоже надо добавить»).
+      planRows(s.times, c.canTrial, trial)
       + `<label class="li"><span class="nm">Запас, дней</span><input id="ahead" type="number" inputmode="numeric" min="1" max="30" value="${s.ahead}" /></label>`
       + `<div id="autoPart">` + toggle("auto", s.auto, "Автомонтаж", "тред сам собирает ролики и ставит их в очередь")
       + toggle("check", s.check !== false, "Проверка перед выходом", "ролик выходит только после вашего «да»") + `</div>`
-      + `<div class="note">Бот держит готовыми ролики на столько дней вперёд. Ролик выходит в это время по часам вашего телефона, если в «Публикациях» включено расписание.</div>`, idle)
-    + (idle ? `<button type="button" id="save" class="make">Запустить тред</button>` : `<div class="savebar" id="savebar"><button type="button" id="save" class="make">Сохранить настройки</button></div>`)
-    + (trial ? (fresh ? "" : `<div class="note">Ролики пойдут с первой темы: пробный её не занимает.</div>`
-      + `<div class="sec">Пробный ролик</div><div class="grp"><button type="button" class="li" id="again"><span class="nm">Собрать пробный ещё раз<small>та же тема, с нынешним видом и чтецом</small></span></button></div>`) : "")
+      + `<div class="note" id="planNote"></div>`, idle)
+    // Главная кнопка делает то, что выбрано в «Роликов в день»: пробный ролик или вся серия.
+    + (idle ? `<button type="button" id="save" class="make"></button><div class="note" id="saveNote"></div>` : `<div class="savebar" id="savebar"><button type="button" id="save" class="make"></button></div>`)
     + (idle ? "" : `<div class="sec">Управление</div><div class="grp">`
       + `<button type="button" class="li" id="more"><span class="nm">${topics ? "Собрать ещё один ролик сейчас" : "Подготовить ещё один пост сейчас"}</span></button>`
       + (c.auto
@@ -698,13 +701,24 @@ async function showCycle(id) {
     const lv = M.levels.find((l) => l.id === $("level").value), mode = M.modes.find((m) => m.id === $("mode").value);
     $("modeAbout").textContent = [mode?.about, lv ? `Зритель: ${lv.title.toLowerCase()}, ${lv.about}` : ""].filter(Boolean).join(". ");
     $("lessonPart").style.display = mode?.tags.some((t) => t.id === LESSON) ? "" : "none";
-    const many = paintPlan();
+    const many = paintPlan(), tryOut = isTrial();
     $("eAyah").disabled = !$("eSurah").value;
     const read = $("kind").value === "read";
+    // У пробного ролика нет ни времени выхода, ни запаса, и собирает его всегда сам тред.
+    for (const elId of ["ahead", "auto"]) $(elId).closest(".li").hidden = tryOut;
+    $("planNote").textContent = tryOut ? TRIAL_TO : "Бот держит готовыми ролики на столько дней вперёд. Ролик выходит в это время по часам вашего телефона, если в «Публикациях» включено расписание.";
+    $("save").textContent = tryOut ? (made ? "Собрать пробный ещё раз" : "Собрать пробный ролик") : idle ? "Запустить тред" : "Сохранить настройки";
+    // Собранный пробный пересобирают, только если он не понравился: кнопка тихая, пока ролик не сорвался.
+    $("save").classList.toggle("quiet", tryOut && made && c.trial.step !== "failed");
+    if (idle) {
+      $("saveNote").textContent = tryOut ? `${made ? "Первая тема с нынешним видом и чтецом придёт в чат бота ещё раз." : "Соберётся один ролик на первую тему и придёт вам в чат бота. Посмотрите его и отправьте кнопкой под ним."} Понравится — выберите выше, сколько роликов в день, и запустите весь тред.`
+        : made ? "Ролики пойдут с первой темы: пробный её не занимает." : "";
+      $("saveNote").hidden = !$("saveNote").textContent;
+    }
     for (const elId of ["tfPart", "booksPart", "stepRow", "stepNote"]) $(elId).style.display = read ? "none" : "";
     $("autoPart").style.display = read ? "" : "none";
     $("cutRow").style.display = read && !topics ? "" : "none";
-    $("check").closest(".li").style.display = $("auto").checked ? "" : "none";
+    $("check").closest(".li").style.display = tryOut || $("auto").checked ? "" : "none";
     if ($("readNote")) $("readNote").style.display = read ? "" : "none";
     $("kindAbout").textContent = read
       ? ($("auto").checked ? "Чтец читает Коран по порядку, без разъяснения. Тред собирает ролики сам."
@@ -716,7 +730,7 @@ async function showCycle(id) {
     $("sum-kind").textContent = read ? "Только чтение" : mode?.title || "";
     $("sum-ayahs").textContent = trial ? `${c.topics.total} ${plural(c.topics.total, "тема", "темы", "тем")}` : topics ? `вышло ${c.counts.out} из ${c.topics?.total ?? 0}` : `${M_NAME(Number($("sSurah").value))} ${$("sAyah").value || 1} – ${eS ? `${M_NAME(eS)} ${$("eAyah").value || M.surahs[eS - 1].ayahs}` : "конец Корана"}`;
     $("sum-books").textContent = `${n} ${plural(n, "книга", "книги", "книг")}`;
-    $("sum-plan").textContent = `${many > 2 ? `${many} в день` : listTimes(planOf().times)} · запас ${$("ahead").value || 7} дн.${read && !topics && $("auto").checked ? " · автомонтаж" : ""}`;
+    $("sum-plan").textContent = tryOut ? "пробный ролик" : `${many > 2 ? `${many} в день` : listTimes(planOf().times)} · запас ${$("ahead").value || 7} дн.${read && !topics && $("auto").checked ? " · автомонтаж" : ""}`;
   };
   let tags = new Set(s.tags || []);
   const paintTags = () => {
@@ -729,11 +743,11 @@ async function showCycle(id) {
     const read = $("kind").value === "read";
     const step = read ? "ruku" : $("step").value;
     return {
-      ...s, ...ayahsOf(M), ...planOf(), ...(read ? cutOf($("cut").value) : {}), auto: read && $("auto").checked, check: $("check").checked,
+      ...s, ...ayahsOf(M), ...planOf(), ...(read ? cutOf($("cut").value) : {}), auto: read && (isTrial() || $("auto").checked), check: $("check").checked,
       mode: $("mode").value, tags: [...tags], prompt: $("prompt").value.trim(), level: $("level").value, words: Number($("words").value), maxChars: Number($("maxChars").value) || 1500,
       ...(read && !WHOLE_CUTS.includes($("cut").value) ? { step: "ruku" } : { step: step === "ruku" || step === "themes" ? step : "ayahs", stepN: step === "ruku" || step === "themes" ? 1 : Number(step) }),
       books: booksTouched ? picked() : [], lessonBooks: [...root.querySelectorAll("[data-lesson]")].filter((b) => b.checked).map((b) => b.dataset.lesson),
-      once: null, read, lib: $("lib").checked, trial: false,
+      once: null, read, lib: $("lib").checked, trial: isTrial(),
     };
   };
   // «Сохранить» видна, только когда что-то поменяли: сравниваем с тем, что пришло с сервера.
@@ -781,18 +795,21 @@ async function showCycle(id) {
     if (!st.read && booksTouched && !st.books.length) return toast("Отметьте хотя бы одну книгу");
     if (st.books.length > 8) return toast("Не больше восьми книг");
     const bad = ayahsError(M, st) || planError(); if (bad) return toast(bad);
-    if (!c.hasTemplate && fresh) toast("Настройки сохранены. Теперь выберите вид: тред запустится после этого");
+    if (st.trial && !idle && !(await ask("Вернуть тред к пробному ролику? Ролики серии, которые ждут вашего «да» или ещё собираются, уйдут. Понравится пробный — запустите тред снова, он пойдёт с первой темы."))) return;
+    if (!c.hasTemplate && fresh) toast(`Настройки сохранены. Теперь выберите вид: ${st.trial ? "пробный ролик соберётся" : "тред запустится"} после этого`);
     $("save").disabled = true;
     try {
       const r = await api(`/factory/cycles/${id}`, { method: "PUT", body: JSON.stringify({ name: $("name").value, about: $("about").value, settings: st }) });
-      if (trial && r.status === "active") toast("Тред запущен. Первый ролик соберётся через несколько минут");
+      // Пробный уже собирали: с сохранёнными настройками он собирается заново.
+      if (st.trial && made) await api(`/factory/cycles/${id}/restart`, { method: "POST", body: "{}" });
+      if (st.trial && r.status === "active") toast("Собираю пробный ролик. Через несколько минут он придёт в чат бота");
+      else if (trial && r.status === "active") toast("Тред запущен. Первый ролик соберётся через несколько минут");
       else if (fresh && r.status === "active") toast("Тред запущен. Первые посты появятся в ленте через несколько минут"); else if (c.hasTemplate || !fresh) toast("Сохранено");
       HOME = null; await showCycle(id); window.scrollTo(0, 0);
     } catch (e) { toast(e.message); $("save").disabled = false; }
   };
   const act = (elId, fn) => { const b = $(elId); if (b) b.onclick = () => fn().catch((e) => toast(e.message)); };
   const again = () => { HOME = null; return showCycle(id); };
-  act("again", async () => { await api(`/factory/cycles/${id}/restart`, { method: "POST", body: "{}" }); toast("Собираю пробный ролик ещё раз. Через несколько минут он придёт в чат бота"); await again(); window.scrollTo(0, 0); });
   const wireRoad = () => {
     // Mi 2026-12-20: пауза сразу под рукой, в строке состояния.
     act("pauseTop", async () => { await api(`/factory/cycles/${id}`, { method: "PUT", body: JSON.stringify({ status: "paused" }) }); toast("Тред на паузе: новые посты не готовятся, готовые остались в ленте"); await again(); });

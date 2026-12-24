@@ -5,8 +5,15 @@ import { AUTO_FAILED, clearPosts, updateCycle, type Cycle } from "./db.ts";
  * «Пробный ролик» (Mi 2026-12-24: «отправить пробный ролик… к примеру, по закрытой ссылке»): тред с `settings.trial` ещё не
  * запущен. Он собирает один ролик, на свою первую тему, нынешним видом и чтецом; ролик приходит в чат и ждёт кнопки
  * владельца (`lib/publish-trial.ts`), в очередь «Публикаций» не встаёт. «Запустить тред» снимает пометку: пост пробы
- * удаляется, и серия идёт с первой темы, будто пробы не было.
+ * удаляется, и серия идёт с первой темы, будто пробы не было. Пометку ставят форма нового треда и страница созданного
+ * (Mi 2026-12-24: «здесь, наверное, тоже надо добавить»), пока серия не началась (`seriesOn`).
  */
+
+/** The series has begun: one of its reels is approved or out. Until then the thread may go back to its trial. */
+export async function seriesOn(env: Env, cy: Pick<Cycle, "id" | "userId">): Promise<boolean> {
+  return Boolean(await env.DB.prepare(`SELECT 1 AS x FROM publish_queue WHERE user_id = ? AND lane = ? AND (status = 'out' OR (status = 'queued' AND hold = 0)) LIMIT 1`)
+    .bind(cy.userId, cy.id).first());
+}
 
 /** Where the trial reel is now, for the page of the thread. */
 export interface TrialView {
@@ -41,8 +48,11 @@ export async function dropTrial(env: Env, cycleId: string): Promise<void> {
   await clearPosts(env, cycleId);
   for (const r of rows) await stopJob(env, r.job_id).catch((e) => console.error("trial: stop", r.job_id, e));
 }
-/** The same thread makes its trial reel again: with a new look or after a build that failed. */
+/**
+ * The same thread makes its trial reel again: with a new look or after a build that failed. The cursor goes back first:
+ * while a post stands, the engine makes no other, so it can never take the topic after the first one.
+ */
 export async function remakeTrial(env: Env, cy: Pick<Cycle, "id" | "settings">): Promise<void> {
-  await dropTrial(env, cy.id);
   await updateCycle(env, cy.id, { cursor: cy.settings.start, status: "active" });
+  await dropTrial(env, cy.id);
 }
