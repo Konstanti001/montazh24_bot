@@ -89,8 +89,9 @@ export async function story(env: Env, d: Deps, words: string): Promise<number> {
 
 /** Пост в канал. Нажали дважды или совпало с автовыходом: в канал уйдёт один раз. */
 export async function publish(env: Env, d: Deps, id: number): Promise<PostRow> {
-  const ch = (await d.site("who", {})).channel;
-  if (!ch) throw new UserError("Сначала подключите канал");
+  // Канал мог не подключиться сразу (бот ещё не был администратором): пробуем снова и говорим причину.
+  const { channel: ch, why: noChannel } = await ensureChannel(env, d.site, await d.site("who", {}));
+  if (!ch) throw new UserError(noChannel || "Сначала подключите канал");
   const post = await getPost(env, id);
   if (!post) throw new UserError("Такого поста нет");
   if (!(await movePost(env, id, "draft", "publishing"))) throw new UserError(post.status === "published" ? "Этот пост уже в канале" : "Этот пост сейчас не на проверке");

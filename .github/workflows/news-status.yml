@@ -27,8 +27,9 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          q() { npx --no-install wrangler d1 execute news-kanal --remote --json --command "$1" | jq -c '.[0].results[]'; }
+          q() { npx --no-install wrangler d1 execute "${2:-news-kanal}" --remote --json --command "$1" | jq -c '.[0].results[]'; }
           date -u
+          echo "== канал подключён (1 да, 0 нет)"; q "SELECT COUNT(*) AS n FROM settings WHERE key = 'news_channel'" lichnyi-brend
           echo "== настройки"; q "SELECT key, CASE key WHEN 'greeted' THEN 'да' ELSE value END AS value FROM settings WHERE key IN ('greeted', 'auto', 'collect_day', 'auto_day')"
           echo "== посты"; q "SELECT status, COUNT(*) AS n, SUM(COALESCE(chat_message, 0) > 0) AS in_chat, SUM(edited) AS edited FROM posts GROUP BY status"
           echo "== запуски"; q "SELECT kind, datetime(started_at / 1000, 'unixepoch') AS at, round(usd, 3) AS usd, note FROM runs ORDER BY id DESC LIMIT 6"

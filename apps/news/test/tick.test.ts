@@ -145,9 +145,14 @@ test("Первое письмо Mi: один раз и только когда �
 });
 
 test("Публикация: один раз, даже если нажали дважды", async () => {
-  const { env, d, calls } = setup();
+  const { env, d, calls, on } = setup();
   const id = await addPost(env, draft, T0);
   await assert.rejects(publish(env, d, id), /подключите канал/);
+  env.CHANNEL = "@kanal";
+  on((c) => (c.action === "connect" ? { ok: false, error: "bot_rights", refused: true } : null));
+  await assert.rejects(publish(env, d, id), /ещё не может писать/);
+  assert.equal((await getPost(env, id))!.status, "draft");
+  on(null);
   await connectChannel(d.site, "@kanal");
   calls.length = 0;
   const res = await Promise.allSettled([publish(env, d, id), publish(env, d, id)]);
