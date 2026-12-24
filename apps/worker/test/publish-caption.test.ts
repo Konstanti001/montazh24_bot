@@ -39,12 +39,12 @@ test("описание по шаблону: сура и мысль, источн
     "Сура Аль-Бакара, аят 255\nЭтот аят — величайший в Книге Аллаха.",
     "Источники и тафсир этого ролика: https://t.me/montazh24_bot?start=d_ab12cd34-ch",
     "Чтец: Мишари Рашид аль-Афаси\nПо тафсирам: Ибн Касир, ат-Табари",
-    "Я Абу Шаддад, делаю ботов, приложения и автоматизации с помощью ИИ.\nЭтот канал ведёт мой бот: сам монтирует и публикует ролики.\nНужен бот или приложение для своего дела? https://lichnyi-brend.myrsaljat.workers.dev/primery/ii-montazher?from=yt",
+    "С помощью ИИ превращаю ваши идеи в рабочие программы и упрощаю ручную работу\nhttps://lichnyi-brend.myrsaljat.workers.dev/primery/ii-montazher?from=yt",
     "#Коран #Тафсир #АльБакара #Ислам",
   ].join("\n\n"));
   const plain = quranPost(job({}), "ch")!.description;
   assert.match(plain, /^Сура Аль-Бакара, аят 255\n«Аллах — нет божества, кроме Него, Живого»\.\n\nЧтец: [^\n]+\n\nСделать свой ролик/, "без тафсира — перевод аята целиком, строк про источники и тафсир нет");
-  assert.doesNotMatch(plain, /Шаддад/, "на чужих каналах блока владельца нет");
+  assert.doesNotMatch(plain, /превращаю|workers\.dev/, "на чужих каналах блока владельца нет");
   assert.doesNotMatch(d + plain, /Кулиев/);
   assert.doesNotMatch(quranPost(job({ ayahs: [{ key: "2:282", n: 1, ar: "x", tr: "слово ".repeat(100) }] }), "ch")!.description, /слово/, "длинный аят не режем");
   assert.doesNotMatch(quranPost(job({ read: "tr" }), "ch")!.description, /Чтец/);
@@ -87,7 +87,7 @@ test("каждой площадке ссылки такие, какие там �
     assert.ok((t.description.match(/#/g) ?? []).length <= 5, "Instagram берёт не больше пяти хэштегов");
     if (p === "telegram") assert.match(t.description, /start=d_ab12cd34-ch\n[^]*ii-montazher\?from=ch\n/);
     else {
-      assert.match(t.description, /Источники и тафсир этого ролика: t\.me\/basair_tafsir\n[^]*дела\? lichnyi-brend\.myrsaljat\.workers\.dev\/primery\/ii-montazher\n/);
+      assert.match(t.description, /Источники и тафсир этого ролика: t\.me\/basair_tafsir\n[^]*упрощаю ручную работу\nlichnyi-brend\.myrsaljat\.workers\.dev\/primery\/ii-montazher\n/);
       assert.doesNotMatch(t.description, /start=|from=|https:/);
     }
     // Длинный перевод без тафсира тоже помещается.
@@ -107,6 +107,7 @@ test("ссылки: метка площадки, короткий адрес, с
   assert.equal(plainLinks("https://t.me/montazh24_bot?start=ch"), "t.me/montazh24_bot");
   assert.equal(wordLinks("Мысль: да\nИсточники: https://t.me/montazh24_bot?start=d_ab12cd34-ch\nКонец"), 'Мысль: да\n<a href="https://t.me/montazh24_bot?start=d_ab12cd34-ch">Источники</a>\nКонец');
   assert.equal(wordLinks("Своё дело? https://t.me/abuShddad"), '<a href="https://t.me/abuShddad">Своё дело?</a>');
+  assert.equal(wordLinks("Идея\nhttps://site.ru/a/b?from=ch\nhttps://t.me/abuShddad?x=1"), 'Идея\n<a href="https://site.ru/a/b?from=ch">site.ru</a>\n<a href="https://t.me/abuShddad?x=1">t.me/abuShddad</a>', "адрес на своей строке: имя сайта без хвоста");
   assert.equal(markLinks("https://site.ru/a?from=yt и https://site.ru/b?x=1&from=bot\nhttps://site.ru/c?from=ytx", "ig"), "https://site.ru/a?from=ig и https://site.ru/b?x=1&from=ig\nhttps://site.ru/c?from=ytx");
   // Название уже говорит, какая это сура: под ним в Telegram и Instagram она второй раз не стоит.
   assert.equal(captionOf({ title: "Терпение · Сура Аш-Шарх, аят 5", description: "Сура Аш-Шарх, аят 5\nМысль." }), "Терпение · Сура Аш-Шарх, аят 5\n\nМысль.");
