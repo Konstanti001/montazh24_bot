@@ -16,6 +16,6 @@ export class PublishError extends Error {
 export const APPS = {
   /** Meta «Basair Publisher»; `config` is the set of rights made in the app's «API setup with Unified login». */
   instagram: { id: "1202662982117676", config: "946759471762833" },
-  /** Pinterest «Басаир Publisher». `trial`: until Pinterest gives Standard access, Pins go to its sandbox. */
-  pinterest: { id: "1659918", trial: true },
+  /** Pinterest «Басаир AI Montazher» (its first app, «Басаир Publisher» 1659918, was denied). `trial`: until Pinterest gives Standard access, Pins go to its sandbox. */
+  pinterest: { id: "1661551", trial: true },
 } as const;
