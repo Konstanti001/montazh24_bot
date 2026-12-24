@@ -38,6 +38,12 @@ export interface QuoteBook {
   book: string;
   /** The author and when he died (hijri), for the translator's prompt. */
   author: string;
+  /**
+   * The same in Arabic, over the Arabic original on the page of sources (Mi 2026-12-23: «когда пользователь нажимает
+   * оригинал, он должен тоже видеть… по-арабски, название книги, год»): the book's own name and the author with his death.
+   */
+  arBook: string;
+  arAuthor: string;
   lang: "ar" | "ru" | "en";
   /**
    * Where the book stands on the page: classical tafsirs, the logic of the ayahs, more classical tafsirs, language,
@@ -53,52 +59,52 @@ export interface QuoteBook {
  * one the source has. All come by ayah from spa5k/tafsir_api, like the bot's tafsirs.
  */
 export const QUOTE_BOOKS = {
-  "ar-tafsir-al-tabari": { title: "ат-Табари", book: "Джами аль-Баян", author: "Абу Джафар ат-Табари (ум. 310 г. х.)", lang: "ar", group: "classic" },
-  "ar-tafsir-ibn-kathir": { title: "Ибн Касир", book: "Тафсир аль-Куран аль-Азым", author: "Исмаил ибн Касир (ум. 774 г. х.)", lang: "ar", group: "classic" },
-  "ar-tafsir-al-baghawi": { title: "аль-Багави", book: "Маалим ат-Танзиль", author: "аль-Хусейн аль-Багави (ум. 516 г. х.)", lang: "ar", group: "classic" },
-  "ar-tafseer-al-qurtubi": { title: "аль-Куртуби", book: "аль-Джами ли-ахкам аль-Куран", author: "Абу Абдуллах аль-Куртуби (ум. 671 г. х.)", lang: "ar", group: "classic" },
-  "tafsir-ibn-al-jawzi": { title: "Ибн аль-Джаузи", book: "Зад аль-Масир", author: "Абу аль-Фарадж ибн аль-Джаузи (ум. 597 г. х.)", lang: "ar", group: "classic" },
-  "ar-tafsir-al-jalalayn": { title: "аль-Джалалайн", book: "Тафсир аль-Джалалайн", author: "Джалял ад-Дин аль-Махалли (ум. 864 г. х.) и Джалял ад-Дин ас-Суюты (ум. 911 г. х.)", lang: "ar", group: "classic" },
+  "ar-tafsir-al-tabari": { title: "ат-Табари", book: "Джами аль-Баян", author: "Абу Джафар ат-Табари (ум. 310 г. х.)", arBook: "جامع البيان عن تأويل آي القرآن", arAuthor: "أبو جعفر محمد بن جرير الطبري (ت ٣١٠هـ)", lang: "ar", group: "classic" },
+  "ar-tafsir-ibn-kathir": { title: "Ибн Касир", book: "Тафсир аль-Куран аль-Азым", author: "Исмаил ибн Касир (ум. 774 г. х.)", arBook: "تفسير القرآن العظيم", arAuthor: "إسماعيل بن عمر بن كثير (ت ٧٧٤هـ)", lang: "ar", group: "classic" },
+  "ar-tafsir-al-baghawi": { title: "аль-Багави", book: "Маалим ат-Танзиль", author: "аль-Хусейн аль-Багави (ум. 516 г. х.)", arBook: "معالم التنزيل", arAuthor: "الحسين بن مسعود البغوي (ت ٥١٦هـ)", lang: "ar", group: "classic" },
+  "ar-tafseer-al-qurtubi": { title: "аль-Куртуби", book: "аль-Джами ли-ахкам аль-Куран", author: "Абу Абдуллах аль-Куртуби (ум. 671 г. х.)", arBook: "الجامع لأحكام القرآن", arAuthor: "أبو عبد الله محمد بن أحمد القرطبي (ت ٦٧١هـ)", lang: "ar", group: "classic" },
+  "tafsir-ibn-al-jawzi": { title: "Ибн аль-Джаузи", book: "Зад аль-Масир", author: "Абу аль-Фарадж ибн аль-Джаузи (ум. 597 г. х.)", arBook: "زاد المسير في علم التفسير", arAuthor: "أبو الفرج عبد الرحمن بن الجوزي (ت ٥٩٧هـ)", lang: "ar", group: "classic" },
+  "ar-tafsir-al-jalalayn": { title: "аль-Джалалайн", book: "Тафсир аль-Джалалайн", author: "Джалял ад-Дин аль-Махалли (ум. 864 г. х.) и Джалял ад-Дин ас-Суюты (ум. 911 г. х.)", arBook: "تفسير الجلالين", arAuthor: "جلال الدين المحلي (ت ٨٦٤هـ) وجلال الدين السيوطي (ت ٩١١هـ)", lang: "ar", group: "classic" },
   // «Смысл и логика аятов» (Mi 2026-12-19): the four books where the author explains why it is said so. Checked by the
   // text itself on 2026-12-19 (73:1, 73:5): the slugs below really give these books (unlike tanwir-al-miqbas).
-  "ar-tafseer-tahrir-al-tanwir": { title: "Ибн Ашур", book: "ат-Тахрир ва-т-танвир", author: "Мухаммад ат-Тахир ибн Ашур (ум. 1393 г. х.)", lang: "ar", group: "logic" },
-  "tafsir-al-razi": { title: "ар-Рази", book: "Мафатих аль-гайб", author: "Фахр ад-Дин ар-Рази (ум. 606 г. х.)", lang: "ar", group: "logic" },
-  "nazam-al-durar-al-biqa-i": { title: "аль-Бикаи", book: "Назм ад-дурар", author: "Бурхан ад-Дин аль-Бикаи (ум. 885 г. х.)", lang: "ar", group: "logic" },
-  "al-bahr-al-muhit": { title: "Абу Хайян", book: "аль-Бахр аль-мухит", author: "Абу Хайян аль-Андалуси (ум. 745 г. х.)", lang: "ar", group: "logic" },
+  "ar-tafseer-tahrir-al-tanwir": { title: "Ибн Ашур", book: "ат-Тахрир ва-т-танвир", author: "Мухаммад ат-Тахир ибн Ашур (ум. 1393 г. х.)", arBook: "التحرير والتنوير", arAuthor: "محمد الطاهر بن عاشور (ت ١٣٩٣هـ)", lang: "ar", group: "logic" },
+  "tafsir-al-razi": { title: "ар-Рази", book: "Мафатих аль-гайб", author: "Фахр ад-Дин ар-Рази (ум. 606 г. х.)", arBook: "مفاتيح الغيب", arAuthor: "فخر الدين الرازي (ت ٦٠٦هـ)", lang: "ar", group: "logic" },
+  "nazam-al-durar-al-biqa-i": { title: "аль-Бикаи", book: "Назм ад-дурар", author: "Бурхан ад-Дин аль-Бикаи (ум. 885 г. х.)", arBook: "نظم الدرر في تناسب الآيات والسور", arAuthor: "برهان الدين البقاعي (ت ٨٨٥هـ)", lang: "ar", group: "logic" },
+  "al-bahr-al-muhit": { title: "Абу Хайян", book: "аль-Бахр аль-мухит", author: "Абу Хайян аль-Андалуси (ум. 745 г. х.)", arBook: "البحر المحيط", arAuthor: "أبو حيان الأندلسي (ت ٧٤٥هـ)", lang: "ar", group: "logic" },
   // «Ещё классические тафсиры» (Mi 2026-12-20): the second coloured block of the tafsir page, by the author's death.
-  "tafsir-ibn-abi-hatim": { title: "Ибн Аби Хатим", book: "Тафсир аль-Куран аль-Азым", author: "Абд ар-Рахман ибн Аби Хатим ар-Рази (ум. 327 г. х.)", lang: "ar", group: "more" },
-  "tafsir-al-samarqandi": { title: "ас-Самарканди", book: "Бахр аль-улюм", author: "Абу-ль-Лайс ас-Самарканди (ум. 373 г. х.), ханафит", lang: "ar", group: "more" },
-  "tafsir-ibn-abi-zamanin": { title: "Ибн Аби Заманин", book: "Тафсир аль-Куран аль-Азиз", author: "Абу Абдуллах ибн Аби Заманин (ум. 399 г. х.), маликит, Андалусия", lang: "ar", group: "more" },
-  "tafsir-makhi": { title: "Макки", book: "аль-Хидая иля булюг ан-нихая", author: "Макки ибн Аби Талиб аль-Кайси (ум. 437 г. х.), маликит, Кордова", lang: "ar", group: "more" },
-  "tafsir-al-mawardi": { title: "аль-Маварди", book: "ан-Нукат ва-ль-уюн", author: "Абу-ль-Хасан аль-Маварди (ум. 450 г. х.), шафиит", lang: "ar", group: "more" },
-  "al-basit": { title: "аль-Вахиди «аль-Басит»", book: "ат-Тафсир аль-Басит", author: "Абу-ль-Хасан Али аль-Вахиди (ум. 468 г. х.), шафиит", lang: "ar", group: "more" },
-  "al-wajiz-wahidi": { title: "аль-Вахиди «аль-Ваджиз»", book: "аль-Ваджиз", author: "Абу-ль-Хасан Али аль-Вахиди (ум. 468 г. х.), шафиит", lang: "ar", group: "more" },
-  "tafsir-al-sam-ani": { title: "ас-Самани", book: "Тафсир аль-Куран", author: "Абу-ль-Музаффар ас-Самани (ум. 489 г. х.), шафиит", lang: "ar", group: "more" },
-  "al-muharrar-al-wajiz-ibn-atiyyah": { title: "Ибн Атыя", book: "аль-Мухаррар аль-ваджиз", author: "Абу Мухаммад ибн Атыя (ум. 542 г. х.), маликит, Андалусия", lang: "ar", group: "more" },
-  "tafsir-al-baydawi": { title: "аль-Байдави", book: "Анвар ат-танзиль", author: "Насир ад-Дин аль-Байдави (ум. 685 г. х.), шафиит", lang: "ar", group: "more" },
-  "tafsir-al-nasafi": { title: "ан-Насафи", book: "Мадарик ат-танзиль", author: "Абу-ль-Баракат ан-Насафи (ум. 710 г. х.), ханафит", lang: "ar", group: "more" },
-  "tafsir-ibn-juzay": { title: "Ибн Джузай", book: "ат-Тасхиль", author: "Абу-ль-Касим ибн Джузай аль-Кальби (ум. 741 г. х.), маликит, Гранада", lang: "ar", group: "more" },
-  "tafsir-ibn-al-qayyim": { title: "Ибн аль-Кайим", book: "тафсир из его книг", author: "Ибн Кайим аль-Джаузия (ум. 751 г. х.), ханбалит", lang: "ar", group: "more" },
-  "al-lubab-fi-ulum-al-kitab": { title: "Ибн Адиль", book: "аль-Лубаб фи улюм аль-Китаб", author: "Абу Хафс Умар ибн Адиль ад-Димашки (ум. после 880 г. х.), ханбалит", lang: "ar", group: "more" },
-  "al-durr-al-manthur": { title: "ас-Суюти", book: "ад-Дурр аль-Мансур", author: "Джалял ад-Дин ас-Суюти (ум. 911 г. х.)", lang: "ar", group: "more" },
-  "tafsir-abi-al-su-ood": { title: "Абу ас-Сууд", book: "Иршад аль-акль ас-салим", author: "Абу ас-Сууд аль-Имади (ум. 982 г. х.), ханафит, шейх-уль-ислам", lang: "ar", group: "more" },
-  "fath-al-qadir-al-shawkani": { title: "аш-Шаукани", book: "Фатх аль-Кадир", author: "Мухаммад аш-Шаукани (ум. 1250 г. х.), Йемен", lang: "ar", group: "more" },
-  "tafsir-al-alusi": { title: "аль-Алюси", book: "Рух аль-маани", author: "Шихаб ад-Дин аль-Алюси (ум. 1270 г. х.), Багдад", lang: "ar", group: "more" },
-  "al-dur-al-masun-lil-samin-al-halabi": { title: "ас-Самин аль-Халаби", book: "ад-Дурр аль-Масун", author: "ас-Самин аль-Халаби (ум. 756 г. х.)", lang: "ar", group: "lang" },
-  "al-i-rab-al-muyassar": { title: "Иъраб аль-Муяссар", book: "аль-Иъраб аль-Муяссар", author: "составители аль-Иъраб аль-Муяссар", lang: "ar", group: "lang" },
-  "i-rab-al-quran-li-al-darwish": { title: "ад-Дарвиш", book: "Иъраб аль-Куран ва баянуху", author: "Мухьи ад-Дин ад-Дарвиш", lang: "ar", group: "lang" },
-  "al-jadwal-fi-i-rab-al-quran": { title: "аль-Джадваль", book: "аль-Джадваль фи иъраб аль-Куран", author: "Махмуд Сафи", lang: "ar", group: "lang" },
-  "tafsir-as-saadi-russian": { title: "ас-Саади", book: "Тафсир ас-Саади", author: "Абд ар-Рахман ас-Саади", lang: "ru", group: "ru" },
-  "ru-tafseer-al-saddi": { title: "ас-Саади (по аятам)", book: "Тафсир ас-Саади", author: "Абд ар-Рахман ас-Саади", lang: "ru", group: "ru" },
-  "ru-tafsir-ibne-kahtir": { title: "Ибн Касир (рус.)", book: "Тафсир Ибн Касира", author: "Исмаил ибн Касир", lang: "ru", group: "ru" },
-  "russian-mokhtasar": { title: "аль-Мухтасар", book: "аль-Мухтасар фи тафсир аль-Куран", author: "Центр тафсира", lang: "ru", group: "ru" },
+  "tafsir-ibn-abi-hatim": { title: "Ибн Аби Хатим", book: "Тафсир аль-Куран аль-Азым", author: "Абд ар-Рахман ибн Аби Хатим ар-Рази (ум. 327 г. х.)", arBook: "تفسير القرآن العظيم", arAuthor: "عبد الرحمن بن أبي حاتم الرازي (ت ٣٢٧هـ)", lang: "ar", group: "more" },
+  "tafsir-al-samarqandi": { title: "ас-Самарканди", book: "Бахр аль-улюм", author: "Абу-ль-Лайс ас-Самарканди (ум. 373 г. х.), ханафит", arBook: "بحر العلوم", arAuthor: "أبو الليث السمرقندي (ت ٣٧٣هـ)، حنفي", lang: "ar", group: "more" },
+  "tafsir-ibn-abi-zamanin": { title: "Ибн Аби Заманин", book: "Тафсир аль-Куран аль-Азиз", author: "Абу Абдуллах ибн Аби Заманин (ум. 399 г. х.), маликит, Андалусия", arBook: "تفسير القرآن العزيز", arAuthor: "أبو عبد الله بن أبي زمنين (ت ٣٩٩هـ)، مالكي، الأندلس", lang: "ar", group: "more" },
+  "tafsir-makhi": { title: "Макки", book: "аль-Хидая иля булюг ан-нихая", author: "Макки ибн Аби Талиб аль-Кайси (ум. 437 г. х.), маликит, Кордова", arBook: "الهداية إلى بلوغ النهاية", arAuthor: "مكي بن أبي طالب القيسي (ت ٤٣٧هـ)، مالكي، قرطبة", lang: "ar", group: "more" },
+  "tafsir-al-mawardi": { title: "аль-Маварди", book: "ан-Нукат ва-ль-уюн", author: "Абу-ль-Хасан аль-Маварди (ум. 450 г. х.), шафиит", arBook: "النكت والعيون", arAuthor: "أبو الحسن الماوردي (ت ٤٥٠هـ)، شافعي", lang: "ar", group: "more" },
+  "al-basit": { title: "аль-Вахиди «аль-Басит»", book: "ат-Тафсир аль-Басит", author: "Абу-ль-Хасан Али аль-Вахиди (ум. 468 г. х.), шафиит", arBook: "التفسير البسيط", arAuthor: "أبو الحسن علي الواحدي (ت ٤٦٨هـ)، شافعي", lang: "ar", group: "more" },
+  "al-wajiz-wahidi": { title: "аль-Вахиди «аль-Ваджиз»", book: "аль-Ваджиз", author: "Абу-ль-Хасан Али аль-Вахиди (ум. 468 г. х.), шафиит", arBook: "الوجيز في تفسير الكتاب العزيز", arAuthor: "أبو الحسن علي الواحدي (ت ٤٦٨هـ)، شافعي", lang: "ar", group: "more" },
+  "tafsir-al-sam-ani": { title: "ас-Самани", book: "Тафсир аль-Куран", author: "Абу-ль-Музаффар ас-Самани (ум. 489 г. х.), шафиит", arBook: "تفسير القرآن", arAuthor: "أبو المظفر السمعاني (ت ٤٨٩هـ)، شافعي", lang: "ar", group: "more" },
+  "al-muharrar-al-wajiz-ibn-atiyyah": { title: "Ибн Атыя", book: "аль-Мухаррар аль-ваджиз", author: "Абу Мухаммад ибн Атыя (ум. 542 г. х.), маликит, Андалусия", arBook: "المحرر الوجيز في تفسير الكتاب العزيز", arAuthor: "أبو محمد عبد الحق بن عطية (ت ٥٤٢هـ)، مالكي، الأندلس", lang: "ar", group: "more" },
+  "tafsir-al-baydawi": { title: "аль-Байдави", book: "Анвар ат-танзиль", author: "Насир ад-Дин аль-Байдави (ум. 685 г. х.), шафиит", arBook: "أنوار التنزيل وأسرار التأويل", arAuthor: "ناصر الدين البيضاوي (ت ٦٨٥هـ)، شافعي", lang: "ar", group: "more" },
+  "tafsir-al-nasafi": { title: "ан-Насафи", book: "Мадарик ат-танзиль", author: "Абу-ль-Баракат ан-Насафи (ум. 710 г. х.), ханафит", arBook: "مدارك التنزيل وحقائق التأويل", arAuthor: "أبو البركات النسفي (ت ٧١٠هـ)، حنفي", lang: "ar", group: "more" },
+  "tafsir-ibn-juzay": { title: "Ибн Джузай", book: "ат-Тасхиль", author: "Абу-ль-Касим ибн Джузай аль-Кальби (ум. 741 г. х.), маликит, Гранада", arBook: "التسهيل لعلوم التنزيل", arAuthor: "أبو القاسم بن جزي الكلبي (ت ٧٤١هـ)، مالكي، غرناطة", lang: "ar", group: "more" },
+  "tafsir-ibn-al-qayyim": { title: "Ибн аль-Кайим", book: "тафсир из его книг", author: "Ибн Кайим аль-Джаузия (ум. 751 г. х.), ханбалит", arBook: "تفسير ابن القيم", arAuthor: "ابن قيم الجوزية (ت ٧٥١هـ)، حنبلي", lang: "ar", group: "more" },
+  "al-lubab-fi-ulum-al-kitab": { title: "Ибн Адиль", book: "аль-Лубаб фи улюм аль-Китаб", author: "Абу Хафс Умар ибн Адиль ад-Димашки (ум. после 880 г. х.), ханбалит", arBook: "اللباب في علوم الكتاب", arAuthor: "أبو حفص عمر بن عادل الدمشقي (ت بعد ٨٨٠هـ)، حنبلي", lang: "ar", group: "more" },
+  "al-durr-al-manthur": { title: "ас-Суюти", book: "ад-Дурр аль-Мансур", author: "Джалял ад-Дин ас-Суюти (ум. 911 г. х.)", arBook: "الدر المنثور في التفسير بالمأثور", arAuthor: "جلال الدين السيوطي (ت ٩١١هـ)", lang: "ar", group: "more" },
+  "tafsir-abi-al-su-ood": { title: "Абу ас-Сууд", book: "Иршад аль-акль ас-салим", author: "Абу ас-Сууд аль-Имади (ум. 982 г. х.), ханафит, шейх-уль-ислам", arBook: "إرشاد العقل السليم إلى مزايا الكتاب الكريم", arAuthor: "أبو السعود العمادي (ت ٩٨٢هـ)، حنفي، شيخ الإسلام", lang: "ar", group: "more" },
+  "fath-al-qadir-al-shawkani": { title: "аш-Шаукани", book: "Фатх аль-Кадир", author: "Мухаммад аш-Шаукани (ум. 1250 г. х.), Йемен", arBook: "فتح القدير", arAuthor: "محمد بن علي الشوكاني (ت ١٢٥٠هـ)، اليمن", lang: "ar", group: "more" },
+  "tafsir-al-alusi": { title: "аль-Алюси", book: "Рух аль-маани", author: "Шихаб ад-Дин аль-Алюси (ум. 1270 г. х.), Багдад", arBook: "روح المعاني", arAuthor: "شهاب الدين الآلوسي (ت ١٢٧٠هـ)، بغداد", lang: "ar", group: "more" },
+  "al-dur-al-masun-lil-samin-al-halabi": { title: "ас-Самин аль-Халаби", book: "ад-Дурр аль-Масун", author: "ас-Самин аль-Халаби (ум. 756 г. х.)", arBook: "الدر المصون في علوم الكتاب المكنون", arAuthor: "السمين الحلبي (ت ٧٥٦هـ)", lang: "ar", group: "lang" },
+  "al-i-rab-al-muyassar": { title: "Иъраб аль-Муяссар", book: "аль-Иъраб аль-Муяссар", author: "составители аль-Иъраб аль-Муяссар", arBook: "الإعراب الميسر", arAuthor: "مجموعة من المؤلفين", lang: "ar", group: "lang" },
+  "i-rab-al-quran-li-al-darwish": { title: "ад-Дарвиш", book: "Иъраб аль-Куран ва баянуху", author: "Мухьи ад-Дин ад-Дарвиш", arBook: "إعراب القرآن وبيانه", arAuthor: "محيي الدين الدرويش", lang: "ar", group: "lang" },
+  "al-jadwal-fi-i-rab-al-quran": { title: "аль-Джадваль", book: "аль-Джадваль фи иъраб аль-Куран", author: "Махмуд Сафи", arBook: "الجدول في إعراب القرآن", arAuthor: "محمود صافي", lang: "ar", group: "lang" },
+  "tafsir-as-saadi-russian": { title: "ас-Саади", book: "Тафсир ас-Саади", author: "Абд ар-Рахман ас-Саади", arBook: "تيسير الكريم الرحمن في تفسير كلام المنان", arAuthor: "عبد الرحمن بن ناصر السعدي", lang: "ru", group: "ru" },
+  "ru-tafseer-al-saddi": { title: "ас-Саади (по аятам)", book: "Тафсир ас-Саади", author: "Абд ар-Рахман ас-Саади", arBook: "تيسير الكريم الرحمن في تفسير كلام المنان", arAuthor: "عبد الرحمن بن ناصر السعدي", lang: "ru", group: "ru" },
+  "ru-tafsir-ibne-kahtir": { title: "Ибн Касир (рус.)", book: "Тафсир Ибн Касира", author: "Исмаил ибн Касир", arBook: "تفسير القرآن العظيم", arAuthor: "إسماعيل بن كثير", lang: "ru", group: "ru" },
+  "russian-mokhtasar": { title: "аль-Мухтасар", book: "аль-Мухтасар фи тафсир аль-Куран", author: "Центр тафсира", arBook: "المختصر في تفسير القرآن الكريم", arAuthor: "مركز تفسير للدراسات القرآنية", lang: "ru", group: "ru" },
   // «Польза и уроки аятов» (Mi 2026-12-22: «возможно, есть такие тафсиры, которые извлекают пользу, не просто голый
   // пересказ… постараться один аят растолковать другим»). Checked by the text itself on 2026-12-22 (73:1–5, 78:6, 60
   // random ayahs): the first two answer for every ayah, Adwa al-Bayan for about half of them.
   // «Причина ниспослания» (Mi 2026-12-22: «Ибн Аббас говорит, этот аят был ниспослан по такому-то поводу»). The source has
   // al-Wahidi's book only in English; it answers for about 590 ayahs, the rest have no text (checked on 2026-12-22).
   "en-asbab-al-nuzul-by-al-wahidi": {
-    title: "аль-Вахиди «Асбаб ан-нузуль»", book: "Асбаб ан-нузуль", author: "Абу-ль-Хасан Али аль-Вахиди (ум. 468 г. х.); с английского издания", lang: "en", group: "lesson",
+    title: "аль-Вахиди «Асбаб ан-нузуль»", book: "Асбаб ан-нузуль", author: "Абу-ль-Хасан Али аль-Вахиди (ум. 468 г. х.); с английского издания", arBook: "أسباب النزول", arAuthor: "أبو الحسن علي الواحدي (ت ٤٦٨هـ)", lang: "en", group: "lesson",
     hint: [
       "This book tells on what occasion the ayahs were revealed: tag every passage nuzul. Choose the report that shows the occasion most clearly; one, two at most if they tell of different occasions.",
       "A report begins with a long chain of narrators («X informed us> Y> Z> Ibn 'Abbas who said: …»): the sentence may hold it, but in ru leave the chain out and begin with the Companion or the Follower who tells it («Ибн Аббас рассказывал: …»).",
@@ -106,7 +112,7 @@ export const QUOTE_BOOKS = {
     ].join(" "),
   },
   "tadabbur-wa-amal": {
-    title: "Тадаббур ва амаль", book: "аль-Куран тадаббур ва амаль", author: "современные составители, по книгам классических муфассиров", lang: "ar", group: "lesson",
+    title: "Тадаббур ва амаль", book: "аль-Куран тадаббур ва амаль", author: "современные составители, по книгам классических муфассиров", arBook: "القرآن تدبر وعمل", arAuthor: "نخبة من العلماء، من كتب المفسرين المتقدمين", lang: "ar", group: "lesson",
     hint: [
       "This book is a page of the Quran at a time. Under «الوقفات التدبرية» each numbered reflection on an ayah is taken from an earlier scholar, named in square brackets at its end ([القرطبي: ٢١/٣١٦], [ابن كثير: …], [السعدي: …]): include the bracket in the passage, but in ru begin with that scholar's name («Аль-Куртуби: …») and leave the volume and the page out.",
       "«التوجيهات» are the lessons of the page and «العمل بالآيات» are the deeds the ayahs lead to: these are the benefit, tag them lesson; a lesson with its ayah may be short.",
@@ -114,11 +120,11 @@ export const QUOTE_BOOKS = {
     ].join(" "),
   },
   "abu-bakr-jabir-al-jazairi": {
-    title: "аль-Джазаири", book: "Айсар ат-тафасир", author: "Абу Бакр Джабир аль-Джазаири (ум. 1439 г. х.), Медина", lang: "ar", group: "lesson",
+    title: "аль-Джазаири", book: "Айсар ат-тафасир", author: "Абу Бакр Джабир аль-Джазаири (ум. 1439 г. х.), Медина", arBook: "أيسر التفاسير لكلام العلي الكبير", arAuthor: "أبو بكر جابر الجزائري (ت ١٤٣٩هـ)، المدينة المنورة", lang: "ar", group: "lesson",
     hint: "The benefit stands at the end of each text, under «من هداية الآيات» (the guidance of the ayahs), as a numbered list: take the lessons from there first (tag lesson; one or two neighbouring points make a passage), then from «معنى الآيات». Leave out the glossary «شرح الكلمات» and every remark on modern politics, states and peoples.",
   },
   "adwa-al-bayan": {
-    title: "аш-Шанкыти", book: "Адва аль-баян фи идах аль-Куран би-ль-Куран", author: "Мухаммад аль-Амин аш-Шанкыти (ум. 1393 г. х.); конец книги дописал его ученик Атыя Салим", lang: "ar", group: "lesson",
+    title: "аш-Шанкыти", book: "Адва аль-баян фи идах аль-Куран би-ль-Куран", author: "Мухаммад аль-Амин аш-Шанкыти (ум. 1393 г. х.); конец книги дописал его ученик Атыя Салим", arBook: "أضواء البيان في إيضاح القرآن بالقرآن", arAuthor: "محمد الأمين الشنقيطي (ت ١٣٩٣هـ)، وأتمه تلميذه عطية محمد سالم", lang: "ar", group: "lesson",
     hint: "This book explains the Quran by the Quran. Choose first the places where another ayah makes the meaning of this one clear (tag quran), and name that ayah in ru as the author does («сура, аят»). Leave out long discussions of fiqh.",
   },
 } as const satisfies Record<string, QuoteBook>;

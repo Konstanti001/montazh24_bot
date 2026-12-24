@@ -191,7 +191,17 @@ export function captionSources(input: unknown, text: string): CaptionSource[] {
 
 /** The language the passage was translated from («Асбаб ан-нузуль» of al-Wahidi comes in English). */
 export const translatedFrom = (book: string): string => (isQuoteBook(book) && QUOTE_BOOKS[book].lang === "en" ? "английского" : "арабского");
+/**
+ * The source of a passage in Arabic, shown over its Arabic original (Mi 2026-12-23): the author with his death and the
+ * book's own name. Taken from the book's id, so the pages of reels made before it get it too.
+ */
+export function dalilArSource(book: string): { author: string; book: string } | null {
+  const p = proofInfo(book);
+  if (p) return { author: p.arAuthor, book: p.arBook };
+  return isQuoteBook(book) ? { author: QUOTE_BOOKS[book].arAuthor, book: QUOTE_BOOKS[book].arBook } : null;
+}
 /** «Ибн Касир: …» text of one passage with its source, for copying (the same shape as the cards' «Копировать»). */
 export function dalilCite(s: DalilSource): string {
-  return `${s.ru}\n\n${s.ar ? `${s.ar}\n\n` : ""}— ${s.author}, «${s.bookName}», к аяту ${s.k}${s.translated ? ` (перевод с ${translatedFrom(s.book)})` : ""}`;
+  const a = s.ar ? dalilArSource(s.book) : null;
+  return `${s.ru}\n\n${s.ar ? `${s.ar}\n${a ? `— ${a.author}، «${a.book}»\n` : ""}\n` : ""}— ${s.author}, «${s.bookName}», к аяту ${s.k}${s.translated ? ` (перевод с ${translatedFrom(s.book)})` : ""}`;
 }

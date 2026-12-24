@@ -1,4 +1,4 @@
-import { DALIL_BOT, dalilCite, isDalilId, proofInfo, translatedFrom, type DalilDoc } from "@montazher/shared";
+import { DALIL_BOT, dalilArSource, dalilCite, isDalilId, proofInfo, translatedFrom, type DalilDoc } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { Telegram } from "./telegram.ts";
 
@@ -40,10 +40,9 @@ export async function sendDalil(env: Env, chatId: number, id: string): Promise<v
     (books.length ? `Тафсир по книгам:\n${books.slice(0, 12).map((b) => `• ${esc(b)}`).join("\n")}${books.length > 12 ? `\n• и ещё ${books.length - 12}` : ""}\n\n` : "") +
     (proofs.length ? `Хадисы и другие аяты: ${esc(proofs.slice(0, 8).join("; "))}\n\n` : "") +
     `На странице каждая цитата по-русски, а под кнопкой «Оригинал» её арабский текст из книги.`;
-  await tg.sendMessage(chatId, text, [
-    [{ text: "📜 Открыть источники", web_app: { url: dalilPageUrl(env, id) } }],
-    [{ text: "🌐 Открыть в браузере", url: dalilPageUrl(env, id) }],
-  ]);
+  // Only the Mini App (Mi 2026-12-23: «не нужно делать кнопку „Открыть в браузере“… просто открыть источники, и пусть
+  // открывается мини-ап»): whoever scanned the code is in Telegram already.
+  await tg.sendMessage(chatId, text, [[{ text: "📜 Открыть источники", web_app: { url: dalilPageUrl(env, id) } }]]);
 }
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -55,7 +54,7 @@ const ayahOrder = (k: string) => { const [s, a] = k.split(":").map(Number); retu
 
 /**
  * The page: the ayahs (Arabic and the translation of meanings), then the passages by ayah, each with its book and author,
- * the Russian text, the Arabic original under «Оригинал» and «Копировать». iOS-like grouped lists, light and dark,
+ * the Russian text, the Arabic original under «Оригинал» (with the author and the book in Arabic over it) and «Копировать». iOS-like grouped lists, light and dark,
  * Telegram's colours inside Telegram.
  */
 export function dalilPage(doc: DalilDoc): string {
@@ -64,13 +63,13 @@ export function dalilPage(doc: DalilDoc): string {
   const keys = [...byAyah.keys()].sort((a, b) => ayahOrder(a) - ayahOrder(b));
   const ayahs = doc.ayahs.map((a) => `<li class="ay"><span class="ref">${esc(a.key)}</span><p class="qa" dir="rtl" lang="ar">${esc(a.ar)}</p>${a.tr ? `<p class="tr">${esc(a.tr)}</p>` : ""}</li>`).join("");
   const cards = keys.map((k) => `<h2>К аяту ${esc(k)}</h2>` + byAyah.get(k)!.map((i) => {
-    const s = doc.sources[i]!;
+    const s = doc.sources[i]!, a = dalilArSource(s.book);
     return `<article class="card" data-i="${i}">
 <div class="top"><b>${esc(s.title)}</b>${s.tag ? `<span class="tag">${esc(s.tag)}</span>` : ""}</div>
 <div class="src">${esc(s.author)} · «${esc(s.bookName)}»</div>
 <div class="ru">${paras(s.ru)}</div>
 ${s.translated ? `<div class="note">Перевод с ${translatedFrom(s.book)} сделан ИИ. Сверяйте с оригиналом.</div>` : ""}
-${s.ar ? `<div class="ar hidden" dir="rtl" lang="ar">${paras(s.ar)}</div>` : ""}
+${s.ar ? `<div class="ar hidden" dir="rtl" lang="ar">${a ? `<div class="arsrc">${esc(a.author)} · <span>«${esc(a.book)}»</span></div>` : ""}${paras(s.ar)}</div>` : ""}
 <div class="act">${s.ar ? `<button type="button" data-a="ar" aria-expanded="false">Оригинал</button>` : ""}<button type="button" data-a="copy">Копировать</button></div>
 </article>`;
   }).join("")).join("");
@@ -105,7 +104,8 @@ ul{list-style:none;margin:0;padding:0;background:var(--card);border-radius:10px;
 .ru p,.ar p{margin:8px 0 0}
 .note{font-size:13px;line-height:18px;color:var(--gold);margin-top:8px}
 .ar{margin-top:10px;padding:10px 12px;border-radius:8px;background:var(--fill);font:19px/1.75 "Noto Naskh Arabic","Geeza Pro","Amiri",serif;text-align:right;user-select:text;-webkit-user-select:text}
-.ar p:first-child{margin-top:0}
+.ar p:first-child,.arsrc+p{margin-top:0}
+.arsrc{font-size:15px;line-height:1.6;color:var(--sub);margin-bottom:6px}.arsrc span{display:inline-block}
 .hidden{display:none}
 .act{display:flex;gap:4px;margin:6px -8px 0;border-top:.5px solid var(--sep)}
 .act button{flex:1;min-height:44px;border:0;background:none;color:var(--accent);font:inherit;font-size:17px;border-radius:8px;cursor:pointer}
