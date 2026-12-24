@@ -440,7 +440,7 @@ export function mountScreen(A, H) {
   }
   function setFormat(f) {
     if (f === S.format) return;
-    S.format = f; showFormat(true);
+    S.format = f; showFormat(true); liveSoon();
   }
   function showMp3() {
     hideMp3();
@@ -1291,16 +1291,39 @@ export function mountScreen(A, H) {
     }
     return r;
   }
-  // «По смыслу аятов» (Mi 2026-12-20): ничего не выбрано — под каждый аят свой кадр по смыслу; эта же подборка уходит в ролик.
+  // «По смыслу аятов» (Mi 2026-12-20): под каждый аят свой кадр по смыслу; эта же подборка уходит в ролик.
   const meaning = { sig: "", st: "load", shots: [] };
   function meaningOf() {
     const sig = H.meaningSig();
     if (meaning.sig !== sig) {
       Object.assign(meaning, { sig, st: "load", shots: [] });
       H.meaningShots().then((shots) => { if (meaning.sig === sig) { meaning.shots = shots; meaning.st = "ok"; } },
-        () => { if (meaning.sig === sig) meaning.st = "bad"; }).then(() => { if (S.plate === "bg") plateKeep(); });
+        () => { if (meaning.sig === sig) meaning.st = "bad"; }).then(() => { liveNow(); if (S.plate === "bg") plateKeep(); });
     }
     return meaning;
+  }
+  // Выбрали переключатель «Подбор кадров по смыслу» или тему «Что в кадре» — телефон показывает эти же кадры, как
+  // показывает выбранные нажатием (Mi 2026-12-24). Пока ничего не выбирали, у каждого вида своё фото, как было.
+  let liveKey = "", liveT = 0;
+  function liveNow() {
+    const on = H.framesChosen() && !S.picked.length && !!H.cfg().stock, by = on && H.byMeaning(), q = on && !by && H.query();
+    // Ищутся кадры новой темы: пока их нет, на телефоне остаются прежние.
+    if (q && ["", "load"].includes(H.topicState().st)) return;
+    const list = by ? (meaning.sig === H.meaningSig() ? meaning.shots : []) : q ? H.shots() : [];
+    const key = list.length ? `${by ? "a" : "t"}|${list.map((x) => x.url).join("|")}` : "";
+    if (key === liveKey) return;
+    liveKey = key; A.setLive(key ? { list, byAyah: by } : null); repaintBg();
+  }
+  /** Подобрать кадры для телефона, когда человек перестал менять аяты и формат: каждый поиск — запрос к стокам. */
+  function liveSoon() {
+    liveNow();
+    clearTimeout(liveT);
+    if (!H.framesChosen() || S.picked.length || !H.cfg().stock) return;
+    liveT = setTimeout(() => {
+      if (document.hidden || drum.isOpen()) return liveSoon();
+      if (H.byMeaning()) meaningOf(); else if (H.topicState().st === "") H.loadTopic();
+      liveNow();
+    }, 700);
   }
   async function moreLookShots(l, r) {
     if (r.busy) return;
@@ -1309,23 +1332,40 @@ export function mountScreen(A, H) {
       const got = await H.stockSearch(l.bg.q, Math.min(60, r.shots.length + 24));
       const fresh = got.filter((s) => !r.shots.some((y) => y.url === s.url));
       r.shots.push(...fresh); r.full = !fresh.length || r.shots.length >= 60;
-      if (!fresh.length) toast("По теме этого вида больше кадров нет. Попробуйте «Свой запрос»");
+      if (!fresh.length) toast("По теме этого вида больше кадров нет. Выберите другую в «Что в кадре»");
     } catch (err) { toast((err && err.message) || "Не получилось найти кадры"); }
     r.busy = false;
     if (S.plate === "bg") plateKeep();
   }
-  function askQuery() {
-    ask("Свой запрос", "Что должно быть в кадре. Лучше по-английски: mountains, sea, night sky. Пустая строка вернёт кадры по теме вида.",
-      [["Отмена"], ["Найти", (v) => H.findStock(String(v || "").trim(), false)]], H.query());
+  /**
+   * «Что в кадре» (Mi 2026-12-24: «сделай разные варианты, чтобы уже были прописаны. Горы, небо, звёзды, солнце… Коран,
+   * мечети»): готовые темы одним нажатием, своё слово — в поле сверху. Капсулы те же, что в «Камере» и «Переходе».
+   */
+  function openTopics() {
+    const l = look(), groups = H.topics(), q = H.query(), own = !H.byMeaning() && q;
+    const same = (a, b) => a.toLowerCase().replace(/ё/g, "е") === b.toLowerCase().replace(/ё/g, "е");
+    const chip = (t, label, on) => `<button type="button" class="opt${on ? " on" : ""}" data-topic="${esc(t)}" aria-pressed="${!!on}">${esc(label)}</button>`;
+    const ready = groups.some((g) => g.items.some((t) => same(t, q)));
+    const sh = sheet("Что в кадре", "", `<form class="tq" action="#"><input type="search" enterkeyhint="search" maxlength="60" autocomplete="off" autocorrect="off" placeholder="Своё слово: водопад" aria-label="Своё слово" value="${ready || !own ? "" : esc(q)}" /><button type="submit">Найти</button></form>`
+      + `<div class="opts">${chip("", l.own ? "Природа" : `Как в виде: ${l.bg.title}`, !H.byMeaning() && !q)}</div>`
+      + groups.map((g) => `<div class="os-sec">${esc(g.title)}</div><div class="opts">${g.items.map((t) => chip(t, t, own && same(t, q))).join("")}</div>`).join(""));
+    const pick = (t) => { sh.close(); H.pickTopic(t); plateKeep(); liveSoon(); };
+    sh.body.addEventListener("click", (e) => { const b = e.target.closest("[data-topic]"); if (b) pick(b.dataset.topic); });
+    sh.body.querySelector(".tq").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const f = e.target.querySelector("input"), t = f.value.trim();
+      if (t) { f.blur(); pick(t); } else f.focus();
+    });
   }
   // Выбранные кадры стоят в начале ряда «Фон» по порядку ролика (Mi 2026-12-20: выбрал 13, а видно было 5).
   // Порядок запоминается, пока плашка открыта: нажатый кадр остаётся под пальцем, только получает или теряет номер.
-  // Заново ряд строится при открытии плашки, смене вкладки и выборе кадров в другом месте (страница «Кадры и фото»).
+  // Заново ряд строится при открытии плашки, смене вкладки, темы и переключателя «Подбор кадров по смыслу» и выборе
+  // кадров в другом месте (страница «Кадры и фото»).
   const keyOf = (x) => (x.photo ? `p:${x.photo}` : x.url);
-  let bgFront = null, bgSeen = "", bgTap = false, keeping = false;
+  let bgFront = null, bgSeen = "", bgTap = false, keeping = false, bgFor = "";
   function frontOfRow() {
-    const sig = S.picked.map(keyOf).join("|");
-    if (!keeping || !bgFront) bgFront = S.picked.slice();
+    const sig = S.picked.map(keyOf).join("|"), of = H.meanOn() ? "по смыслу" : H.query();
+    if (!keeping || !bgFront || of !== bgFor) { bgFor = of; bgFront = S.picked.slice(); }
     else if (sig !== bgSeen) { if (!bgTap) bgFront = S.picked.slice(); bgTap = false; }
     bgSeen = sig;
     return bgFront;
@@ -1380,22 +1420,28 @@ export function mountScreen(A, H) {
       };
       const front = frontOfRow(), inFront = new Set(front.map(keyOf));
       const frontTile = (x) => tile(x, x, x.photo ? (x.type === "video" ? "Моё видео" : "Моё фото") : "Выбранный кадр");
+      // Кадры ролика по смыслу аятов: каждый стоит под своим аятом, поэтому «Смена кадров» тогда не нужна.
+      const by = H.byMeaning();
       if (S.bgSrc === "stock") {
-        // После своего запроса видна его выдача, иначе подборка по теме вида.
-        // Без своего запроса — кадры по смыслу аятов (если они не нашлись, подборка по теме вида).
-        const q = H.query(), mine = !!q || H.shots().length > 0, m = mine || !stock || !H.autoPick() ? null : meaningOf();
+        if (H.canMean()) add(`<div class="pr"><span>Подбор кадров по смыслу</span><button type="button" class="sw${by ? " on" : ""}" data-sw="meaning" role="switch" aria-checked="${by}" aria-label="Подбор кадров по смыслу аятов"></button></div>`);
+        // Включён подбор — кадры по смыслу аятов (не нашлись — подборка по теме вида); выбрана тема — её кадры; иначе
+        // подборка по теме вида.
+        const m = stock && H.meanOn() ? meaningOf() : null, q = m ? "" : H.query(), mine = !m && (!!q || H.shots().length > 0);
         const byMeaning = !!m && (m.st === "load" || m.shots.length > 0);
         const r = mine || byMeaning ? null : shotsOfLook(l), list = mine ? H.shots() : byMeaning ? m.shots : r.shots;
+        if (q && stock && H.topicState().st === "") H.loadTopic();
+        const found = H.topicState().st, wait = stock && (byMeaning ? m.st === "load" : mine ? !!q && ["", "load"].includes(found) : r.st === "load");
         const head = n ? `Выбрано ${n}: кадры идут в этом порядке`
           : !stock ? "Стоки не подключены: возьмите свои фото и видео"
-            : q ? `Кадры по запросу «${esc(q)}». Нажмите, чтобы выбрать`
-              : byMeaning ? (m.st === "load" ? "Подбираю кадры по смыслу аятов…" : "Под каждый аят свой кадр по смыслу. Так и пойдёт в ролик, нажмите, чтобы выбрать свои")
-                : r && r.st === "load" ? "Подбираю кадры по теме вида…"
-                  : list.length ? `Сейчас кадры вида: ${esc(l.bg.title)}. Нажмите, чтобы выбрать свои`
-                    : "Нажмите «Свой запрос» и напишите, что должно быть в кадре";
+            : byMeaning ? (wait ? "Подбираю кадры по смыслу аятов…" : "Под каждый аят свой кадр")
+              : q ? (wait ? `Ищу кадры «${esc(q)}»…` : list.length ? `Кадры «${esc(q)}». Нажмите, чтобы выбрать` : found === "bad" ? "Не получилось найти кадры" : `«${esc(q)}»: ничего не нашлось, выберите другую тему`)
+                : wait ? "Подбираю кадры по теме вида…"
+                  : mine ? "Нажмите, чтобы выбрать кадры"
+                    : list.length ? `Кадры вида: ${esc(l.bg.title)}. Нажмите, чтобы выбрать`
+                      : "Нажмите «Что в кадре» и выберите тему";
         add(`<div class="pcol"><span>${head}</span><div class="hrow" data-a="stock"></div></div>`);
         const row = plBody.querySelector('[data-a="stock"]');
-        if (stock) { const qb = mk("button", "th add", `<b>⌕</b>${q ? esc(q) : "Свой запрос"}`); qb.type = "button"; qb.onclick = askQuery; row.append(qb); }
+        if (stock) { const qb = mk("button", "th add", `<b>⌕</b>${q ? esc(q) : "Что в кадре"}`); qb.type = "button"; qb.setAttribute("aria-haspopup", "dialog"); qb.onclick = openTopics; row.append(qb); }
         const stockTile = (s) => {
           const b = tile(s, { url: s.url, type: s.type, thumb: s.thumb, dur: s.dur, fps: s.fps }, s.type === "video" ? "Видео со стока" : "Фото со стока");
           // Под кадром по смыслу — номер аята и слова, по которым он найден.
@@ -1409,9 +1455,12 @@ export function mountScreen(A, H) {
         // Сначала все выбранные кадры, и со стоков, и свои, по порядку ролика; кадр из нынешней выдачи — с её подписью.
         front.forEach((x) => { const s = !x.photo && list.find((y) => y.url === x.url); row.append(s ? stockTile(s) : frontTile(x)); });
         list.filter((s) => !inFront.has(s.url)).forEach((s) => row.append(stockTile(s)));
-        if (stock && !byMeaning && list.length && list.length < 60 && !(r && r.full)) {
-          const more = mk("button", "th add", `<b>↻</b>${r && r.busy ? "Ищу…" : "Ещё кадры"}`); more.type = "button";
-          more.onclick = () => (mine ? H.findStock(null, true) : moreLookShots(l, r)); row.append(more);
+        // Кадры ищутся: их места видны сразу, плашка не прыгает, когда они придут.
+        if (wait) for (let i = 0; i < 6; i++) row.append(mk("span", "th sk"));
+        const busy = r ? r.busy : found === "more", again = q && found === "bad";
+        if (stock && !byMeaning && (again || (list.length && list.length < 60 && !(r ? r.full : H.topicState().full)))) {
+          const more = mk("button", "th add", `<b>↻</b>${busy ? "Ищу…" : again ? "Ещё раз" : "Ещё кадры"}`); more.type = "button";
+          more.onclick = () => (r ? moreLookShots(l, r) : H.loadTopic(!again)); row.append(more);
         }
       } else {
         add(`<div class="pcol"><span>${n ? `Выбрано ${n}: кадры идут в этом порядке` : "Свои фото и видео. Нажмите, чтобы взять в ролик"}</span><div class="hrow" data-a="own"><button type="button" class="th add" data-own><b>＋</b>Добавить</button></div></div>`);
@@ -1425,7 +1474,7 @@ export function mountScreen(A, H) {
         });
       }
       plBody.append(slider({ label: "Затемнение фона", min: 0, max: 80, value: p.dim, onInput: (v) => { p.dim = v; curPin().querySelector(".pk-pdim").style.background = `rgba(0,0,0,${v / 100})`; } }));
-      add(`<button type="button" class="pr lnk" data-go="shots" style="width:100%"><span>Смена кадров</span><span style="display:flex;align-items:center;gap:6px"><small>${FIT_T[S.fit] || ""}</small>${chev}</span></button>`
+      add(`<button type="button" class="pr lnk${by ? " dimmed" : ""}" data-go="shots" style="width:100%"${by ? " disabled" : ""}><span>Смена кадров</span><span style="display:flex;align-items:center;gap:6px"><small>${FIT_T[by ? "ayah" : S.fit] || ""}</small>${chev}</span></button>`
         + `<button type="button" class="pr lnk" data-go="frames" style="width:100%"><span>Все кадры и фото</span>${chev}</button>`);
     } else if (id === "color") {
       add(`<div class="pr"><div class="sg wide" data-seg="look" role="tablist">${Object.entries(BG_LOOKS).map(([k, b]) => `<button type="button" role="tab" data-v="${k}" aria-selected="${p.bgLook === k}" class="${p.bgLook === k ? "on" : ""}">${b.name}</button>`).join("")}</div></div>`);
@@ -1451,6 +1500,7 @@ export function mountScreen(A, H) {
     else if (d.mk) { p.numMark = d.mk; p.num = true; paintText(pin); hlWord(); chipsPaint(); plateKeep(); }
     else if (d.sw === "trCaps") { const v = !(typeof p.trCaps === "boolean" ? p.trCaps : !!look().pv.tr.upper); p.trCaps = v === !!look().pv.tr.upper ? undefined : v; paintText(pin); hlWord(); plateKeep(); }
     else if (d.sw === "hl") { S.hl = !S.hl; hlWord(); plateKeep(); }
+    else if (d.sw === "meaning") { H.setMeaning(!H.byMeaning()); plateKeep(); liveSoon(); }
     else if (d.sw === "grain") { p.grain = !p.grain; paintFx(pin); plateKeep(); }
     else if (sg === "look") { const L = BG_LOOKS[d.v]; Object.assign(p, { bgLook: d.v, gradeAmt: L.amt, vignette: L.vig, grain: L.grain }); paintBg(pin, A.cur().i); ambientSoon(); plateFill(); }
     else if (d.motion) { p.motion = d.motion; plateFill(); preview(); }
@@ -1505,7 +1555,7 @@ export function mountScreen(A, H) {
   const cyc = (list, cur) => { const ids = (list || []).map((x) => x.id), i = ids.indexOf(cur); return ids.length ? ids[(i + 1) % ids.length] : cur; };
   function openMore() {
     const sw = (k, on) => `<button type="button" class="sw${on ? " on" : ""}" data-sw="${k}" role="switch" aria-checked="${!!on}"></button>`;
-    const extras = !!H.cfg().extras, owner = !!H.stopFade;
+    const extras = !!H.cfg().extras, owner = !!H.stopFade, by = H.byMeaning();
     const body = () => `<div class="os-sec">Звук</div><div class="os-grp">`
       + `<div class="li${A.auzuOk() ? "" : " dimmed"}"><span class="nm">Начать с аузу</span>${sw("istiadha", S.istiadha && A.auzuOk())}</div>`
       + `<div class="li${A.basmalaOk() ? "" : " dimmed"}"><span class="nm">Начать с басмалы</span>${sw("basmala", S.basmala && A.basmalaOk())}</div>`
@@ -1516,8 +1566,8 @@ export function mountScreen(A, H) {
       + (owner ? `<div class="li"><span class="nm">Затихание на стыках</span>${sw("stopFade", H.stopFade().on)}</div>` : "") + `</div>`
       + (owner ? `<div class="os-grp sf-box"${H.stopFade().on ? "" : " hidden"}></div><div class="os-note sf-note"${H.stopFade().on ? "" : " hidden"}>Где чтец остановился, конец аята затихает, а не обрывается на эхе, а после паузы начало входит плавно. Сила — насколько тише на самом краю, затухание в начале и в конце — за сколько секунд (каждое не больше половины аята). Слышно на полоске под телефоном и в ролике.</div>` : "")
       + `<div class="os-sec">Кадры</div><div class="os-grp">`
-      + `<button type="button" class="li" data-cyc="fit"><span class="nm">Менять кадры</span><span class="val">${FIT_T[S.fit] || ""}</span></button>`
-      + `<div class="li"><span class="nm">Перемешать</span>${sw("shuffle", S.shuffle)}</div>`
+      + `<button type="button" class="li${by ? " dimmed" : ""}" data-cyc="fit"${by ? " disabled" : ""}><span class="nm">Менять кадры</span><span class="val">${FIT_T[by ? "ayah" : S.fit] || ""}</span></button>`
+      + `<div class="li${by ? " dimmed" : ""}"><span class="nm">Перемешать</span>${sw("shuffle", S.shuffle && !by)}</div>`
       + `<button type="button" class="li" data-cyc="slow"><span class="nm">Если видео короче</span><span class="val">${SLOW_T[S.slow] || ""}</span></button>`
       + `<button type="button" class="li" data-go="frames"><span class="nm">Все кадры и фото</span>${chev}</button></div>`
       + `<div class="os-sec">Ещё</div><div class="os-grp">`
@@ -1563,7 +1613,7 @@ export function mountScreen(A, H) {
     const sw = (k, on, dim) => `<button type="button" class="sw${on ? " on" : ""}" data-sw="${k}" role="switch" aria-checked="${!!on}"${dim ? " disabled" : ""}></button>`;
     const row = (go, nm, val) => `<button type="button" class="li" data-go="${go}"><span class="nm">${nm}</span><span class="val ck-v">${esc(val)}</span>${chev}</button>`;
     const swRow = (k, nm, on, dim, sub) => `<div class="li${dim ? " dimmed" : ""}"><span class="nm">${nm}${sub != null ? `<small class="ck-sub" data-sub="${k}">${esc(sub)}</small>` : ""}</span>${sw(k, on && !dim, dim)}</div>`;
-    const l = look(), picked = (H.picked() || []).length;
+    const l = look(), picked = (H.picked() || []).length, by = H.byMeaning();
     const tfOn = H.tafsirLabel() !== "выкл";
     const body = `<div class="qdata ck-data"></div>`
       + `<div class="os-sec">Что в ролике</div><div class="os-grp">`
@@ -1582,8 +1632,8 @@ export function mountScreen(A, H) {
       + (mp3 ? "" : `<div class="os-sec">На экране</div><div class="os-grp">`
         + chipList().map(([k, t]) => swRow(`f:${k}`, t, !!flag(k))).join("") + `</div>`
         + `<div class="os-sec">Кадры</div><div class="os-grp">`
-        + row("frames", "Кадры и фото", picked ? `выбрано ${picked}` : H.cfg().stock ? "по смыслу аятов" : "спокойный фон")
-        + `<button type="button" class="li" data-cyc="fit"><span class="nm">Менять кадры</span><span class="val ck-v">${FIT_T[S.fit] || ""}</span></button></div>`);
+        + row("frames", "Кадры и фото", picked ? `выбрано ${picked}` : H.framesWord())
+        + `<button type="button" class="li${by ? " dimmed" : ""}" data-cyc="fit"${by ? " disabled" : ""}><span class="nm">Менять кадры</span><span class="val ck-v">${FIT_T[by ? "ayah" : S.fit] || ""}</span></button></div>`);
     const sh = sheet("Ролик", "Проверьте перед сборкой", body);
     const foot = mk("div", "ck-foot", `<button type="button" class="make ck-go"><span></span></button>`);
     sh.root.querySelector(".os-box").append(foot);
@@ -1751,6 +1801,7 @@ export function mountScreen(A, H) {
     // Одна новость приходит сюда несколько раз подряд (поменялись аяты, пришёл их текст, встал пост): надписи пишутся один раз
     // в ближайшем кадре.
     repaint(); paintTL(); sumPaint(); paintBg(curPin(), A.cur().i);
+    liveSoon();
   }
   let dxBack = null;
   const feed = () => Boolean(H.posts && H.posts());
@@ -1809,6 +1860,7 @@ export function mountScreen(A, H) {
     paintAllBg(); paintAllText(); select(S.look); scrollToPin(curPin(), false); flowPins();
     paintTL(); dxPaint(); wordsPaint(); showFormat(false);
     if (S.plate) plateFill();
+    liveSoon();
   }
   let txRaf = 0, bgRaf = 0;
   /** Поменялось то, что написано в кадре (текст аятов, темы, логотип, заголовок): перерисовать надписи, не чаще кадра экрана. */
@@ -1827,7 +1879,7 @@ export function mountScreen(A, H) {
     });
   }
   /** Выбранные кадры, «Мои фото» или выдача стоков поменялись. */
-  function frames() { repaintBg(); sumPaint(); if (S.plate === "bg") plateKeep(); }
+  function frames() { repaintBg(); sumPaint(); if (S.plate === "bg") plateKeep(); liveSoon(); }
   /** Ход сборки: text — что сейчас делается (пусто — сборки нет). */
   function build(text) { building = text || ""; $("make").classList.toggle("going", !!building); sumPaint(); }
   function boot() {

@@ -5,8 +5,8 @@ import { currentMyStyle, fontOf, initSubStyle, myStyles, onSubStyle, openSubSett
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { capRows, mountDrum } from "./drum.js?v=20261224speed";
-import { initFrame } from "./frame.js?v=20261224text";
-import { mountScreen } from "./screen.js?v=20261224text";
+import { initFrame } from "./frame.js?v=20261224topic";
+import { mountScreen } from "./screen.js?v=20261224topic";
 import { pinPreview } from "./lookpv.js?v=20261224text";
 import { logoBody } from "../logostyle.js";
 import { isRecReciter, playSeamless } from "./seamless.js?v=20261220sf2";
@@ -45,6 +45,8 @@ const initData = tg?.initData || webPass();
 const S = { durs: new Map(), qrStyle: qrStyleOf(null), qrDragAt: 0, trWhen: "end", trVoice: "kuliev", cfg: null, rows: [{ surah: 1, from: 1, to: 7 }], output: "reel", bgLook: "cinema", format: "9:16", themes: new Set(["nature", "sky"]), ayahs: null, polling: null,
   // The project the page works in (the section's draft until the first build); `heard`: reciters listened to in it.
   projectId: null, projectNo: null, heard: new Set(), photos: [], shots: [], picked: [], dropped: new Set(), saving: new Set(),
+  // «Подбор кадров по смыслу» (undefined: не трогали), кадры, что он сменил, и выдача стоков по теме «Что в кадре».
+  meaning: undefined, pickedWas: null, found: { key: "", st: "" },
   // Tafsir: the source's text (`full`) and for which tafsir and ayahs (`for`); the text box holds what is voiced.
   read: "ar",
   tf: { full: "", tr: "", trOf: "", for: "", mode: "full", sec: 60, voice: "tts", ownId: null, ownUrl: null, vcfg: null, vp: null, loading: null } };
@@ -1607,6 +1609,8 @@ async function addFiles(files) {
 // ---------- stock gallery: pick, drop from the results, keep in «Мои фото» ----------
 async function findStock(more) {
   if (!S.themes.size && !$("query").value.trim()) return toast("Выберите тему или напишите свой запрос.");
+  // Свой запрос отсюда и тема «Что в кадре» — один выбор: подбор по смыслу он выключает.
+  S.meaning = false; S.found = { key: topicKey(), st: "ok" };
   showBusy("Ищу кадры…");
   try {
     const r = await api("/quran/stock", { method: "POST", body: JSON.stringify({
@@ -1616,7 +1620,7 @@ async function findStock(more) {
     const fresh = (r.shots || []).filter((x) => !S.dropped.has(x.url));
     S.shots = more ? [...S.shots, ...fresh.filter((x) => !S.shots.some((y) => y.url === x.url))] : fresh;
     renderStock();
-    if (!S.shots.length) toast("Ничего не нашлось. Попробуйте другую тему или запрос по-английски.");
+    if (!S.shots.length) toast("Ничего не нашлось. Попробуйте другую тему или другое слово.");
   } catch (e) { toast(e.message); } finally { hideBusy(); }
 }
 const savedId = (url) => S.photos.find((p) => p.originUrl === url)?.id;
@@ -1662,7 +1666,9 @@ function autoHint() {
   const auto = $("autoShot").checked;
   // «Новый кадр на каждом аяте» сам решает, когда менять кадр: «Смена кадра сама» тогда ничего не меняет и не видна
   // (Mi 2026-12-14 спросил, чем они отличаются). Она нужна только для других режимов «Длины кадров».
-  const byAyah = $("fit").value === "ayah";
+  // Подбор по смыслу ставит каждый кадр под свой аят: «Как менять кадры» и «Перемешать» тогда тоже ничего не меняют.
+  const mean = byMeaning(), byAyah = mean || $("fit").value === "ayah";
+  $("fitBox").classList.toggle("hidden", mean); $("shuffleRow").classList.toggle("hidden", mean);
   $("autoRow").classList.toggle("hidden", byAyah);
   $("shotBox").classList.toggle("hidden", auto || byAyah);
   const n = S.picked.length;
@@ -1769,18 +1775,41 @@ async function loadLookBgs() {
   try { S.lookBgs = (await api("/quran/look-bgs")).bgs || {}; } catch { S.lookBgs = {}; }
   paintPins(); summary();
 }
+/** Подбор кадров по смыслу аятов пока открыт только владельцу (Mi 2026-12-20: «пока только, чтобы срабатывало для меня»). */
+const canMean = () => Boolean(S.cfg?.owner && S.cfg.stock);
+/**
+ * «Подбор кадров по смыслу» (Mi 2026-12-24: «если выбрал стоки, то нужно дать ему поставить галочку… у каждого треда своя
+ * настройка»): переключатель в «Фон» → «Со стоков», свой у раздела и у каждого треда завода. Пока его не трогали, он
+ * включён, если не выбрано ничего другого: ни темы кадров, ни тем прежней страницы.
+ */
+const meanOn = () => canMean() && (S.meaning ?? Boolean(S.cfg.autoPick && !$("query").value.trim() && !S.themes.size));
+/** Кадры ролика подбираются по смыслу: переключатель включён, а своих кадров не выбрано (выбранные сильнее). */
+const byMeaning = (picked = S.picked) => meanOn() && !picked.length;
+/** Включили — выбранные кадры уступают подбору, выключили — возвращаются. */
+function setMeaning(on) {
+  S.meaning = on;
+  if (on && S.picked.length) { S.pickedWas = S.picked; S.picked = []; }
+  else if (!on && S.pickedWas) { if (!S.picked.length) S.picked = S.pickedWas; S.pickedWas = null; }
+  haptic(); renderFrames(); keepChoice(); summary();
+}
 /** The stock search of the reel: the look's theme while nothing is picked and no own query is typed. */
 function lookTheme(picked = S.picked) {
   const pin = S.pin ? pinOf(S.pin) : null, q = $("query").value.trim();
-  // «По смыслу аятов» (Mi 2026-12-20): nothing picked and no own words — each ayah gets its own shot by what it speaks of
-  // (горы → горы, пчёлы → пчела); the look's theme is then only for a piece nothing was found for.
-  // Только при галочке «Автоподбор» в «Настройки → Стоки» (пока у владельца).
-  if (S.cfg?.autoPick && !picked.length && !q && !S.themes.size) return { themes: [], query: pin?.bg?.q || "", meaning: true };
+  // «По смыслу аятов» (Mi 2026-12-20): each ayah gets its own shot by what it speaks of (горы → горы, пчёлы → пчела);
+  // the look's theme is then only for a piece nothing was found for.
+  if (byMeaning(picked)) return { themes: [], query: pin?.bg?.q || "", meaning: true };
   if (!picked.length && pin?.bg && !q) return { themes: [], query: pin.bg.q };
   return { themes: [...S.themes], query: q };
 }
+/** Какие кадры ролик возьмёт сам, пока свои не выбраны, в двух словах: по смыслу аятов, тема «Что в кадре», тема вида. */
+function framesWord() {
+  if (!S.cfg.stock) return "спокойный фон";
+  if (byMeaning([])) return "по смыслу аятов";
+  const q = $("query").value.trim();
+  return q ? `«${q}»` : (S.pin && pinOf(S.pin)?.bg?.title) || "природа";
+}
 /** The shots by meaning for the chosen ayahs (what the reel takes when nothing is picked), and the choice they are for. */
-function meaningSig() { return JSON.stringify([ranges(), $("basmala").checked, S.format, readEff()]); }
+function meaningSig() { return JSON.stringify([ranges(), $("basmala").checked, S.format === "16:9", readEff()]); }
 function meaningShots() {
   const pin = S.pin ? pinOf(S.pin) : null;
   return api("/quran/meaning-shots", { method: "POST", body: JSON.stringify({ ranges: ranges(), translation: "ru.kuliev", basmala: $("basmala").checked, read: readEff(), format: S.format, source: $("stockSource").value || "both", fallback: pin?.bg?.q || "" }) }).then((r) => r.shots || []);
@@ -2176,7 +2205,7 @@ function renderThemes() {
   const box = $("themes"); box.innerHTML = "";
   for (const t of S.cfg.themes) {
     const b = el("button", S.themes.has(t.id) ? "on" : "", t.title); b.type = "button";
-    b.onclick = () => { S.themes.has(t.id) ? S.themes.delete(t.id) : S.themes.add(t.id); haptic(); renderThemes(); summary(); };
+    b.onclick = () => { S.themes.has(t.id) ? S.themes.delete(t.id) : S.themes.add(t.id); if (S.themes.size) S.meaning = false; haptic(); renderThemes(); summary(); };
     box.append(b);
   }
 }
@@ -2264,7 +2293,7 @@ function summary() {
   else {
     const m = textMode(), how = `, ${SPLIT_NAME[$("show").value] ?? "целиком"}`;
     bits.push(m === "both" ? `💬 Аят + ${tr.title}${how}` : m === "ayah" ? `💬 Аят на экране${how}` : m === "tr" ? `💬 Только перевод: ${tr.title}` : "Без текста");
-    bits.push(S.picked.length ? `🖼 Кадров: ${S.picked.length}` : S.cfg.stock ? "🏞 Кадры по смыслу аятов" : "🌙 Спокойный фон");
+    bits.push(S.picked.length ? `🖼 Кадров: ${S.picked.length}` : S.cfg.stock ? `🏞 Кадры: ${framesWord()}` : "🌙 Спокойный фон");
     bits.push(`🎬 Reels ${S.format}`);
   }
   const tfIn = tfOn();
@@ -2325,7 +2354,7 @@ function framesData(n, total, el) {
   const head = el("div", "qd-h qd-sec");
   const picked = S.picked;
   if (!picked.length) {
-    head.append(el("span", "", "Кадры"), el("span", "", S.cfg.stock ? "по смыслу каждого аята" : "спокойный фон"));
+    head.append(el("span", "", "Кадры"), el("span", "", framesWord()));
     return [head];
   }
   const vids = picked.filter((p) => p.type === "video").length, photos = picked.length - vids;
@@ -2360,7 +2389,7 @@ function stepSums(rec, tr) {
   // «Вид и фон»: the look and what the frames are (без «вид кадра: …», Mi 2026-12-14: путал с выбранным видом).
   const themes = S.cfg.themes.filter((t) => S.themes.has(t.id)).map((t) => t.title.toLowerCase());
   const bg = S.picked.length ? `кадров: ${S.picked.length}` : !S.cfg.stock ? "тёмный фон"
-    : themes.length ? `стоки: ${themes.slice(0, 2).join(", ")}` : $("query").value.trim() ? `стоки: ${$("query").value.trim()}` : "кадры по смыслу аятов";
+    : themes.length && !byMeaning() ? `стоки: ${themes.slice(0, 2).join(", ")}` : `кадры: ${framesWord()}`;
   setSum("sumLook", [pin ? pin.title : `Свой стиль: ${lookName}`, bg]);
   const m = textMode();
   setSum("sumText", m === "none" ? ["Без текста на экране"]
@@ -2583,6 +2612,7 @@ function applyPrefs(p, fromLink) {
   // страница открывается с ними сложенными, чтобы карточки видов были сразу на виду. Ролик берёт стоки всегда.
   if (Array.isArray(p.themes)) S.themes = new Set(p.themes);
   setIf("query", p.query);
+  S.meaning = typeof p.byMeaning === "boolean" ? p.byMeaning : undefined; S.pickedWas = null;
   // «Без людей и лиц» всегда включено (Mi 2026-12-14): переключателя на странице нет.
   setIf("shuffle", p.shuffle);
   setIf("transition", p.transition);
@@ -2635,7 +2665,7 @@ function collectPrefs() {
     ...(Q ? Q.prefs() : {}),
     tafsirMode: S.tf.mode, tafsirSec: S.tf.sec, tafsirRu: $("tfRu").checked || undefined, tafsirVoice: S.tf.voice, tafsirOwn: S.tf.ownId || undefined, tafsirShow: $("tafsirShow").checked,
     output: S.output, format: S.format, myOn: $("myOn").checked, stock: $("stock").checked, source: $("stockSource").value,
-    themes: [...S.themes], query: $("query").value.trim(), noPeople: $("noPeople").checked, shuffle: $("shuffle").checked,
+    themes: [...S.themes], query: $("query").value.trim(), byMeaning: S.meaning, noPeople: $("noPeople").checked, shuffle: $("shuffle").checked,
     transition: $("transition").value, slowmo: $("slowmo").value || undefined, fit: $("fit").value || undefined, autoShot: $("autoShot").checked, shotSec: Number($("shot").value),
     bgLook: S.bgLook, ...bgLookParts(),
     subsOn: $("subsOn").checked, look: lookVal(), show: $("show").value, trText: $("trText").checked, numOn: $("numOn").checked, hlOn: $("hlOn").checked, learnOn: $("learnOn").checked, labelOn: $("labelOn").checked, topicOn: $("topicOn").checked, topicSrc: S.topicSrc || "ruku",
@@ -2698,7 +2728,7 @@ function savePrefs(leaving) {
  * ролики сам (Mi 2026-12-23), поэтому ролик с кнопки «Смонтировать» и ролик автомонтажа получаются одинаковыми.
  */
 function renderBody(tpl) {
-  const picked = tpl ? [] : S.picked;
+  const picked = tpl ? [] : S.picked, mean = byMeaning(picked);
   return {
     ...(tpl ? {} : { ranges: ranges(), title: $("name").value.trim() || undefined, projectId: S.projectId || undefined }),
     translation: trValue(), basmala: $("basmala").checked, istiadha: istiadhaOn(), reciter: $("reciter").value, show: $("show").value,
@@ -2711,9 +2741,10 @@ function renderBody(tpl) {
       own: false, stock: $("stock").checked && S.cfg.stock, source: $("stockSource").value,
       picked: picked.map((p) => (p.photo ? { photo: p.photo, type: p.type } : { url: p.url, type: p.type })),
       // Nothing picked under a ready look: the frames come from the look's own theme (its card shows the first of them).
-      ...lookTheme(picked), noPeople: $("noPeople").checked, shuffle: $("shuffle").checked,
+      // Кадр, подобранный под аят, стоит под своим аятом, что бы ни было выбрано в «Смене кадров».
+      ...lookTheme(picked), noPeople: $("noPeople").checked, shuffle: !mean && $("shuffle").checked,
       transition: $("transition").value, shotSec: Number($("shot").value), autoShot: $("autoShot").checked,
-      slowmo: $("slowmo").value || "blend", fit: $("fit").value || "ayah",
+      slowmo: $("slowmo").value || "blend", fit: mean ? "ayah" : $("fit").value || "ayah",
       ...bgLookParts(), dim: S.dim || 0,
     },
     // After the editor the look it shows (saved as the user's look) is used as is, unsaved tweaks too.
@@ -3031,7 +3062,7 @@ function resetOne() {
   $("show").value = "ayah"; showSplit(false);
   $("hlOn").checked = true; $("learnOn").checked = false;
   if (S.cfg.ayahThemes) { $("topicOn").checked = Boolean(FZ?.byTopic()); S.topicByPin = false; paintTopics(); }
-  S.picked = []; S.shots = []; $("query").value = ""; S.stencil = false;
+  S.picked = []; S.shots = []; $("query").value = ""; S.meaning = undefined; S.pickedWas = null; S.stencil = false;
   pickFormat("9:16"); setOutput("reel");
   $("outSeg").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.v === "reel"));
   S.fromStudio = false;
@@ -3050,22 +3081,39 @@ async function setLogoOn(v) {
   catch (e) { logoShow(info); toast(e.message); }
 }
 function openLogo() { openLogoSettings({ api, toast, onChange: (x) => logoShow(x) }).catch((e) => toast(e.message)); }
-/** Кадры со стоков по своему запросу из плашки «Фон»: только запрос, без тем страницы; пустой запрос — снова кадры вида. */
-async function plateStock(q, more) {
-  if (q != null) { $("query").value = q; S.shots = []; S.dropped.clear(); renderStock(); keepChoice(); }
-  const query = $("query").value.trim();
-  if (!query) return;
-  if (!more) showBusy("Ищу кадры…");
+/** Для чего выдача стоков: тема, форма кадра и сток. */
+const topicKey = () => JSON.stringify([$("query").value.trim().toLowerCase(), S.format === "16:9", $("stockSource").value]);
+/**
+ * «Что в кадре» (Mi 2026-12-24): готовая тема или своё слово, пусто — кадры вида. Выбрали тему — подбор по смыслу
+ * выключается: в ролике что-то одно.
+ */
+function pickTopic(q) {
+  $("query").value = q; S.meaning = false;
+  haptic(); keepChoice();
+  if (q) loadTopic(); else { S.shots = []; S.found = { key: "", st: "" }; renderStock(); }
+  summary();
+}
+/** Кадры по теме «Что в кадре»: один поиск на тему, форму кадра и сток; `more` — ещё кадры к уже найденным. */
+async function loadTopic(more) {
+  const query = $("query").value.trim(), key = topicKey(), was = S.found;
+  if (was.key !== key) more = false; // добирать можно только к кадрам этой же темы
+  if (!query || (was.key === key && (more ? was.st !== "ok" : was.st && was.st !== "bad"))) return;
+  if (!more) { S.shots = []; S.dropped.clear(); }
+  const now = S.found = { key, st: more ? "more" : "load", full: false };
+  renderStock();
   try {
     const r = await api("/quran/stock", { method: "POST", body: JSON.stringify({
       themes: [], query, noPeople: true, source: $("stockSource").value, format: S.format,
       count: more ? Math.min(60, S.shots.length + S.dropped.size + 24) : 24,
     }) });
-    const fresh = (r.shots || []).filter((x) => !S.dropped.has(x.url));
-    S.shots = more ? [...S.shots, ...fresh.filter((x) => !S.shots.some((y) => y.url === x.url))] : fresh;
-    renderStock();
-    if (!S.shots.length) screen?.toast("Ничего не нашлось. Попробуйте другой запрос, лучше по-английски");
-  } catch (e) { toast(e.message); } finally { if (!more) hideBusy(); }
+    if (S.found !== now) return; // пока искали, выбрали другое
+    const fresh = (r.shots || []).filter((x) => !S.dropped.has(x.url) && !S.shots.some((y) => y.url === x.url));
+    S.shots = [...S.shots, ...fresh]; now.st = "ok"; now.full = !fresh.length;
+  } catch (e) {
+    if (S.found !== now) return;
+    now.st = more ? "ok" : "bad"; screen?.toast(e.message);
+  }
+  renderStock();
 }
 /** Выбранные кадры, «Мои фото» или выдача стоков поменялись: экран перерисует фон и плашку (не чаще раза в 60 мс). */
 function framesSoon() { if (!screen || framesT) return; framesT = setTimeout(() => { framesT = 0; screen?.frames(); }, 60); }
@@ -3356,9 +3404,21 @@ const H = {
   projectLabel: () => (S.projectNo ? `Проект ${S.projectNo}` : ""),
   query: () => $("query").value.trim(),
   shots: () => S.shots,
-  findStock: (q, more) => plateStock(q, more),
+  // «Что в кадре»: готовые темы (их список знает сервер), выбранная тема и её кадры.
+  topics: () => S.cfg?.stockTopics || [],
+  pickTopic: (q) => pickTopic(q),
+  loadTopic: (more) => { loadTopic(more); },
+  /** Что с кадрами темы: "" — ещё не искали, load — ищу, more — добираю, ok, bad — не вышло; full — больше нет. */
+  topicState: () => (S.found.key === topicKey() ? S.found : { st: "" }),
   lookShots: (id) => api(`/quran/look-shots?look=${encodeURIComponent(id)}&format=${encodeURIComponent(S.format)}`).then((r) => r.shots || []),
-  autoPick: () => Boolean(S.cfg?.autoPick),
+  // «Подбор кадров по смыслу»: можно ли, включён ли и действует ли (выбранные кадры сильнее).
+  canMean: () => canMean(),
+  meanOn: () => meanOn(),
+  byMeaning: () => byMeaning(),
+  setMeaning: (on) => setMeaning(on),
+  /** Кадры выбраны самим человеком: темой или переключателем. До этого у каждого вида на телефоне своё фото. */
+  framesChosen: () => S.meaning !== undefined,
+  framesWord: () => framesWord(),
   meaningSig: () => meaningSig(),
   meaningShots: () => meaningShots(),
   stockSearch: (q, count) => api("/quran/stock", { method: "POST", body: JSON.stringify({ themes: [], query: q, noPeople: true, source: $("stockSource").value, format: S.format, count }) }).then((r) => r.shots || []),
@@ -3446,7 +3506,8 @@ const factoryPage = () => ({
   frame: () => A,
   ayahsReady: () => Boolean(S.ayahs),
   tailSec: () => H.tailSec(),
-  lookShots: (id) => H.lookShots(id),
+  /** Кадры, что ролик возьмёт сам, для соседних карточек ленты: по теме «Что в кадре», а без неё по теме вида. */
+  lookShots(id) { const q = meanOn() ? "" : $("query").value.trim(); return q ? H.stockSearch(q, 24) : H.lookShots(id); },
   format: () => S.format,
   busy: showBusy, unbusy: hideBusy,
   /** Пост встаёт в поля страницы: его аяты, текст тафсира и кадры. Вид, чтец и голос остаются от шаблона. */
@@ -3454,7 +3515,7 @@ const factoryPage = () => ({
     if (S.listening) stopReciter();
     S.rows = p.rows.map((r) => ({ ...r }));
     S.projectId = null; S.projectNo = null;
-    S.picked = (p.picked || []).map((x) => ({ ...x }));
+    S.picked = (p.picked || []).map((x) => ({ ...x })); S.pickedWas = null;
     // Пост «Чтения по руку» без текста — ролик без тафсира (только чтение).
     $("tafsirOn").checked = p.tafsir !== false; $("tafsirShow").checked = true;
     setTfMode("quotes"); setTfVoice("tts");
@@ -3662,6 +3723,7 @@ async function init() {
   $("go").onclick = go;
   $("cancelBuild").onclick = cancelBuild;
   $("photoFiles").onchange = (e) => { const fs = [...e.target.files]; e.target.value = ""; addFiles(fs); };
+  $("query").addEventListener("change", () => { if ($("query").value.trim()) S.meaning = false; });
   $("findStock").onclick = () => findStock(false);
   $("moreStock").onclick = () => findStock(true);
   $("clearPicked").onclick = () => { S.picked = []; renderFrames(); };

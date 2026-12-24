@@ -122,9 +122,10 @@ export async function lastReciter(env: Pick<Env, "DB">, userId: number): Promise
 }
 
 /**
- * «Автоподбор» кадров по смыслу аятов (Mi 2026-12-20: «галочка в настройках, в стоках… пока только чтобы срабатывало
- * для меня»): only the owner, while the box in «Настройки → Стоки» is on (on by default). For everyone else a reel
- * with nothing picked takes the frames of its look's theme, as before PR 293.
+ * How «Подбор кадров по смыслу» of the «Фон» panel stands while nobody touched it: only for the owner (Mi 2026-12-20:
+ * «пока только чтобы срабатывало для меня») it is on. The switch itself is kept with the page's choice, its own in every
+ * thread (Mi 2026-12-24); before that there was one box for everything in «Настройки → Стоки», and a box taken off then
+ * still counts here. For everyone else a reel with nothing picked takes the frames of its look's theme, as before PR 293.
  */
 export const autoPickOn = (prefs: Pick<UiPrefs, "autoPick">, owner: boolean): boolean => owner && prefs.autoPick !== false;
 export async function autoPickFor(env: Pick<Env, "DB" | "OWNER_ID">, userId: number): Promise<boolean> {

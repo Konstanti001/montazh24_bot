@@ -4,6 +4,8 @@
 //   NODE_USE_ENV_PROXY=1 NODE_EXTRA_CA_CERTS=/root/.ccr/ca-bundle.crt node tests/stand/quran.ts [порт] [папка с фото]
 // Страница: http://localhost:8766/app/quran/ . Текст аятов берётся у alquran.cloud (в облачной сессии он открыт).
 // Фото видов: файлы из папки (jpg, png, webp, svg) по кругу; без папки — рисунок tests/stand/page/mount.svg.
+// Стоки (Pixabay, Pexels) из сессии закрыты: с STAND_STOCK=1 их ответы подделаны, на каждом кадре написано, что искали и какой
+// он по счёту, поэтому видно, какие кадры и под каким аятом встали.
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
@@ -138,6 +140,33 @@ const env = {
   // «Контент-завод»: очереди на стенде нет, пост готовится сразу (ИИ подделан ниже).
   BUCKET, RENDER_QUEUE: { send: async (m: { rec?: string; factory?: string; lib?: string }) => { if (m.rec) void fakeRecording(m.rec); if (m.factory) setTimeout(() => void runFactoryMessage(env as never, m.factory!), 1500); } },
   OWNER_ID: String(USER), INTERNAL_SECRET: "stand", PUBLIC_URL: "http://localhost", QURAN_OWN_REC: "all", ANTHROPIC_API_KEY: "stand", ELEVENLABS_API_KEY: "stand",
+};
+
+// Стоки на стенде (STAND_STOCK=1): по 40 фото и видео на запрос. Адреса такие же, как у настоящих (их проверяет сервер), а
+// странице они уходят как `/stand-stock/…`. Что искали, отдаёт `/api/stand/stock`. Слово «пусто» не находит ничего.
+const searched: string[] = [];
+if (process.env.STAND_STOCK) {
+  Object.assign(env, { PIXABAY_API_KEY: "stand", PEXELS_API_KEY: "stand" });
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (u: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(typeof u === "string" ? u : u instanceof URL ? u.href : u.url);
+    const pix = url.hostname === "pixabay.com", pex = url.hostname === "api.pexels.com";
+    if (!pix && !pex) return realFetch(u, init);
+    const p = url.searchParams, q = p.get("q") ?? p.get("query") ?? "", video = url.pathname.includes("videos"), lang = p.get("lang") ?? p.get("locale") ?? "";
+    searched.push(`${pix ? "pixabay" : "pexels"} ${video ? "видео" : "фото"} «${q}»${lang ? ` ${lang}` : ""}`);
+    await new Promise((r) => setTimeout(r, 500));
+    const list = /пусто/i.test(q) ? [] : Array.from({ length: Number(p.get("per_page")) }, (_, i) => i + 1);
+    const at = (host: string, n: number) => `https://${host}/stand/${encodeURIComponent(q)}/${pix ? "px" : "pe"}${video ? "v" : ""}${n}.svg`;
+    if (pix) return Response.json({ hits: list.map((n) => (video ? { tags: q, duration: 6 + (n % 9), videos: { medium: { url: at("cdn.pixabay.com", n), width: 1080, size: 1e6, thumbnail: at("cdn.pixabay.com", n) } } } : { tags: q, largeImageURL: at("cdn.pixabay.com", n), webformatURL: at("cdn.pixabay.com", n) })) });
+    if (!video) return Response.json({ photos: list.map((n) => ({ alt: q, src: { large2x: at("images.pexels.com", n), medium: at("images.pexels.com", n) } })) });
+    return Response.json({ videos: list.map((n) => ({ url: q, duration: 6 + (n % 9), image: at("images.pexels.com", n), video_files: [{ link: at("videos.pexels.com", n), file_type: "video/mp4", width: 1080, height: 1920, fps: 30, size: 1e6 }] })) });
+  }) as typeof fetch;
+}
+const STOCK_URL = /https:\/\/((?:cdn\.pixabay|images\.pexels|videos\.pexels)\.com)\/stand\//g;
+const stockSvg = (q: string, n: string) => {
+  const h = [...q].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 360, 7), i = Number(n.replace(/\D/g, "")) % 9;
+  const text = q.replace(/[&<>]/g, "").split(" ").map((w, k) => `<text x="270" y="${430 + k * 66}">${w}</text>`).join("");
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="540" height="960" viewBox="0 0 540 960"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="hsl(${h},48%,${70 - i * 3}%)"/><stop offset="1" stop-color="hsl(${h + 30},52%,${30 - i * 2}%)"/></linearGradient></defs><rect width="540" height="960" fill="url(#g)"/><g font-family="sans-serif" font-size="58" fill="#fff" text-anchor="middle">${text}<text x="270" y="330" font-size="88">${n}</text></g></svg>`;
 };
 
 // Диктор ElevenLabs на стенде: два голоса, вместо речи тон по длине текста и равномерная разметка по знакам. Что ушло диктору
@@ -364,6 +393,7 @@ api.post("/jobs/:id/cancel", async (c) => {
 });
 // Что ушло бы в сборку: настройки кадра и задание. Нужно, чтобы нарисовать настоящий кадр libass и сверить с карточкой.
 api.get("/stand/voice", (c) => c.json(voiced));
+api.get("/stand/stock", (c) => c.json(searched));
 api.get("/stand/jobs", (c) => c.json(db.prepare(`SELECT id, status, brandbook, text_spec FROM jobs ORDER BY created_at DESC LIMIT 20`).all()));
 api.all("*", (c) => c.json({}));
 
@@ -426,10 +456,11 @@ http.createServer(async (req, res) => {
     if (u.startsWith("/api/")) {
       const chunks: Buffer[] = [];
       for await (const c of req) chunks.push(c as Buffer);
-      const r = await api.request(u.slice(4) + url.search, { method: req.method, headers: { "content-type": "application/json" }, body: chunks.length ? Buffer.concat(chunks) : undefined }, env, CTX);
+      const raw = Buffer.concat(chunks), sent = raw.includes("/stand-stock/") ? String(raw).replace(/\/stand-stock\/([\w.]+)\//g, "https://$1/stand/") : raw;
+      const r = await api.request(u.slice(4) + url.search, { method: req.method, headers: { "content-type": "application/json" }, body: chunks.length ? sent : undefined }, env, CTX);
       let out = Buffer.from(await r.arrayBuffer());
       if ((r.headers.get("content-type") ?? "").includes("json")) {
-        out = Buffer.from(String(out).replace(/https:\/\/acc\.r2\.cloudflarestorage\.com\/b\/([^"?]+)\?[^"]*/g, (_, k: string) => `/stand-r2/${decodeURIComponent(k)}`));
+        out = Buffer.from(String(out).replace(/https:\/\/acc\.r2\.cloudflarestorage\.com\/b\/([^"?]+)\?[^"]*/g, (_, k: string) => `/stand-r2/${decodeURIComponent(k)}`).replace(STOCK_URL, "/stand-stock/$1/"));
       }
       if (u === "/api/quran/rec" && req.method === "POST" && r.ok) {
         const j = JSON.parse(String(out));
@@ -442,6 +473,7 @@ http.createServer(async (req, res) => {
       return send(res, r.status, r.headers.get("content-type") ?? "application/json", out);
     }
     if (u === "/stand/fonts.css") return send(res, 200, "text/css", fontsCss);
+    if (u.startsWith("/stand-stock/")) { const [, , , q = "", n = ""] = u.split("/"); return send(res, 200, "image/svg+xml", stockSvg(q, path.basename(n, ".svg"))); }
     const file = u.startsWith("/stand/fonts/") ? path.join(fontsDir, path.basename(u))
       : u.startsWith("/stand/") ? path.join(here, "page", path.basename(u))
       : u.startsWith("/photos/") && photosDir ? path.join(photosDir, path.basename(u))
