@@ -125,6 +125,30 @@ body { background: #08080A; padding-bottom: var(--tg-bottom); }
 .fzp .rs .nm small { display: block; margin-top: 2px; font-size: 13px; line-height: 1.3; color: var(--hint); }
 .fzp .rs .chev { flex: none; width: 8px; height: 8px; border-right: 2px solid var(--hint); border-top: 2px solid var(--hint); transform: rotate(45deg); opacity: .7; }
 
+/* Шаг, который раскрывается (Mi 2026-12-24: «такой же кликабельный раздел… при нажатии чтобы он раскрывался, и там был
+   ролик»): строка та же, что у «Чтец и вид», стрелка вниз, как у групп ниже. Нить идёт и мимо ролика, всё внутри стоит под
+   словами шага (46 px). Ролик во всю эту ширину, на широком окне не шире 320 px. Данные 14 px, как «Данные ролика» Корана. */
+.fzp .rsx > .rs:active { background: rgba(255, 255, 255, .05); }
+.fzp .rsx > .rs::before { top: 0; bottom: 0; }
+.fzp .rsx > .rs .chev { transform: rotate(135deg); margin: -4px 2px 0 0; transition: transform .2s cubic-bezier(.2, 0, 0, 1); }
+.fzp .rsx.open > .rs .chev { transform: rotate(-45deg); margin-top: 4px; }
+.fzp .rsx > .fold-b { position: relative; }
+.fzp .rsx > .fold-b::before { content: ""; position: absolute; left: 23.25px; top: 0; bottom: 0; width: 1.5px; background: rgba(255, 255, 255, .12); }
+.fzp .rsx.open > .fold-b { grid-template-rows: 1fr; }
+.fzp .rv { min-height: 0; overflow: hidden; }
+.fzp .rv-in { padding: 4px 14px 14px 46px; }
+.fzp .rv-v { position: relative; max-width: 320px; margin: 0 auto; aspect-ratio: 9 / 16; border-radius: 12px; background: #000; }
+.fzp .rv-v.load::after { content: "Загружаю…"; position: absolute; inset: 0; display: grid; place-items: center; font-size: 14px; color: var(--hint); }
+.fzp .rv-v.no { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 16px; font-size: 15px; text-align: center; color: var(--hint); }
+.fzp .rv-v.no .pill { min-height: 44px; padding: 0 18px; border-radius: 22px; background: rgba(118, 118, 128, .24); color: var(--text); font-size: 15px; font-weight: 600; }
+.fzp .rv-d { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 14px 0 0; font-size: 14px; line-height: 1.35; font-variant-numeric: tabular-nums; }
+.fzp .rv-d dt { color: var(--hint); }
+.fzp .rv-d dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+.fzp .rv .gl { height: 44px; border-radius: 12px; font-size: 16px; }
+.fzp .rv .gl:active, .fzp .rv-v.no .pill:active { background: rgba(255, 255, 255, .16); }
+.fzp .rsx:not([data-url]) [data-yt], .fzp .rsx:not([data-step="ready"]) .rv .note { display: none; }
+.fzp .rv .note { padding: 10px 0 0; }
+
 /* Сворачиваемая группа настроек (Mi 2026-12-04: длинное складываем, чтобы не листать «простыню»). Раскрытие —
    grid-template-rows 0fr → 1fr (design-foundations: высоту не анимируем), 280 мс, кривая шторок iOS. */
 .fzp .fold-h .nm { flex: none; max-width: none; white-space: nowrap; }
@@ -156,4 +180,4 @@ body { background: #08080A; padding-bottom: var(--tg-bottom); }
 .fzp .savebar .make { max-width: 528px; margin: 0 auto; }
 .fzp.dirty { padding-bottom: 104px; }
 @media (max-width: 359px) { .fzp a.cell { padding-left: 12px; } .fzp .cell b { font-size: 24px; } }
-@media (prefers-reduced-motion: reduce) { .fz-toast, .fzp .make, .fzp .fold-b, .fzp .fold-h .chev, .fzp .savebar { transition: none; } .fzp.go { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .fz-toast, .fzp .make, .fzp .fold-b, .fzp .fold-h .chev, .fzp .rsx > .rs .chev, .fzp .savebar { transition: none; } .fzp.go { animation: none; } }

@@ -8,7 +8,7 @@ import { recMp3Meta } from "./rec-mp3.ts";
 import type { Env } from "../env.ts";
 import { callbackToken, safeEqual } from "./crypto.ts";
 import { jobFileName } from "./download.ts";
-import { reelRows, TRIAL_LINE } from "./publish-trial.ts";
+import { reelRows, TRIAL_BIG, TRIAL_LINE } from "./publish-trial.ts";
 import { jobGone, queueLine } from "./publish-queue.ts";
 import { consumeEdit, consumeRender, getJob, getProject, refundRender, type JobRow } from "./db.ts";
 import { logEvent } from "./events.ts";
@@ -429,7 +429,9 @@ async function deliverResult(env: Env, job: JobRow): Promise<void> {
     await tg.sendVideo(job.chat_id, blob, caption, keyboard, { width: w, height: h, duration: job.duration_sec ?? undefined, fileName: await jobFileName(env, job) });
   } else {
     const url = await presign(env, job.output_key, "GET", 7 * 24 * 3600);
-    await tg.sendMessage(job.chat_id, `${caption}\n\nФайл больше 50 МБ, поэтому вот ссылка (действует 7 дней):\n<a href="${escapeHtml(url)}">Скачать ролик</a>`, keyboard);
+    // A trial is watched in its thread, whatever its size (Mi 2026-12-24: «больше 50 мегабайт… в бот они уже не уйдут»).
+    const why = trial ? TRIAL_BIG : "Файл больше 50 МБ, поэтому вот ссылка (действует 7 дней):";
+    await tg.sendMessage(job.chat_id, `${caption}\n\n${why}\n<a href="${escapeHtml(url)}">Скачать ролик</a>`, keyboard);
   }
 }
 

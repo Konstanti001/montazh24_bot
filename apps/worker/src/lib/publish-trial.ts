@@ -35,6 +35,8 @@ export async function trialOf(env: Env, job: Pick<JobRow, "id" | "project_id">, 
 
 /** The words under a trial reel in the chat. */
 export const TRIAL_LINE = "🔗 Это пробный ролик. Посмотрите его и нажмите «Отправить пробный»: он уйдёт на YouTube и откроется только по ссылке, подписчики его не увидят.";
+/** Telegram takes a file of up to 50 MB from a bot: a bigger trial comes as a message, and plays on the page of its thread. */
+export const TRIAL_BIG = "Файл больше 50 МБ, в чат он не помещается. Посмотреть его можно в треде: кнопка «Открыть тред», строка «Пробный ролик». Или скачайте по ссылке (действует 7 дней):";
 /** The buttons under a finished reel: a trial has its own two, any other goes to the platforms. */
 export async function reelRows(env: Env, job: Pick<JobRow, "id" | "project_id" | "user_id">, chatId: number): Promise<{ rows: InlineKeyboard; trial: boolean }> {
   const pub = await trialOf(env, job);

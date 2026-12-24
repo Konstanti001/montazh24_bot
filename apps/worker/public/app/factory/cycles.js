@@ -9,6 +9,7 @@ import { goPage, setPageBack } from "../backstack.js";
 import { authHeader, webLogin, webReady } from "../webpass.js";
 import { DAY_TIMES, dayTimes, listTimes, ownTimes, perDay } from "./daytimes.js?v=20261224perday";
 import { fillForm, loadForm, readForm, saveForm } from "./draft.js?v=20261224draft";
+import { reelStep, wireReel } from "./trialreel.js?v=20261224reel";
 
 const tg = window.Telegram?.WebApp;
 initTelegramWindow(tg);
@@ -154,9 +155,9 @@ const topicsWait = (c, pipe) => c.counts.check + c.counts.failed + (pipe?.lanes?
  */
 const TRIAL_STEP = {
   new: ["", () => "соберётся, когда одобрите вид", "ждёт вида"],
-  build: ["now", () => "собирается, через несколько минут придёт в чат бота", "собирается"],
+  build: ["now", () => "собирается: через несколько минут появится здесь и придёт в чат бота", "собирается"],
   failed: ["warn", (why) => (why ? `не собрался. ${why}` : "не собрался: нажмите ниже «Собрать пробный ещё раз»"), "не собрался"],
-  ready: ["now", () => "ждёт вас в чате бота: посмотрите и нажмите «Отправить пробный»", "ждёт вас в чате бота"],
+  ready: ["now", () => "готов: посмотрите его здесь", "готов, посмотрите его"],
   sending: ["now", () => "загружается на YouTube, ссылку пришлёт бот", "загружается на YouTube"],
   error: ["warn", (why) => `не загрузился на YouTube.${why ? ` ${why.replace(/[^.!?]$/, "$&.")}` : ""} Повторить можно в чате бота`, "не загрузился на YouTube"],
   out: ["done", () => "на YouTube, открывается только по ссылке", "на YouTube по ссылке"],
@@ -228,7 +229,7 @@ async function showNewTopics() {
   const paint = () => {
     const p = place(), many = paintPlan(), days = Math.ceil(p.n / many), trial = isTrial();
     $("toNote").hidden = !trial;
-    $("goNote").textContent = trial ? "После вида соберётся один ролик и придёт вам в чат бота. Посмотрите его и отправьте кнопкой под ним. Понравится — выберите, сколько роликов в день, и запустите весь тред."
+    $("goNote").textContent = trial ? "После вида соберётся один ролик. Он появится на странице треда и придёт в чат бота, там под ним кнопка «Отправить пробный». Понравится — выберите, сколько роликов в день, и запустите весь тред."
       : "После вида тред запустится сам, первый ролик соберётся через несколько минут.";
     const same = threads.find((c) => c.status !== "done" && seq(c.settings.start) <= seq(p.end) && seq(p.start) <= seq(c.settings.end || { surah: 114, ayah: 6 }));
     $("tNote").innerHTML = !p.n ? '<span class="warn">Последняя сура стоит раньше первой.</span>'
@@ -568,17 +569,21 @@ function juzEnd(M, j) {
  * Путь треда (Mi 2026-12-23: «сделать один тред, довести его до финала… чтобы ты мне подсказал, с чего начать»): пять
  * шагов от вида до выхода в соцсети. У каждого видно, сделан он, ждёт владельца или мешает выходу, и куда нажать.
  */
-const step = (mk, title, sub, href, pill = "") => `<${href ? `a href="${href}"` : "div"} class="rs"><i class="mk ${mk}"></i><span class="nm">${title}<small>${sub}</small></span>${pill || (href ? chev : "")}</${href ? "a" : "div"}>`;
+const stepHead = (mk, title, sub) => `<i class="mk ${mk}"></i><span class="nm">${title}<small>${sub}</small></span>`;
+const step = (mk, title, sub, href, pill = "") => `<${href ? `a href="${href}"` : "div"} class="rs">${stepHead(mk, title, sub)}${pill || (href ? chev : "")}</${href ? "a" : "div"}>`;
 /** Первый шаг любого треда: вид, общий на все его ролики, и кто читает. */
 function lookStep(c, M) {
   const reciter = M?.reciters.find((r) => r.id === c.reciter)?.title || "";
   return step(c.hasTemplate ? "done" : "now", "Чтец и вид", c.hasTemplate ? esc([reciter, "шрифт, фон, подписи"].filter(Boolean).join(" · ")) : "выберите готовый вид и нажмите «Одобрить»", `/app/quran/?cycle=${esc(c.id)}&tpl=1`);
 }
-/** Путь до запуска: вид, один ролик по закрытой ссылке и «Запустить тред» с выбором, сколько роликов в день. */
+/**
+ * Путь до запуска: вид, один ролик по закрытой ссылке и «Запустить тред» с выбором, сколько роликов в день. Собранный
+ * ролик открывается тут же, под своей строкой (Mi 2026-12-24; `trialreel.js`).
+ */
 function trialRoad(c, M) {
-  const t = c.trial, [mk, text] = TRIAL_STEP[t.step];
+  const t = c.trial, [mk, text] = TRIAL_STEP[t.step], url = t.step === "out" && t.url ? esc(t.url) : "";
   return `<div class="road">${lookStep(c, M)}`
-    + step(mk, "Пробный ролик", esc(text(t.error)), t.step === "out" && t.url ? esc(t.url) : "")
+    + (t.reel ? reelStep(esc(t.reel.job), t.step, url, stepHead(mk, "Пробный ролик", esc(text(t.error)))) : step(mk, "Пробный ролик", esc(text(t.error)), url))
     + step(t.step === "out" ? "now" : "", "Запуск", "выберите ниже, сколько роликов в день, и нажмите «Запустить тред»")
     + `</div>`;
 }
@@ -616,6 +621,18 @@ function roadHtml(c, pipe, M) {
     + step(out[0], "Выход в соцсети", out[1], pipe ? "/app/publish/?from=factory" : "")
     + `</div>`;
 }
+/** Новое на пути: меняются только шаги, где другие слова. Раскрытый ролик остаётся на странице и играет дальше. */
+function paintRoad(road, html) {
+  const t = document.createElement("template"); t.innerHTML = html;
+  const fresh = t.content.firstElementChild, now = [...road.children], next = [...fresh.children];
+  if (next.length !== now.length) return road.replaceWith(fresh);
+  next.forEach((el, i) => {
+    const was = now[i];
+    if (!el.dataset.reel || el.dataset.reel !== was.dataset.reel) { if (el.outerHTML !== was.outerHTML) was.replaceWith(el); return; }
+    was.firstElementChild.innerHTML = el.firstElementChild.innerHTML;
+    Object.assign(was.dataset, el.dataset);
+  });
+}
 /** Ближайшие темы треда «Коран по темам» по названиям: что соберётся следом. */
 const topicsNext = (c) => (c.topics?.next.length ? `<div class="sub">Следующие темы</div>`
   + c.topics.next.map((t) => `<div class="li"><span class="nm">${esc(t.name)}<small>${esc(`${M_NAME(t.surah)} ${t.from}${t.to > t.from ? `–${t.to}` : ""}`)}</small></span></div>`).join("")
@@ -642,8 +659,9 @@ async function showCycle(id) {
   const stepVal = s.step === "ayahs" ? String(s.stepN) : s.step;
   const books = new Set(c.books);
   const started = !trial && c.counts.check + c.counts.preparing + c.counts.failed + c.counts.ready + c.counts.out + c.counts.skipped > 0;
+  let road = roadHtml(c, home?.pipe ?? null, M);
   root.innerHTML = head(c.name)
-    + roadHtml(c, home?.pipe ?? null, M)
+    + road
     + `<div class="sec">Настройки</div>`
     + fold("name", topics ? "Название" : "Название и описание",
       `<label class="li"><span class="nm" style="flex:none">Название</span><input id="name" type="text" maxlength="60" value="${esc(c.name)}" autocomplete="off" /></label>`
@@ -711,7 +729,7 @@ async function showCycle(id) {
     // Собранный пробный пересобирают, только если он не понравился: кнопка тихая, пока ролик не сорвался.
     $("save").classList.toggle("quiet", tryOut && made && c.trial.step !== "failed");
     if (idle) {
-      $("saveNote").textContent = tryOut ? `${made ? "Первая тема с нынешним видом и чтецом придёт в чат бота ещё раз." : "Соберётся один ролик на первую тему и придёт вам в чат бота. Посмотрите его и отправьте кнопкой под ним."} Понравится — выберите выше, сколько роликов в день, и запустите весь тред.`
+      $("saveNote").textContent = tryOut ? `${made ? "Первая тема соберётся ещё раз с нынешним видом и чтецом." : "Соберётся один ролик на первую тему. Он появится здесь и придёт в чат бота, там под ним кнопка «Отправить пробный»."} Понравится — выберите выше, сколько роликов в день, и запустите весь тред.`
         : made ? "Ролики пойдут с первой темы: пробный её не занимает." : "";
       $("saveNote").hidden = !$("saveNote").textContent;
     }
@@ -802,7 +820,7 @@ async function showCycle(id) {
       const r = await api(`/factory/cycles/${id}`, { method: "PUT", body: JSON.stringify({ name: $("name").value, about: $("about").value, settings: st }) });
       // Пробный уже собирали: с сохранёнными настройками он собирается заново.
       if (st.trial && made) await api(`/factory/cycles/${id}/restart`, { method: "POST", body: "{}" });
-      if (st.trial && r.status === "active") toast("Собираю пробный ролик. Через несколько минут он придёт в чат бота");
+      if (st.trial && r.status === "active") toast("Собираю пробный ролик. Через несколько минут он появится здесь и придёт в чат бота");
       else if (trial && r.status === "active") toast("Тред запущен. Первый ролик соберётся через несколько минут");
       else if (fresh && r.status === "active") toast("Тред запущен. Первые посты появятся в ленте через несколько минут"); else if (c.hasTemplate || !fresh) toast("Сохранено");
       HOME = null; await showCycle(id); window.scrollTo(0, 0);
@@ -810,12 +828,15 @@ async function showCycle(id) {
   };
   const act = (elId, fn) => { const b = $(elId); if (b) b.onclick = () => fn().catch((e) => toast(e.message)); };
   const again = () => { HOME = null; return showCycle(id); };
-  const wireRoad = () => {
+  const wireRoad = (reel) => {
+    // Готовый пробный раскрывается под своей строкой; уже раскрытый не трогаем.
+    const x = root.querySelector(".rsx");
+    if (x && reel && !x.dataset.on) { x.dataset.on = "1"; wireReel(x, reel, { api, when, openOut }); }
     // Mi 2026-12-20: пауза сразу под рукой, в строке состояния.
     act("pauseTop", async () => { await api(`/factory/cycles/${id}`, { method: "PUT", body: JSON.stringify({ status: "paused" }) }); toast("Тред на паузе: новые посты не готовятся, готовые остались в ленте"); await again(); });
     act("resumeTop", async () => { await api(`/factory/cycles/${id}`, { method: "PUT", body: JSON.stringify({ status: "active" }) }); await again(); });
   };
-  wireRoad();
+  wireRoad(c.trial?.reel);
   // Путь треда сам узнаёт новое раз в 20 секунд (пост подготовлен, ролик собран, ролик вышел); настройки не трогаются.
   clearInterval(roadT);
   roadT = setInterval(async () => {
@@ -823,10 +844,9 @@ async function showCycle(id) {
     if (document.hidden) return;
     try {
       const [c2, h2] = await Promise.all([api(`/factory/cycles/${id}`), loadHome()]);
-      const road = root.querySelector(".road");
-      if (my !== turn || !road) return;
-      const html = roadHtml(c2, h2?.pipe ?? null, M);
-      if (road.outerHTML !== html) { road.outerHTML = html; wireRoad(); }
+      const box = root.querySelector(".road"), html = roadHtml(c2, h2?.pipe ?? null, M);
+      if (my !== turn || !box || html === road) return;
+      paintRoad(box, road = html); wireRoad(c2.trial?.reel);
     } catch { /* сеть пропала: путь обновится в следующий раз */ }
   }, 20_000);
   // Mi 2026-12-20: сбросить очередь и собрать посты по-новому (руку по темам, три шага). Готовые к выходу не трогаются.

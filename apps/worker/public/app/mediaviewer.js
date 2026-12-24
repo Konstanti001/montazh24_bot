@@ -7,8 +7,11 @@
 // by transform only.
 // The action bar is drawn by the caller for the current item and redrawn after every action.
 //
-// openViewer({ list: () => items, index, key: (item) => string, actions: (item, i) => [{ label, cls?, run }] })
-// `list` is read again after each action, so an action may remove the item: the viewer moves on.
+// openViewer({ list: () => items, index, key: (item) => string, actions: (item, i) => [{ label, cls?, run }], onClose })
+// `list` is read again after each action, so an action may remove the item: the viewer moves on. A clip may start from
+// its `at` second; `onClose(second)` gets the place it was closed at.
+//
+// mountPlayer(box, { url, sec }): the same controls on a page, in the clip's own frame.
 import { pushBack } from "./backstack.js";
 
 const tg = window.Telegram?.WebApp;
@@ -52,18 +55,42 @@ const CSS = `
   color: #fff; display: grid; place-items: center; pointer-events: none; opacity: 0; }
 .mv-big svg { width: 30px; height: 30px; }
 .mv.paused .mv-big { opacity: 1; }
-@media (prefers-reduced-motion: reduce) { .mv-top, .mv-ctl, .mv-big { transition: none; } }
+/* The player on a page: the frame takes the clip's own shape, a finger on the picture still scrolls the page. */
+.mv-in { position: relative; overflow: hidden; border-radius: 12px; background: #000; color: #fff; container-type: inline-size;
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.mv-in video { display: block; width: 100%; height: 100%; object-fit: contain; cursor: pointer; touch-action: manipulation; }
+.mv-in.paused .mv-big { opacity: 1; }
+.mv-in .mv-seek { touch-action: pan-y; }
+.mv-in .mv-full { position: absolute; top: 0; right: 0; z-index: 3; width: 44px; height: 44px; margin: 0; padding: 0; border: 0; border-radius: 0;
+  background: none; color: #fff; display: grid; place-items: center; }
+.mv-in .mv-full::before { content: ""; position: absolute; inset: 4px; border-radius: 50%; background: rgba(0,0,0,.45); }
+.mv-in .mv-full svg { position: relative; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.mv-in button:active { opacity: .6; }
+.mv-in .mv-wait { position: absolute; left: 50%; top: 50%; width: 32px; height: 32px; margin: -16px 0 0 -16px; box-sizing: border-box; border-radius: 50%;
+  border: 3px solid rgba(255,255,255,.3); border-top-color: #fff; pointer-events: none; display: none; }
+.mv-in.wait .mv-wait { display: block; animation: mvSpin .8s linear infinite; }
+@keyframes mvSpin { to { transform: rotate(360deg); } }
+@container (max-width: 250px) { .mv-in .mv-ctl .mv-t { display: none; } }
+@media (prefers-reduced-motion: reduce) { .mv-top, .mv-ctl, .mv-big { transition: none; } .mv-in.wait .mv-wait { animation-duration: 2.4s; } }
 `;
+function addCss() {
+  if (CSS_DONE) return;
+  const st = document.createElement("style"); st.textContent = CSS; document.head.append(st); CSS_DONE = true;
+}
 const IC = {
   play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.1v13.8a1 1 0 0 0 1.5.9l11.3-6.9a1 1 0 0 0 0-1.8L9.5 4.2A1 1 0 0 0 8 5.1Z"/></svg>',
   pause: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="4.5" width="4.5" height="15" rx="1.2"/><rect x="13.5" y="4.5" width="4.5" height="15" rx="1.2"/></svg>',
   sound: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5a1 1 0 0 0 1 1h3l4.3 3.7a1 1 0 0 0 1.7-.8V5.6a1 1 0 0 0-1.7-.8L8 8.5H5a1 1 0 0 0-1 1Z"/><path d="M16.5 8.2a5.4 5.4 0 0 1 0 7.6M18.9 5.8a8.8 8.8 0 0 1 0 12.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+  full: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/></svg>',
   mute: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5a1 1 0 0 0 1 1h3l4.3 3.7a1 1 0 0 0 1.7-.8V5.6a1 1 0 0 0-1.7-.8L8 8.5H5a1 1 0 0 0-1 1Z"/><path d="m17 9.5 5 5m0-5-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
 };
 const clock = (s) => { const n = Math.max(0, Math.floor(s || 0)); return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}`; };
 
-/** Our controls for a clip: play/pause, the time line, sound. Returns what the gestures need. */
-function videoControls(root, stage, v) {
+/**
+ * Our controls for a clip: play/pause, the time line, sound. Returns what the gestures need. `sec`: the length the page
+ * knows before the file does; `ready`: whether the big «play» may already stand on the picture.
+ */
+function videoControls(root, stage, v, { sec = 0, ready = () => v.readyState >= 2 } = {}) {
   const ctl = document.createElement("div"); ctl.className = "mv-ctl";
   ctl.innerHTML = `<button type="button" class="mv-pp" aria-label="Пауза">${IC.pause}</button>`
     + `<div class="mv-seek" role="slider" tabindex="0" aria-label="Время ролика" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0"><i></i><b></b></div>`
@@ -73,7 +100,7 @@ function videoControls(root, stage, v) {
   const pp = ctl.querySelector(".mv-pp"), seek = ctl.querySelector(".mv-seek"), fill = seek.querySelector("i"), knob = seek.querySelector("b"),
     time = ctl.querySelector(".mv-t"), snd = ctl.querySelector(".mv-snd");
   let raf = 0, drag = false;
-  const dur = () => (Number.isFinite(v.duration) ? v.duration : 0);
+  const dur = () => (Number.isFinite(v.duration) ? v.duration : sec);
   const line = (t = v.currentTime) => {
     const d = dur(), k = d ? Math.min(1, Math.max(0, t / d)) : 0;
     fill.style.transform = `scaleX(${k})`; knob.style.transform = `translateX(${k * seek.clientWidth}px)`;
@@ -82,7 +109,7 @@ function videoControls(root, stage, v) {
   };
   const tick = () => { raf = 0; if (!v.isConnected) return; if (!drag) line(); if (!v.paused) raf = requestAnimationFrame(tick); };
   const state = () => {
-    root.classList.toggle("paused", v.paused && v.readyState >= 2 && !root.classList.contains("held"));
+    root.classList.toggle("paused", v.paused && ready() && !root.classList.contains("held"));
     pp.innerHTML = v.paused ? IC.play : IC.pause; pp.setAttribute("aria-label", v.paused ? "Играть" : "Пауза");
     if (!v.paused && !raf) raf = requestAnimationFrame(tick);
   };
@@ -107,9 +134,40 @@ function videoControls(root, stage, v) {
   return { toggle, state };
 }
 
+/**
+ * A clip on a page (Mi 2026-12-24: the trial reel opens right in its thread): a tap on the picture pauses and plays, the
+ * button in the top right corner opens the viewer from the same second and brings the place back. Nothing plays by
+ * itself; the page pauses the returned <video> when it hides it. `sec`: the length, when the page already knows it.
+ */
+export function mountPlayer(box, { url, sec = 0 }) {
+  addCss();
+  box.classList.add("mv-in");
+  box.innerHTML = `<video playsinline webkit-playsinline preload="metadata"></video><i class="mv-wait"></i><button type="button" class="mv-full" aria-label="На весь экран">${IC.full}</button>`;
+  const v = box.querySelector("video");
+  v.disablePictureInPicture = true;
+  const vc = videoControls(box, box, v, { sec, ready: () => true });
+  // The still picture is taken from the end of the first second (the first frame may be empty), the clip starts from 0.
+  let begun = false;
+  const begin = () => { v.currentTime = 0; };
+  v.addEventListener("play", () => {
+    begun = true;
+    if (v.currentTime < 1) { if (v.readyState) begin(); else v.addEventListener("loadedmetadata", begin, { once: true }); }
+  }, { once: true });
+  const wait = (on) => box.classList.toggle("wait", on);
+  v.addEventListener("play", () => wait(v.readyState < 3));
+  v.addEventListener("waiting", () => wait(!v.paused));
+  for (const ev of ["playing", "pause", "error"]) v.addEventListener(ev, () => wait(false));
+  v.onclick = vc.toggle;
+  box.querySelector(".mv-full").onclick = () => {
+    v.pause();
+    openViewer({ list: () => [{ url, type: "video", at: begun ? v.currentTime : 0 }], onClose: (t) => { begun = true; v.currentTime = t; } });
+  };
+  v.src = `${url}#t=0.9`;
+  return v;
+}
 
-export function openViewer({ list, index = 0, key = (x) => x.url, actions = () => [] }) {
-  if (!CSS_DONE) { const st = document.createElement("style"); st.textContent = CSS; document.head.append(st); CSS_DONE = true; }
+export function openViewer({ list, index = 0, key = (x) => x.url, actions = () => [], onClose = () => {} }) {
+  addCss();
   let i = index;
   let curKey = key(list()[i] ?? {});
   const root = document.createElement("div"); root.className = "mv";
@@ -158,9 +216,10 @@ export function openViewer({ list, index = 0, key = (x) => x.url, actions = () =
       }
       media.onerror = () => { load.textContent = "Не удалось открыть"; };
       media.dataset.key = curKey;
-      if (!media.src) media.src = it.url;
+      if (!media.src) media.src = it.at ? `${it.url}#t=${it.at.toFixed(2)}` : it.url;
       stage.append(media);
-      if (it.type === "video") vc = videoControls(root, stage, media);
+      // The tap that opened the viewer lets the clip play with sound, whatever the phone thinks of autoplay.
+      if (it.type === "video") { vc = videoControls(root, stage, media); media.play().catch(() => {}); }
       z = { s: 1, x: 0, y: 0 }; apply();
     }
     bar.innerHTML = "";
@@ -180,10 +239,12 @@ export function openViewer({ list, index = 0, key = (x) => x.url, actions = () =
   }
   function close() {
     clearTimeout(holdT);
+    const at = media?.tagName === "VIDEO" ? media.currentTime : 0;
     root.remove();
     document.body.style.cssText = body; window.scrollTo(0, y);
     releaseBack();
     document.removeEventListener("keydown", onKey);
+    onClose(at);
   }
   const onKey = (e) => {
     if (e.key === "Escape") close(); else if (e.key === "ArrowLeft") go(-1); else if (e.key === "ArrowRight") go(1);

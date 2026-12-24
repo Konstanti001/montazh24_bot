@@ -10,7 +10,7 @@ import { publish } from "../src/api/publish.ts";
 import { checkChannel, channelRef } from "../src/lib/publish-channel.ts";
 import { afterPublication, approve, checkYouTube, enqueue, jobGone, queueSummary, ownLane, publishTick, putLane, queueLine, runRelease, slotText, syncQueue } from "../src/lib/publish-queue.ts";
 import { freeBox, onPublishChoice, runPublication, saveAccount } from "../src/lib/publish.ts";
-import { addTrial, reelRows, TRIAL_LINE } from "../src/lib/publish-trial.ts";
+import { addTrial, reelRows, TRIAL_BIG, TRIAL_LINE } from "../src/lib/publish-trial.ts";
 import { callbackToken } from "../src/lib/crypto.ts";
 
 const UID = 100, OTHER = 300;
@@ -506,6 +506,27 @@ test("«Пробный ролик» (Mi 2026-12-24): приходит в чат 
     assert.doesNotMatch(net.calls[1]!.url, /notifySubscribers/);
     assert.deepEqual([...await net.files[1]!], [...new TextEncoder().encode("MP4")], "обычный ролик уходит как есть");
     assert.equal((await queueSummary(s.env, UID))!.out, 1);
+  } finally { net.stop(); }
+});
+
+test("«Пробный ролик» больше 50 МБ (Mi 2026-12-24: «в бот они уже не уйдут»): в чат приходит сообщение с теми же кнопками, где сказано, что смотреть его можно в треде", async () => {
+  const s = setup();
+  await s.youtube();
+  for (const id of ["a", "b"]) s.reel(id, { status: "rendering", sec: 170 });
+  await addTrial(s.env, UID, "a", "cy");
+  const net = youtubeNet(), done = async (id: string) => {
+    net.chat.length = 0;
+    await handleCallback(s.env, id, await callbackToken("secret", id), { status: "done", outputBytes: 62 * 1024 * 1024, durationSec: 170 } as any);
+    assert.ok(!net.chat.some((c) => c.method === "sendVideo"), "Telegram такой файл от бота не возьмёт");
+    return net.chat.find((c) => c.method === "sendMessage")!.body;
+  };
+  try {
+    const m = await done("a");
+    assert.ok(m.text.includes(TRIAL_LINE) && m.text.includes(TRIAL_BIG)); assert.match(m.text, /<a href="https:[^"]+">Скачать ролик<\/a>$/);
+    assert.deepEqual(buttons(m).slice(0, 2).map((b) => b.text), ["🔗 Отправить пробный", "🎬 Открыть тред"]);
+    // Обычный большой ролик приходит как раньше: треда у него нет.
+    const usual = await done("b");
+    assert.match(usual.text, /Файл больше 50 МБ, поэтому вот ссылка \(действует 7 дней\):\n<a href="https:/); assert.ok(!usual.text.includes("Открыть тред"));
   } finally { net.stop(); }
 });
 

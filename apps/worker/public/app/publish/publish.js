@@ -5,7 +5,7 @@
 import { initTelegramWindow } from "../tgwindow.js";
 import { goPage, pushBack, setPageBack } from "../backstack.js";
 import { authHeader, webLogin, webReady } from "../webpass.js";
-import { openViewer } from "../mediaviewer.js?v=20261224pause";
+import { openViewer } from "../mediaviewer.js?v=20261224inpage";
 
 const tg = window.Telegram?.WebApp;
 initTelegramWindow(tg);

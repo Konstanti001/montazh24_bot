@@ -222,6 +222,42 @@ test("«Пробный ролик» и в настройках уже созда
   for (const [, text] of page.matchAll(/ask\("([^"]+)"\)/g)) assert.ok(text.length <= 256, `${text.length}: ${text}`);
 });
 
+test("готовый «Пробный ролик» раскрывается прямо на странице треда (Mi 2026-12-24: «такой же кликабельный раздел… и там был ролик… данные… верхний правый угол можно полностью открыть на весь экран»)", () => {
+  const tr = read("factory/trialreel.js"), mv = read("mediaviewer.js"), css = read("factory/cycles.css");
+  assert.match(cyc, /t\.reel \? reelStep\(esc\(t\.reel\.job\), t\.step, url, stepHead\(/, "есть готовый ролик — строка раскрывается");
+  assert.match(cyc, /: step\(mk, "Пробный ролик", esc\(text\(t\.error\)\), url\)\)/, "ещё собирается или ролика уже нет — обычная строка, вышедший ведёт на YouTube");
+  assert.match(tr, /<button type="button" class="rs" aria-expanded="false">\$\{head\}<i class="chev"><\/i><\/button><div class="fold-b" inert>/, "та же строка, что у «Чтец и вид», закрытая часть недоступна");
+  // Файл играет из хранилища по ссылке: предел Telegram (50 МБ) ему не мешает.
+  assert.match(tr, /api\(`\/jobs\/\$\{reel\.job\}`\)/); assert.match(tr, /mountPlayer\(v, \{ url: j\.downloadUrl, sec \}\)/);
+  assert.match(tr, /if \(!open\) return void video\?\.pause\(\);/, "закрытый шаг молчит");
+  assert.deepEqual([...tr.slice(tr.indexOf("const data ="), tr.indexOf("const draw =")).matchAll(/\["([А-Я][а-я]+)",/g)].map((m) => m[1]), ["Тема", "Аяты", "Длина", "Файл", "Собран"]);
+  // Проигрыватель общий: те же кнопки, что в просмотре на весь экран, и вход в него справа сверху.
+  assert.match(mv, /\.mv-in \.mv-full \{ position: absolute; top: 0; right: 0; [^}]*width: 44px; height: 44px;/);
+  assert.match(mv, /const vc = videoControls\(box, box, v,/);
+  assert.match(mv, /openViewer\(\{ list: \(\) => \[\{ url, type: "video", at: begun \? v\.currentTime : 0 \}\], onClose: /, "на весь экран — с той же секунды, и место возвращается");
+  assert.match(css, /\.fzp \.rsx\.open > \.fold-b \{ grid-template-rows: 1fr; \}/, "раскрывается как группы настроек");
+});
+
+test("путь треда обновляется по шагам: раскрытый ролик остаётся на странице и играет дальше, меняются только слова", () => {
+  const el = (html, dataset = {}) => ({ outerHTML: html, dataset, firstElementChild: { innerHTML: html }, replaceWith(x) { this.gone = x; } });
+  const paint = (now, next) => {
+    const road = { children: now, replaceWith(x) { this.gone = x; } }, fresh = { children: next };
+    new Function("document", `${cyc.slice(cyc.indexOf("function paintRoad("), cyc.indexOf("/** Ближайшие темы треда"))}; return paintRoad;`)({ createElement: () => ({ content: { firstElementChild: fresh } }) })(road, "");
+    return road;
+  };
+  const look = el("вид"), reel = el("готов", { reel: "j1", step: "ready", on: "1" }), launch = el("запуск");
+  const next = [el("вид"), el("вышел", { reel: "j1", step: "out", url: "https://youtube.com/shorts/v" }), el("запуск, пора")];
+  assert.equal(paint([look, reel, launch], next).gone, undefined);
+  assert.deepEqual([look.gone, reel.gone, launch.gone], [undefined, undefined, next[2]], "заменён только шаг с другими словами");
+  assert.equal(reel.firstElementChild.innerHTML, "вышел");
+  assert.deepEqual(reel.dataset, { reel: "j1", step: "out", url: "https://youtube.com/shorts/v", on: "1" }, "под роликом появляется ссылка, второй раз он не ставится");
+  // Собирают ещё раз: прежний ролик уходит вместе со своим шагом; готов другой ролик — это новый шаг.
+  const build = el("собирается"), other = el("готов, другой", { reel: "j2", step: "ready" });
+  paint([look, reel, launch], [el("вид"), build, el("запуск")]); assert.equal(reel.gone, build);
+  const again = el("готов", { reel: "j1", step: "ready", on: "1" });
+  paint([look, again, launch], [el("вид"), other, el("запуск")]); assert.equal(again.gone, other);
+});
+
 test("проверка перед выходом: ролик ждёт «да» наверху очереди, кнопки «Одобрить» и «Одобрить все»", () => {
   const pub = read("publish/publish.js");
   assert.match(pub, /Ждут вашего «да»/);
