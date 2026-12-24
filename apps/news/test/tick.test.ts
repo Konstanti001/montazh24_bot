@@ -142,12 +142,23 @@ test("Первое письмо Mi: один раз и только когда �
   off.on((c) => (c.action === "connect" ? { ok: false, error: "bot_rights", refused: true } : null));
   await tick(off.env, off.d);
   assert.match(off.calls.find((c) => c.action === "message")!.html, /пока не подключён. Бот ещё не может писать/);
+  assert.match((await getSetting(off.env, "channel_why"))!, /ещё не может писать/);
+  off.on(null);
+  off.calls.length = 0;
+  assert.deepEqual(await tick(off.env, off.d), ["channel"], "права дали позже: подключаем сами");
+  assert.match(off.calls.at(-1)!.html, /подключён\. Кнопка/);
+  assert.deepEqual(await tick(off.env, off.d), []);
 });
 
 test("Публикация: один раз, даже если нажали дважды", async () => {
-  const { env, d, calls } = setup();
+  const { env, d, calls, on } = setup();
   const id = await addPost(env, draft, T0);
   await assert.rejects(publish(env, d, id), /подключите канал/);
+  env.CHANNEL = "@kanal";
+  on((c) => (c.action === "connect" ? { ok: false, error: "bot_rights", refused: true } : null));
+  await assert.rejects(publish(env, d, id), /ещё не может писать/);
+  assert.equal((await getPost(env, id))!.status, "draft");
+  on(null);
   await connectChannel(d.site, "@kanal");
   calls.length = 0;
   const res = await Promise.allSettled([publish(env, d, id), publish(env, d, id)]);
