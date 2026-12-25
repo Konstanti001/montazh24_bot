@@ -250,6 +250,21 @@ test("миграция 0042 убирает из «Готовых» ролики 
   assert.deepEqual(s.db.prepare(`SELECT job_id FROM publish_hidden`).all().map((r: any) => r.job_id), ["old"]);
 });
 
+test("пробный пин: ролик из очереди уходит только в Pinterest и остаётся в очереди для остальных площадок (2026-12-25)", async () => {
+  const s = setup({ PINTEREST_APP_SECRET: "pin" });
+  await s.channel();
+  await saveAccount(s.env, UID, "pinterest", { access: "a", refresh: "r", expiresIn: 3600 }, { name: "basair_tafsir", handle: "basair_tafsir" });
+  s.reel("a");
+  const id = await enqueue(s.env, UID, "a");
+  const v = await s.json("/more", { jobId: "a", platform: "pinterest" });
+  assert.deepEqual(v.queue.map((q: any) => q.id), [id], "место в очереди не потеряно");
+  assert.deepEqual(v.out[0].posts.map((p: any) => p.platform), ["pinterest"]);
+  assert.equal(s.sent.filter((x) => x.msg.publishId).length, 1);
+  assert.equal((await s.call("/more", { jobId: "a", platform: "pinterest" })).status, 409, "второго пина не будет");
+  await s.json(`/queue/${id}/now`, {});
+  assert.deepEqual(s.pubs().map((p: any) => p.platform).sort(), ["pinterest", "telegram"], "потом ролик выходит на остальные, пин не повторяется");
+});
+
 test("«Опубликовать сейчас»: в канал с подписью, один итог в чат, пост отмечен вышедшим; «Повторить» только после ошибки", async () => {
   const s = setup();
   await s.channel(); await s.youtube();
