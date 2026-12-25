@@ -1,8 +1,9 @@
+import { execFile } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { EMOJI, frameBars, frameSize, isEmojiKey, logoInStack, logoPad, qrArFont, qrLayoutOfStyle, qrLinesFor, QR_ANIM, QR_LOOK, qrModuleFor, qrRuFont, qrSpan, qrStyleOf, type Brandbook, type Phrase, type QrLayout, type QrPlace, type QrStyle, type ReelLabel, type ReelQr, type Word } from "@montazher/shared";
 import { buildAss, type AssLayout, type TranslationLine } from "./ass.ts";
-import { keepSegments, parseSilences, remapWords, selectExpr, totalLength, wordGaps, type Span } from "./cuts.ts";
+import { keepSegments, parseSilences, remapWords, selectExpr, snapSpans, totalLength, wordGaps, type Span } from "./cuts.ts";
 import { probe, run, runOk } from "./ffmpeg.ts";
 import type { MotionClip } from "./motion.ts";
 import qrcode from "qrcode-generator";
@@ -126,7 +127,7 @@ export const WORKING_COPY_MIN_BYTES = 60 * 1024 * 1024;
  * It looks the same as the original for every later render but is several times smaller, so it is kept
  * for re-renders instead of the big file. Returns null when the source is already small and simple.
  */
-export async function makeWorkingCopy(src: string, out: string, bytes: number): Promise<string | null> {
+export async function makeWorkingCopy(src: string, out: string, bytes: number, onPart?: (done: number) => void): Promise<string | null> {
   const info = await probe(src);
   if (!info.hasVideo) return null;
   const sdr = toSdr(info.transfer);
@@ -140,7 +141,7 @@ export async function makeWorkingCopy(src: string, out: string, bytes: number): 
     "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
     "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
     "-movflags", "+faststart", out,
-  ], "working copy");
+  ], "working copy", undefined, onPart && info.duration > 0 ? (sec) => onPart(sec / info.duration) : undefined);
   return out;
 }
 
@@ -215,12 +216,18 @@ export function rateCap(durSec: number): string[] {
   return ["-maxrate", `${m}M`, "-bufsize", `${(mbit * 2).toFixed(1)}M`];
 }
 
-/** Colour grades: fixed filter chains with numbers only. */
+/**
+ * Colour grades: fixed filter chains with numbers only.
+ * «Тёплый», «Холодный» и «Кино» считаются прямо в цвете видео (YUV): оттенок теней и светов (`colorcorrect`) и кривая яркости
+ * (`lutyuv`). Числа подобраны на фотографиях по прежним цепочкам (`colorbalance`, `curves`), на глаз вид тот же (разница
+ * в среднем 1–4 уровня из 255), а считается в 5 раз быстрее: `colorbalance` переводил каждый кадр в RGB и обратно и добавлял
+ * к сборке 40-секундного видео 20 секунд. Новый вид цвета собирайте так же, без `colorbalance` и `lut3d` (следит тест).
+ */
 export const COLOR_FILTERS: Record<Brandbook["look"]["color"], string | null> = {
   none: null,
-  warm: "colorbalance=rs=0.06:gs=0.02:bs=-0.06:rm=0.04:bm=-0.04,eq=saturation=1.1",
-  cool: "colorbalance=rs=-0.05:bs=0.06:rm=-0.03:bm=0.04",
-  cinema: "curves=preset=medium_contrast,colorbalance=rs=-0.05:bs=0.07:rh=0.07:bh=-0.05,eq=saturation=0.9",
+  warm: "colorcorrect=rl=0.0158:bl=-0.0308:rh=-0.0163:bh=0.019:saturation=1.114,lutyuv=y='clip(6.8811+0.880944*clipval+0.000549798*pow(clipval,2)+1.75915e-07*pow(clipval,3)-4.02773e-09*pow(clipval,4),16,235)'",
+  cool: "colorcorrect=rl=-0.0185:bl=0.0258:rh=0.0136:bh=-0.0204:saturation=0.987",
+  cinema: "colorcorrect=rl=-0.0236:bl=0.0235:rh=0.0527:bh=-0.0733:saturation=0.956,lutyuv=y='clip(11.3329+0.172265*clipval+0.00903234*pow(clipval,2)-2.98065e-05*pow(clipval,3)+2.24599e-08*pow(clipval,4),16,235)'",
   vivid: "eq=contrast=1.08:saturation=1.35",
   bw: "hue=s=0,eq=contrast=1.12",
   vintage: "curves=preset=vintage,eq=saturation=0.85",
@@ -240,8 +247,55 @@ export function backgroundFilter(b: Brandbook): string | null {
   return null;
 }
 
-/** Even out brightness and contrast, with slow changes so it does not flicker. */
+/** Even out brightness and contrast, with slow changes so it does not flicker. Запасной путь: когда свет не измерен. */
 export const AUTO_LIGHT = "normalize=smoothing=60:independence=0.3:strength=0.6";
+
+/** Самое тёмное и самое светлое в видео (0…255), среднее по кадрам: по ним «Выровнять свет» растягивает яркость. */
+export interface Light { lo: number; hi: number }
+
+/**
+ * «Выровнять свет» без пересчёта каждого кадра. Прежний фильтр `normalize` искал тёмное и светлое в каждом кадре в RGB и
+ * работал на одном ядре: +13 секунд на 40 секунд видео. Теперь свет меряется один раз до монтажа по ключевым кадрам
+ * (меньше секунды), а в монтаже яркость растягивается готовой таблицей. Числа те же, что были у `normalize`: каналы связаны
+ * на 70 %, сила 60 %. Заодно яркость не «дышит» от кадра к кадру.
+ */
+export async function measureLight(sourcePath: string, sdr = ""): Promise<Light | null> {
+  const W = 90, H = 160, size = W * H * 3;
+  const shot = (pre: string[], vf: string) => new Promise<Buffer>((resolve) => {
+    execFile("ffmpeg", ["-v", "error", ...pre, "-i", sourcePath, "-an", "-frames:v", "240",
+      "-vf", `${sdr}${vf}crop='min(iw,ih*9/16)':'min(ih,iw*16/9)',scale=${W}:${H}:flags=neighbor,format=rgb24`, "-f", "rawvideo", "-"],
+    { encoding: "buffer", maxBuffer: size * 260, timeout: 120_000 }, (_e, out) => resolve(out ?? Buffer.alloc(0)));
+  });
+  // Ключевые кадры декодируются почти мгновенно; если их мало (короткое видео), берём по кадру в секунду.
+  let raw = await shot(["-skip_frame", "nokey"], "");
+  if (raw.length < size * 4) raw = await shot([], "fps=1,");
+  const frames = Math.floor(raw.length / size);
+  if (!frames) return null;
+  const lo = [0, 0, 0], hi = [0, 0, 0];
+  for (let f = 0; f < frames; f++) {
+    const mn = [255, 255, 255], mx = [0, 0, 0];
+    for (let i = f * size, end = i + size; i < end; i += 3) for (let c = 0; c < 3; c++) {
+      const v = raw[i + c]!;
+      if (v < mn[c]!) mn[c] = v;
+      if (v > mx[c]!) mx[c] = v;
+    }
+    for (let c = 0; c < 3; c++) { lo[c]! += mn[c]! / frames; hi[c]! += mx[c]! / frames; }
+  }
+  const mean = (a: number[]) => (a[0]! + a[1]! + a[2]!) / 3;
+  return { lo: 0.3 * mean(lo) + 0.7 * Math.min(...lo), hi: 0.3 * mean(hi) + 0.7 * Math.max(...hi) };
+}
+
+/** Таблица яркости по измеренному свету. `null`: видео и так занимает весь диапазон, править нечего. */
+export function autoLightFilter(m: Light): string | null {
+  const STRENGTH = 0.6;
+  const range = Math.max(32, m.hi - m.lo); // совсем плоский кадр не растягиваем больше чем в 8 раз
+  const a = 1 - STRENGTH + (STRENGTH * 255) / range;
+  const b = (-STRENGTH * m.lo * 255) / range; // в уровнях полного диапазона 0…255
+  if (a < 1.02 && b > -2) return null;
+  const y = `clip(${(16 + (b * 219) / 255 - 16 * a).toFixed(3)}+${a.toFixed(4)}*val,16,235)`;
+  const c = `clip(${(128 - 128 * a).toFixed(3)}+${a.toFixed(4)}*val,16,240)`;
+  return `lutyuv=y='${y}':u='${c}':v='${c}'`;
+}
 
 /**
  * Output times where one kept piece meets the next, at least `minGap` seconds apart,
@@ -260,9 +314,13 @@ export function cutTimes(keep: Span[], minGap = 1.2, max = 300): number[] {
 }
 
 /** Filters that change the look of the frame (before subtitles are drawn). */
-export function lookFilters(b: Brandbook, cuts: number[]): string[] {
+export function lookFilters(b: Brandbook, cuts: number[], light?: Light | null): string[] {
   const f: string[] = [];
-  if (b.look.autoLight) f.push(AUTO_LIGHT);
+  if (b.look.autoLight) {
+    const fast = light ? autoLightFilter(light) : null;
+    if (fast) f.push(fast);
+    else if (!light) f.push(AUTO_LIGHT);
+  }
   const color = COLOR_FILTERS[b.look.color];
   if (color) f.push(color);
   if (b.look.transitions === "flash" && cuts.length) {
@@ -441,10 +499,11 @@ export async function computeKeep(sourcePath: string, b: Brandbook, words: Word[
   const info = await probe(sourcePath);
   if (!b.cuts.removePauses || !info.hasAudio) return [{ start: 0, end: info.duration }];
   const pad = b.cuts.keepPaddingMs / 1000;
+  // Края кусков сразу на сетке кадров: по ним же считаются субтитры, эмодзи и графика, и всё сходится со звуком.
   if (b.cuts.method === "words" && words.length) {
-    return keepSegments(wordGaps(words, info.duration, b.cuts.minPauseMs / 1000), info.duration, pad);
+    return snapSpans(keepSegments(wordGaps(words, info.duration, b.cuts.minPauseMs / 1000), info.duration, pad), FPS);
   }
-  return keepSegments(await detectSilences(sourcePath, b, info.duration), info.duration, pad);
+  return snapSpans(keepSegments(await detectSilences(sourcePath, b, info.duration), info.duration, pad), FPS);
 }
 
 /** Speech recognition is needed when anything uses the words: subtitles, graphics, emoji, inserts, translation, cutting by words, or music that dips under speech. */
@@ -460,7 +519,7 @@ export async function render(input: RenderInput): Promise<RenderResult> {
   if (!info.hasVideo) throw new Error("В файле нет видео");
   if (info.duration <= 0) throw new Error("Не удалось определить длину видео");
 
-  const keep = input.keep ?? (await computeKeep(input.sourcePath, b, input.words));
+  const keep = snapSpans(input.keep ?? (await computeKeep(input.sourcePath, b, input.words)), FPS);
   const outDur = totalLength(keep);
   const words = remapWords(input.words, keep);
 
@@ -564,14 +623,14 @@ export async function render(input: RenderInput): Promise<RenderResult> {
     motionIdx.push(idx++);
   }
 
-  const sel = selectExpr(keep);
+  const sel = selectExpr(keep, FPS);
   const sdr = toSdr(info.transfer);
   const g: string[] = [];
   // Video: constant frame rate, keep only the chosen spans, fill a 9:16 frame.
   const frame = `select='${sel}',setpts=N/${FPS}/TB,scale=${VIDEO_W}:${VIDEO_H}:force_original_aspect_ratio=increase,crop=${VIDEO_W}:${VIDEO_H},setsar=1`;
   if (bgFilter) {
     // The mask goes through exactly the same cuts, scaling and crop as the picture.
-    g.push(`[0:v]${sdr}fps=${FPS}[s30]`);
+    g.push(`[0:v]${sdr}fps=${FPS}:start_time=0[s30]`);
     g.push(`[${maskIdx}:v]fps=${FPS},format=gray[m30]`);
     g.push(`[m30][s30]scale2ref=w=iw:h=ih[mk][src]`);
     g.push(`[src]${frame},format=gbrp,split[fg][bgsrc]`);
@@ -579,7 +638,7 @@ export async function render(input: RenderInput): Promise<RenderResult> {
     g.push(`[bgsrc]${bgFilter}[bg]`);
     g.push(`[bg][fg][mask]maskedmerge,format=yuv420p[vb]`);
   } else {
-    g.push(`[0:v]${sdr}fps=${FPS},${frame}[vb]`);
+    g.push(`[0:v]${sdr}fps=${FPS}:start_time=0,${frame}[vb]`);
   }
   g.push(b.look.face ? `[vb]${FACE}[v0]` : `[vb]null[v0]`);
   const cuts = b.look.transitions === "none" ? [] : cutTimes(keep);
@@ -601,7 +660,7 @@ export async function render(input: RenderInput): Promise<RenderResult> {
     vb = `vbr${i}`;
   });
   if (vb !== "v1") g.push(`[${vb}]null[v1b]`);
-  const look = lookFilters(b, cuts);
+  const look = lookFilters(b, cuts, b.look.autoLight ? await measureLight(input.sourcePath, sdr) : undefined);
   g.push(`[${vb === "v1" ? "v1" : "v1b"}]${look.length ? look.join(",") + "," : ""}ass=${assPath}:fontsdir=${input.fontsDir}[v2s]`);
   const ey = emojiY(b);
   let vlast = "v2s";
@@ -637,7 +696,9 @@ export async function render(input: RenderInput): Promise<RenderResult> {
   // Audio: same spans as the video, voice normalised.
   const voiceNorm = (b.audio.cleanVoice ? `${CLEAN_VOICE},` : "") + `loudnorm=I=${b.audio.voiceLoudnessLufs}:TP=-1.5:LRA=11`;
   if (info.hasAudio) {
-    g.push(`[0:a]aresample=48000,aselect='${sel}',asetpts=N/SR/TB,${voiceNorm},aresample=48000[voice0]`);
+    // Звук идёт отрезками ровно в один кадр картинки (48000 / 30 = 1600 отсчётов) и с того же нуля, что картинка:
+    // на каждом стыке остаётся столько же звука, сколько кадров, и звук не уходит от картинки, сколько бы склеек ни было.
+    g.push(`[0:a]aresample=48000:async=1:first_pts=0,asetnsamples=n=${48000 / FPS}:p=0,aselect='${sel}',asetpts=N/SR/TB,${voiceNorm},aresample=48000[voice0]`);
   } else {
     g.push(`[${silenceIdx}:a]anull[voice0]`);
   }

@@ -8,3 +8,4 @@ media-engine/seg/*.tflite
 media-engine/test/out-motion-*/
 media-engine/motion-templates/build/
 __pycache__/
+media-engine/test/out-sync/

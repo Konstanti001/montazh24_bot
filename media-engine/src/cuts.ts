@@ -86,9 +86,34 @@ export function totalLength(keep: Span[]): number {
   return keep.reduce((a, k) => a + (k.end - k.start), 0);
 }
 
-/** ffmpeg `select`/`aselect` expression keeping the given spans. Numbers only. */
-export function selectExpr(keep: Span[]): string {
-  return keep.map((k) => `between(t,${k.start.toFixed(3)},${k.end.toFixed(3)})`).join("+");
+/** Частота кадров ролика: по сетке её кадров режутся и картинка, и звук. */
+export const CUT_FPS = 30;
+
+/**
+ * Ставит края кусков на сетку кадров ролика. Картинку можно резать только по целым кадрам, и раньше звук резался по своим
+ * отрезкам (1024 отсчёта), каждый стык ошибался на свои доли кадра, ошибки копились: на 90 склейках звук уходил от
+ * картинки на 0,1 с. Теперь у куска целое число кадров, и звук берётся ровно на ту же длину.
+ */
+export function snapSpans(keep: Span[], fps = CUT_FPS): Span[] {
+  const out: Span[] = [];
+  for (const k of [...keep].sort((a, b) => a.start - b.start)) {
+    const start = Math.max(0, Math.round(k.start * fps)), end = Math.round(k.end * fps);
+    const last = out[out.length - 1];
+    if (end <= start) continue;
+    if (last && start <= Math.round(last.end * fps)) last.end = Math.max(last.end, end / fps);
+    else out.push({ start: start / fps, end: end / fps });
+  }
+  return out;
+}
+
+/**
+ * Выражение ffmpeg для `select` и `aselect`: какие кадры остаются. Только числа. Куски уже стоят на сетке кадров
+ * (`snapSpans`); кадр картинки и отрезок звука длиной в кадр (`asetnsamples=1600` при 48 кГц) приходят со временем n/30,
+ * поэтому границы сдвинуты на полкадра назад: кусок от кадра a до кадра b берёт ровно b − a кадров и столько же звука.
+ */
+export function selectExpr(keep: Span[], fps = CUT_FPS): string {
+  const edge = (sec: number) => ((Math.round(sec * fps) - 0.5) / fps).toFixed(4);
+  return keep.map((k) => `between(t,${edge(k.start)},${edge(k.end)})`).join("+");
 }
 
 const round = (n: number) => Math.round(n * 1000) / 1000;
