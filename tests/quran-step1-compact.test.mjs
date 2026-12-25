@@ -3,6 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { basmalaBefore } from "../packages/shared/src/quran.ts";
 
 const app = new URL("../apps/worker/public/app/quran/", import.meta.url);
 const html = readFileSync(new URL("index.html", app), "utf8");
@@ -43,6 +44,10 @@ test("аузу: свой файл чтеца первым, у кого нет �
   const l = js.slice(js.indexOf("function listenList()"), js.indexOf("function listen()"));
   assert.match(l, /if \(istiadhaOn\(\)\) list\.unshift\(\{ k: "istiadha" \}\);/);
   assert.match(l, /list\.unshift\(\{ k: "1:1", basmala: true \}\)/, "басмала тоже звучит первой, как в ролике");
+  // Mi 2026-12-25: «только нужно добавлять бисмилля с начала каждой суры» — страница и сервер решают одинаково.
+  assert.match(l, /checked && basmalaBefore\(r0\)\)/);
+  const page = readFileSync(new URL("frame.js", app), "utf8").match(/export const basmalaBefore = (\(r\) => .+);/)[1], before = new Function(`return ${page}`)();
+  for (let surah = 1; surah <= 114; surah++) for (const from of [1, 2, 6]) assert.equal(before({ surah, from }), basmalaBefore({ surah, from }), `${surah}:${from}`);
   assert.match(js, /api\(`\/quran\/istiadha\?reciter=/);
   assert.match(js, /const ISTIADHA_NONE = "У этого чтеца нет записи аузу/);
   assert.match(js, /\$\("istiadhaRow"\)\.addEventListener\("click", \(\) => \{ if \(S\.istiadhaHas === false\) toast\(ISTIADHA_NONE\); \}\);/);

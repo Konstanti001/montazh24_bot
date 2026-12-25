@@ -652,6 +652,14 @@ export function stripBasmala(text: string, surah: number, ayah: number): string 
   return words.slice(4).join(" ");
 }
 
+/**
+ * Does the basmala go before these ayahs? Only where the reel begins with the first ayah of a surah (Mi 2026-12-25: «только
+ * нужно добавлять бисмилля с начала каждой суры»): not from the middle of a surah, not before al-Fatiha (its first ayah is the
+ * basmala itself) and not before at-Tawba. The page counts the same way (`basmalaBefore` in app/quran/frame.js).
+ */
+export const basmalaBefore = (first: { surah: number; from: number } | undefined): boolean =>
+  first !== undefined && first.from === 1 && first.surah !== 1 && first.surah !== 9;
+
 /** Split an ayah into nearly equal parts of at most `max` words. */
 export function chunkAyah(text: string, max = AYAH_CHUNK_WORDS): string[] {
   // A pause sign (ۚ ۖ ۗ …) stands apart in the text: it stays with the word before it, never starts a part.

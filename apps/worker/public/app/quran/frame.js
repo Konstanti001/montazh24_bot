@@ -52,6 +52,8 @@ export function screenAt(words, phrases, t) {
   return { ar: ws[i].w || "", tr, key: `${i}|${pi}`, act: null };
 }
 
+/** Басмала идёт первой, только если ролик начинается с первого аята суры (Mi 2026-12-25); как `basmalaBefore` в shared/quran.ts. */
+export const basmalaBefore = (r) => Boolean(r) && r.from === 1 && r.surah !== 1 && r.surah !== 9;
 /** Подпись суры берёт ключ аята; басмала перед другой сурой — ключ аята после неё (как keyAt в сборке). */
 export const labelKeys = (keys) => keys.map((k, i) => (k === "1:1" && keys[i + 1] && keys[i + 1] !== "1:2" ? keys[i + 1] : k));
 
@@ -342,8 +344,7 @@ export function initFrame(H) {
   }
   let cur = { i: 0, part: "-", word: -1, wordTo: -1, ar: "", tr: "" };
   const auzuOk = () => H.istiadhaHas() !== false;
-  // Как на сервере (`lib/quran.ts`): басмала идёт первой, если ролик начинается не в Аль-Фатихе (там она первый аят) и не в Ат-Таубе.
-  const basmalaOk = () => { const r = S.rows[0]; return r.surah !== 1 && r.surah !== 9; };
+  const basmalaOk = () => basmalaBefore(S.rows[0]);
   /** Подсветку слова даёт только чтец, у которого есть время слов. */
   const hlCan = () => H.hlCan();
 
