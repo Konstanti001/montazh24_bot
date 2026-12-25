@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import {
-  estimateSeconds, isQuoteBook, dalilBooks, ANALYSIS_BOOKS, ANALYSIS_BOOKS_DEFAULT, ANALYSIS_MAX_BOOKS, ANALYSIS_PROMPT_DEFAULT, ANALYSIS_PROMPT_MAX, analysisBookInfo, analysisBooks, analysisPrompt, tafsirBookLine, tafsirBookWhen, TAFSIR_BOOK_NOTES, NotebookSchema, dalilSources, reelSourceCaption, newDalilId, isQuoteMode, type QuranRange, QUOTE_BOOKS, QUOTE_BOOKS_DEFAULT, QUOTE_MODES, QUOTE_TAGS, MAX_TAFSIR_CHARS, TAFSIR_GAP_SEC, restSpeed, ttsErrorText, ttsParallel, ttsPiece, VoicePrefsSchema,
+  estimateSeconds, isQuoteBook, dalilBooks, topicDalil, type ShownTafsir, ANALYSIS_BOOKS, ANALYSIS_BOOKS_DEFAULT, ANALYSIS_MAX_BOOKS, ANALYSIS_PROMPT_DEFAULT, ANALYSIS_PROMPT_MAX, analysisBookInfo, analysisBooks, analysisPrompt, tafsirBookLine, tafsirBookWhen, TAFSIR_BOOK_NOTES, NotebookSchema, dalilSources, reelSourceCaption, newDalilId, isQuoteMode, type QuranRange, LISTED_BOOKS, QUOTE_BOOKS_DEFAULT, QUOTE_MODES, QUOTE_TAGS, MAX_TAFSIR_CHARS, TAFSIR_GAP_SEC, restSpeed, ttsErrorText, ttsParallel, ttsPiece, VoicePrefsSchema,
   EVERYAYAH_FOLDERS, parseQuranPrefs, newcomerDefaults, withUserPinFrames, checkRanges, MAX_QURAN_AYAHS, QURAN_REEL_MAX_SEC, QURAN_REEL_SLACK, parseTextReelSpec, patchBrandbook, arabicWords, qfWordTimes, isQfOnlyReciter, QF_WORD_RECITERS, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, tafsirLang, themesFor, quranEstimateSec, SENTENCE_WORDS, splitUnit, type JoinedMember, mergeJoinedAyahs, previewTimeline, bareArabic, kulievAudioUrl,
   SHOT_TRANSITIONS, QURAN_TRANSITIONS, PICTURE_GRADES, SHOT_FITS, SLOW_MOTIONS, STOCK_THEMES, SURAH_AYAHS, SURAH_NAMES, PHOTO_MOTIONS, globalAyah,
   frameBars, frameSize,
@@ -13,7 +13,8 @@ import { findQuotes, quotesAllowed } from "../lib/tafsir-quotes.ts";
 import { keepTranslation } from "../lib/tafsir-library.ts";
 import { analysisPromptKey, makeAnalysis } from "../lib/ayah-analysis.ts";
 import { saveDalil } from "../lib/dalil.ts";
-import { reelAyahs } from "../lib/publish-caption.ts";
+import { quranTitle } from "../lib/publish-caption.ts";
+export { quranTitle } from "../lib/publish-caption.ts";
 import { logEvent } from "../lib/events.ts";
 import {
   ayahSeconds, countAyahs, mp3Seconds, fetchAyahs, fetchTafsir, fetchTafsirText, qcache, rangeKeys, recitationKey, istiadhaKey, sha16, tafsirOwnKey, tafsirPlan, translationPlan,
@@ -332,7 +333,7 @@ quran.get("/config", async (c) => {
     maxTafsirChars: MAX_TAFSIR_CHARS,
     // «Цитаты из тафсиров» (Mi 2026-12-19, в разработке: пока только владельцу): книги и темы для страницы тафсира.
     quotes: quotesAllowed(c.env, user) && c.env.ANTHROPIC_API_KEY ? {
-      books: Object.entries(QUOTE_BOOKS).map(([id, b]) => ({ id, title: b.title, book: b.book, author: b.author, lang: b.lang, group: b.group, line: tafsirBookLine(id), fame: TAFSIR_BOOK_NOTES[id]?.fame ?? "" })),
+      books: LISTED_BOOKS.map(([id, b]) => ({ id, title: b.title, book: b.book, author: b.author, lang: b.lang, group: b.group, line: tafsirBookLine(id), fame: TAFSIR_BOOK_NOTES[id]?.fame ?? "" })),
       tags: Object.entries(QUOTE_TAGS).map(([id, title]) => ({ id, title })),
       defaults: QUOTE_BOOKS_DEFAULT,
       // What the AI looks for (Mi 2026-12-19: «Ключевые цитаты», «Логика связки»; later grammar, hadiths and sira…).
@@ -1544,9 +1545,10 @@ quran.post("/render", async (c) => {
  * Starts the build of a Quran reel: checks the choices, takes one build from the user's balance, writes the job and
  * sends it to the queue. The page calls it through `POST /quran/render`; a thread of «Контент-завод» that builds its
  * reels itself calls it with the body its template keeps (Mi 2026-12-23: «надо сделать автомонтаж для тредов»), so
- * both give the same reel. `wait` takes what may end after the answer (copying the frames into the project).
+ * both give the same reel. `wait` takes what may end after the answer (copying the frames into the project). `topic`: the
+ * tafsir that stands under a thread's reel (Mi 2026-12-25), its places go to the page of sources; never from the page.
  */
-export async function renderQuran(env: Env, user: UserRow, body: QuranRenderBody, wait: (p: Promise<unknown>) => Promise<void> | void = async (p) => { await p; }): Promise<QuranRenderAnswer> {
+export async function renderQuran(env: Env, user: UserRow, body: QuranRenderBody, wait: (p: Promise<unknown>) => Promise<void> | void = async (p) => { await p; }, topic?: Pick<ShownTafsir, "text" | "sources"> | null): Promise<QuranRenderAnswer> {
   const ch = readChoice(body);
   const user0 = user;
   // The tafsir after the ayahs: its text as the user left it, and who reads it.
@@ -1605,15 +1607,17 @@ export async function renderQuran(env: Env, user: UserRow, body: QuranRenderBody
   const name = cleanTitle(body.title) ?? quranTitle(ayahs);
   // «Паспорт ролика» (Mi 2026-12-19): the passages of «Цитаты» that went into the reel get a page of sources; the reel
   // carries a QR code with a link to it and the description the same link. Where «Цитаты» are open, unless switched off.
-  const sources = tafsir && tb?.passport !== false && quotesAllowed(env, user0) ? dalilSources(tb?.sources) : [];
+  const sources = topic ? topicDalil(topic.sources) : tafsir && tb?.passport !== false && quotesAllowed(env, user0) ? dalilSources(tb?.sources) : [];
   const dalilId = sources.length ? newDalilId() : undefined;
   // «Источник» (Mi 2026-12-22): the footnote with the author, the book and whose words these are, while the tafsir is read.
   const footnote = tafsir && tb?.caption === true && output === "reel" && quotesAllowed(env, user0) ? reelSourceCaption(tb.sources, tafsir.text, body.format !== "1:1" && body.format !== "16:9") : null;
   // The capsule «QR-код» is on but there is no page of sources (no tafsir from «Цитаты»): the QR code leads to the bot
   // with the call «Создай свой ролик» (Mi 2026-12-21: «QR-код включен, но его нету»). Where the capsule is (as «Цитаты»).
   const qrBot = !dalilId && body.qr === true && output === "reel" && quotesAllowed(env, user0);
+  // A thread's reel has the code where its look has it; the link to the page stands in the description in any case.
+  const qrOff = Boolean(topic && dalilId && body.qr !== true), qrShown = qrBot || Boolean(dalilId && !qrOff);
   // «Настройки → QR-код» (Mi 2026-12-21): вид, размер, место, строки, подпись и шрифты кода — как сейчас в настройках.
-  const qrStyle = dalilId || qrBot ? qrStyleOf((await readUiPrefs(env, user0.id)).qr) : undefined;
+  const qrStyle = qrShown ? qrStyleOf((await readUiPrefs(env, user0.id)).qr) : undefined;
   const v = body.visuals ?? {};
   // «Подбор кадров по смыслу» (Mi 2026-12-24): the switch of the page or of the thread, only for the owner so far. Frames
   // the person picked come first: then they go as «Смена кадров» says.
@@ -1666,9 +1670,9 @@ export async function renderQuran(env: Env, user: UserRow, body: QuranRenderBody
         // «Тема» (Mi 2026-12-17): the theme of each ayah, with the admins' names; only where «Аяты по темам» is open.
         // The markup is the one the theme was picked from in the search (ruku or az-Zuhayli).
         ...(topicOn ? { topics: ayahTopics(ayahs, await themeNames(env), cleanThemeSource(body.subtitles?.topicSrc), await subtopicEdits(env)) } : {}),
-        ranges: ch.ranges, ayahs, ...(tafsir ? { tafsir } : {}), ...(dalilId ? { dalil: dalilId, books: dalilBooks(sources.filter((s) => isQuoteBook(s.book))) } : {}), ...(footnote ? { source: footnote } : {}), ...(qrBot ? { qr: "bot" as const } : {}),
+        ranges: ch.ranges, ayahs, ...(tafsir ? { tafsir } : {}), ...(dalilId ? { dalil: dalilId, books: dalilBooks(sources.filter((s) => isQuoteBook(s.book))) } : {}), ...(footnote ? { source: footnote } : {}), ...(qrBot || qrOff ? { qr: qrBot ? "bot" as const : "off" as const } : {}),
         // The QR code «Стекло» (Mi 2026-12-21): moved across by hand on the card, and when it shows.
-        ...(dalilId || qrBot ? { ...qrPlace(body.subtitles?.qrX, body.qrWhen ?? qrStyle?.when, body.subtitles?.qrY), qrStyle } : {}),
+        ...(qrShown ? { ...qrPlace(body.subtitles?.qrX, body.qrWhen ?? qrStyle?.when, body.subtitles?.qrY), qrStyle } : {}),
         ...(stopFade ? { stopFade } : {}) },
     });
   } catch (e) {
@@ -1705,7 +1709,7 @@ export async function renderQuran(env: Env, user: UserRow, body: QuranRenderBody
     const zones = cleanZones(body.subtitles?.at) ?? {}, dy = Number(body.subtitles?.dy);
     const moved = Object.keys(zones).length > 0 || (Number.isFinite(dy) && Math.abs(dy) >= 0.002) || (style !== style0);
     const fs = frameSize(brandbook), fb = frameBars(brandbook.subtitles.deco, fs.w, fs.h);
-    const qrCorner = !!(dalilId || qrBot) && output === "reel" && !(fb.window && fb.top > 0);
+    const qrCorner = qrShown && output === "reel" && !(fb.window && fb.top > 0);
     if (card || moved || qrCorner) brandbook = patchBrandbook(brandbook, { subtitles: { zones, ...(Number.isFinite(dy) && Math.abs(dy) >= 0.002 ? { blockDy: Math.max(-0.5, Math.min(0.5, Math.round(dy * 10000) / 10000)) } : {}) } });
   }
   // The ayah number's sign chosen on the page: the mushaf's ornament (default), our ring or the «узор».
@@ -1750,7 +1754,7 @@ export async function renderQuran(env: Env, user: UserRow, body: QuranRenderBody
       reciter: reciterTitle?.ru ?? (QURAN_RECITERS as Record<string, string>)[reciter] ?? "",
       translation: ch.translation !== "none" ? QURAN_TRANSLATIONS[ch.translation].title : "",
       ayahs: ayahs.map((a) => ({ key: a.key, ar: a.ar, tr: ch.translation !== "none" ? a.tr : "" })),
-      sources,
+      ...(topic ? { text: topic.text } : {}), sources,
     });
   }
   const m = await Telegram.from(env).sendMessage(user.id, "⏳ В очереди: собираю чтение аятов…").catch(() => null);
@@ -1792,16 +1796,6 @@ function stdCard(std: TextStyle) {
 /** Вид ленты, как он у этого человека: из коробки или с его правками (`edited`; `base` — исходный, «Вернуть исходный вид»). */
 function lookOut(base: TextStyle, edited: TextStyle | undefined) {
   return edited ? { pv: pinPreview(edited), style: edited, edited: true, base: { pv: pinPreview(base), style: base } } : { pv: pinPreview(base), style: base };
-}
-
-/** «2:255» or «2:1–5» or «2:1–5 +1» for several fragments. */
-export function quranTitle(ayahs: QuranAyah[]): string {
-  const real = reelAyahs(ayahs);
-  const first = real[0]!, last = real[real.length - 1]!;
-  const [s1] = first.key.split(":");
-  const [s2, a2] = last.key.split(":");
-  const range = first.key === last.key ? first.key : s1 === s2 ? `${first.key}–${a2}` : `${first.key} – ${last.key}`;
-  return `Коран ${range}`;
 }
 
 /** A saved look of «Мои стили» (for example one named «Коран»), or the user's usual look. Nothing is saved here. */

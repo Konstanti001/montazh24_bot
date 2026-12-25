@@ -10,6 +10,7 @@ import {
 test("настройки цикла: значения по умолчанию, книги режима, запас", () => {
   const s = parseCycleSettings({});
   assert.equal(s.mode, "sense"); assert.equal(s.step, "themes"); assert.equal(s.maxChars, 1500); assert.equal(s.ahead, 7);
+  assert.equal(s.tafsir, null, "тафсир в описании по нашим настройкам, пока их не меняли");
   assert.deepEqual(cycleBooks(s), [...QUOTE_MODES.sense.defaults, ...LESSON_BOOKS], "вместе с книгами причин ниспослания и пользы (Mi 2026-12-22)");
   assert.deepEqual(cycleBooks({ ...s, lessonBooks: [] }), [...QUOTE_MODES.sense.defaults], "их можно снять");
   assert.deepEqual(cycleBooks({ ...s, mode: "words" }), [...QUOTE_MODES.words.defaults], "слова и грамматика идут без них");

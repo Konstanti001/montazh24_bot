@@ -96,6 +96,14 @@ function names(): Map<string, number> {
   return (nameIndex = m);
 }
 
+/** How the books of tafsir call some surahs by another name. */
+const OTHER_NAMES: Record<string, number> = { "بني إسرائيل": 17, "المؤمن": 40, "حم السجدة": 41, "القتال": 47, "الدهر": 76, "عم": 78, "التطفيف": 83, "براءة": 9, "الشريعة": 45 };
+/** The surah of an Arabic name («النبأ», «سورة ص»); null for any other word. */
+export function surahByArabicName(name: string): number | null {
+  const key = arabicKey(name.trim());
+  return names().get(`ar:${key}`) ?? Object.entries(OTHER_NAMES).find(([k]) => arabicKey(k) === key)?.[1] ?? null;
+}
+
 /**
  * Which surah a file is, from its name: «002.mp3», «2 - Al-Baqarah.mp3», «Alafasy_002.mp3», «Surah 2.mp3», or only the
  * name («Al-Baqarah.mp3», «البقرة.mp3», «Аль-Бакара.mp3»). A number wins over a name. Null when it can't tell (the

@@ -16,11 +16,12 @@ import type { Env } from "../env.ts";
 import { hmacSha256, safeEqual, toHex } from "./crypto.ts";
 import { isAdmin, isOwner, type JobRow } from "./db.ts";
 import { renameDalil } from "./dalil.ts";
-import { JOB_POST, markLinks, ownReciterOf, plainLinks, quranPost, underTitle, type PostText } from "./publish-caption.ts";
+import { fitPost, JOB_POST, markLinks, ownReciterOf, plainLinks, quranPost, underTitle, wordLinks, type PostText } from "./publish-caption.ts";
 import { deleteFromChannel, frameOf, sendToChannel } from "./publish-channel.ts";
 import { instagramCode, instagramHas, instagramMe, uploadInstagram, INSTAGRAM_AUTH } from "./publish-instagram.ts";
 import { ownWords } from "./publish-reciter.ts";
 import { templateOf, TITLE_MAX } from "./publish-template.ts";
+import { syncTopicDalil } from "./topic-dalil.ts";
 import { APPS, PublishError, type Tokens } from "./publish-types.ts";
 import { escapeHtml, Telegram, type InlineButton, type InlineKeyboard } from "./telegram.ts";
 export { APPS, PublishError, type Tokens } from "./publish-types.ts";
@@ -298,7 +299,13 @@ export async function disconnect(env: Env, userId: number, p: Platform, f: Fetch
 
 // ---------- texts ----------
 
-export interface PostOwn { title?: string | null; description?: string | null; short?: boolean; /** The Telegram channel the reel goes to as well («@name»): where its sources can be found. */ channel?: string | null }
+export interface PostOwn {
+  title?: string | null; description?: string | null; short?: boolean;
+  /** The Telegram channel the reel goes to as well («@name»): where its sources can be found. */
+  channel?: string | null;
+  /** The panel shows and edits the whole text; a platform with little room gets its own share of it (`fitPost`). */
+  whole?: boolean;
+}
 /** Title and description of the post: the project's title, or for a Quran reel its own caption (`quranPost`). */
 export function postTexts(projectTitle: string | null, quran: PostText | null, p: Platform, own: PostOwn = {}): PostText {
   const clean = (s: string) => s.replace(/[<>]/g, "").replace(/\s+/g, " ").trim();
@@ -309,12 +316,23 @@ export function postTexts(projectTitle: string | null, quran: PostText | null, p
   if (p !== "telegram" && !(p === "youtube" && own.short === false)) text = plainLinks(text, own.channel);
   // Only for a reel that YouTube will really put among Shorts: on a long or wide one the tag would be untrue.
   if (p === "youtube" && own.short !== false && !/#shorts\b/i.test(text)) text += `${/(^|\n)#[^\n]*$/.test(text) ? " " : "\n\n"}#Shorts`;
-  return { title: title.slice(0, TITLE_MAX), description: text.trim().slice(0, DESCRIPTION_MAX[p]) };
+  const room = own.whole ? DESCRIPTION_MAX.youtube : DESCRIPTION_MAX[p];
+  return { title: title.slice(0, TITLE_MAX), description: fitPost(text.trim(), quran?.spare, room).slice(0, room) };
 }
 /** What each platform takes: YouTube 5 000, Pinterest 800, Instagram 2 200 with the title, a Telegram caption 1 024 with it. */
 const DESCRIPTION_MAX: Record<Platform, number> = { youtube: 5000, pinterest: 800, instagram: 2090, telegram: 900 };
 /** A caption where the platform has one text instead of a title and a description. */
 export const captionOf = (t: PostText) => { const text = underTitle(t); return text ? `${t.title}\n\n${text}` : t.title; };
+/** A post on every platform as the app shows it before it goes out: `post` gives the reel's words with the platform's links. */
+export async function postPreviews(env: Env, userId: number, post: (src: LinkSource) => PostText | null): Promise<{ id: Platform; title: string; html: string }[]> {
+  const channel = (await listAccounts(env, userId)).find((a) => a.platform === "telegram" && !a.error)?.handle ?? null;
+  return PLATFORMS.map((id) => {
+    const t = postTexts(null, post(PLATFORM_LINKS[id]), id, { channel, short: true });
+    // Telegram and Instagram have one text, the title is its first line.
+    const text = id === "telegram" || id === "instagram" ? underTitle(t) : t.description;
+    return { id, title: t.title, html: id === "telegram" ? wordLinks(escapeHtml(text)) : escapeHtml(text) };
+  });
+}
 
 // ---------- uploads ----------
 
@@ -778,12 +796,14 @@ export async function runPublication(env: Env, pubId: string, f: Fetch = fetch):
   const name = PLATFORM_NAMES[pub.platform];
   const say = async (text: string, keyboard?: InlineKeyboard) => { if (!pub.queue_id && !pub.trial) await Telegram.from(env).sendMessage(pub.chat_id, text, keyboard).catch((e) => console.error("publish message", e)); };
   try {
-    const job = await env.DB.prepare(`SELECT j.*, p.title AS project_title, q.title AS own_title, q.description AS own_description, ${JOB_POST}
+    const found = await env.DB.prepare(`SELECT j.*, p.title AS project_title, q.title AS own_title, q.description AS own_description, ${JOB_POST}
         FROM jobs j JOIN projects p ON p.id = j.project_id LEFT JOIN publish_queue q ON q.id = ? WHERE j.id = ?`)
       .bind(pub.queue_id, pub.job_id).first<PubJob>();
-    if (!job?.output_key) throw new PublishError("Готовый файл не найден.");
+    if (!found?.output_key) throw new PublishError("Готовый файл не найден.");
     const acc = await liveAccount(env, pub.user_id, pub.platform);
     if (!acc) throw new PublishError(`Аккаунт ${name} не подключён.`, "reauth");
+    // «Коран по темам»: the page of sources says what the description says. Without it the reel goes out as it is.
+    const job = await syncTopicDalil(env, found).catch((e) => { console.error("sources: topic", found.id, e); return found; });
     const { remoteId, url, title } = await deliver(env, pub, job, acc, f);
     // Which name it went out with: when an unknown reciter gets a name, the panel finds these posts (`publish-rename.ts`).
     const by = ownReciterOf(job);

@@ -588,9 +588,10 @@ export const QuranPartSchema = z.object({
   books: z.array(z.string().max(60)).max(20).optional(),
   /**
    * The «QR-код» capsule is on but the reel has no page of sources (no tafsir from «Цитаты»): the QR code leads to the
-   * bot, with the call «Создай свой ролик» (`REELS_QR_LINK` in dalil.ts). Ignored when `dalil` is set.
+   * bot, with the call «Создай свой ролик» (`REELS_QR_LINK` in dalil.ts). «off» (Mi 2026-12-25): a reel of a thread keeps
+   * its page of sources, the link to it stands in the description, but its look has the capsule off: nothing in the frame.
    */
-  qr: z.literal("bot").optional(),
+  qr: z.enum(["bot", "off"]).optional(),
   /** Where the QR code stands across the frame (Mi 2026-12-21: «смещать влево-вправо»): its middle; absent = the look's. */
   qrX: z.number().min(0).max(1).optional(),
   /** Where it stands down the frame when moved by hand to any place (Mi 2026-12-24): its middle; absent = the look's height. */

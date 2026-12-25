@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   globalAyah, isJuzUnit, isOwnReciter, isReciterId, juzAyahs, juzFromFileName, juzSurahs, ownAudioExt, ownKeys, ownReciterSlug, parseQuranPrefs,
-  QuranPartSchema, surahFromFileName, surahsInText, cleanHeard,
+  QuranPartSchema, surahByArabicName, surahFromFileName, surahsInText, cleanHeard,
 } from "./index.ts";
 
 test("surah from a file name: numbers first, then the name", () => {
@@ -83,4 +83,8 @@ test("what the model heard is kept safe: Arabic words in time order, hints insid
   assert.deepEqual(h?.hints, [{ surah: 12, ayah: 4, to: 111, t: 1.2, hits: 25 }, { surah: 1, ayah: 7, to: 7, t: 3, hits: 0 }]);
   assert.equal(cleanHeard({ heard: [], hints: [] }), null);
   assert.equal(cleanHeard(null), null);
+});
+
+test("сура по арабскому имени, как его пишут книги тафсира; слово, которое не сура, — ничего", () => {
+  for (const [name, want] of [["النبأ", 78], ["النبإ", 78], ["سورة ص", 38], ["ص", 38], ["آل عمران", 3], ["المؤمن", 40], ["التطفيف", 83], ["براءة", 9], ["قال", null], ["انظر", null]] as const) assert.equal(surahByArabicName(name), want, name);
 });

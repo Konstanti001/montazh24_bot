@@ -3,13 +3,21 @@
  * привести человека в приложение»). Название — тема аятов и место в Коране: в ленте Shorts видны две его строки, а ищут
  * «сура … аят …»; у треда «Коран по темам» название своё, из вставок (`fillTitle`). Текст собирается по шаблону владельца
  * (Mi 2026-12-24, `publish-template.ts`): здесь считаются его вставки — сура, мысль ролика слово в слово из толкования,
- * источники, чтец, чьи тафсиры, четыре хэштега (Instagram берёт не больше пяти, пятый на YouTube — #Shorts).
+ * тафсир темы (Mi 2026-12-25, у треда «Коран по темам»), источники, чтец, чьи тафсиры, четыре хэштега (Instagram берёт не
+ * больше пяти, пятый на YouTube — #Shorts).
  */
-import { ayahTopics, DALIL_BOT, dalilLink, isDalilId, isNamelessReciter, isOwnReciter, QURAN_RECITERS, QURAN_TAFSIRS, reelsLink, SURAH_AYAHS, SURAH_NAMES, tafsirShown, type LinkSource, type QuranPart, type QuranTafsir } from "@montazher/shared";
+import {
+  ayahTopics, DALIL_BOT, dalilLink, isDalilId, isNamelessReciter, isOwnReciter, isQuoteBook, QUOTE_BOOKS, QURAN_RECITERS, QURAN_TAFSIRS, reelsLink, SURAH_AYAHS, SURAH_NAMES, tafsirParagraphs, tafsirSettings, tafsirShown,
+  topicTafsir, type LinkSource, type QuranPart, type QuranTafsir, type ShownTafsir, type TopicPlace, type TopicRow, type TopicSource,
+} from "@montazher/shared";
 import type { JobRow } from "./db.ts";
 import { cut, fillTemplate, fillTitle, PLAIN_TEMPLATE, TITLE_MAX, TOPICS_TITLE, type PostTemplate, type PostValues } from "./publish-template.ts";
 
-export interface PostText { title: string; description: string }
+export interface PostText {
+  title: string; description: string;
+  /** What gives way where a platform has little room, the least needed first: a paragraph and what stays of it («»: nothing). */
+  spare?: [string, string][];
+}
 /** An ayah's translation stands under the reel whole or not at all: with the other lines it stays within Telegram's 1 024 letters. */
 const TR_MAX = 420;
 /** «Одна фраза, о чём ролик»: a sentence of the tafsir; one shorter than the minimum («О закутавшийся!») takes the next one too. */
@@ -18,6 +26,13 @@ const PHRASE_MIN = 30, PHRASE_MAX = 240;
 type Key = { key: string };
 /** The reel's own ayahs: a basmala put before another surah is not one of them. */
 export const reelAyahs = <T extends Key>(ayahs: readonly T[]): T[] => ayahs.filter((a, i) => !(i === 0 && a.key === "1:1" && ayahs.length > 1 && ayahs[1]!.key !== "1:2"));
+
+/** «Коран 2:255», «Коран 2:1–5», «Коран 1:7 – 2:5»: the reel's name when nobody gave it another. */
+export function quranTitle(ayahs: readonly Key[]): string {
+  const real = reelAyahs(ayahs), first = real[0]!, last = real[real.length - 1]!;
+  const [s1] = first.key.split(":"), [s2, a2] = last.key.split(":");
+  return `Коран ${first.key === last.key ? first.key : s1 === s2 ? `${first.key}–${a2}` : `${first.key} – ${last.key}`}`;
+}
 
 /** The surahs of the reel: the number, the name and «аяты 1–5, 255» («» for a whole surah). */
 function places(ayahs: readonly Key[]): { n: number; name: string; ayahs: string }[] {
@@ -97,15 +112,22 @@ const surahTag = (n: number) => {
  * the posts. Renamed or written anew, the reels that are not out yet still get it.
  */
 export type ReelJob = Pick<JobRow, "text_spec"> & { reciter_now?: string | null; thread_now?: string | null };
-/** The post of a «Коран по темам» thread: the topic of this very reel, the thread's name and its own title and description (null: ours). */
-export interface ThreadPost { name: string | null; theme: string | null; title: string | null; text: string | null }
+/**
+ * The post of a «Коран по темам» thread: the topic of this very reel, the thread's name and its own title and description
+ * (null: ours); «Тафсир» as the thread has it (null: ours) and what it keeps about this topic (`factory_tafsir`).
+ */
+export interface ThreadPost { name: string | null; theme: string | null; title: string | null; text: string | null; tafsir?: unknown; topic?: TopicRow | null }
 /** SQL: how the uploaded reciter `id` (an SQL expression) is called now; NULL for ours and for a deleted one. */
 export const reciterNow = (id: string) => `COALESCE((SELECT name_ru FROM own_reciters WHERE id = ${id}),
   (SELECT COALESCE(NULLIF(name_ru, ''), NULLIF(name_ar, ''), 'Своя запись') FROM quran_recordings WHERE reciter_id = ${id}),
   (SELECT COALESCE(NULLIF(name_ru, ''), NULLIF(name_ar, ''), 'Запись из коллекции') FROM quran_collection WHERE reciter_id = ${id}))`;
 /** SQL: the thread a job `j` was made in: by its place in the queue, or by its trial upload. */
 const QUEUED = (col: string) => `(SELECT q.${col} FROM publish_queue q WHERE q.job_id = j.id AND q.post_id IS NOT NULL ORDER BY q.created_at DESC LIMIT 1)`;
+const REEL_AT = (part: string) => `json_extract(j.text_spec, '$.quran.ranges[0].${part}')`;
 const JOB_THREAD = `(SELECT json_object('name', c.name, 'title', json_extract(c.settings, '$.post.title'), 'text', json_extract(c.settings, '$.post.text'),
+    'tafsir', json_extract(c.settings, '$.tafsir'),
+    'topic', json((SELECT json_object('step', t.step, 'text', t.text, 'own', t.own, 'sources', json(t.sources)) FROM factory_tafsir t
+      WHERE t.cycle_id = c.id AND t.surah = ${REEL_AT("surah")} AND t.ayah_from = ${REEL_AT("from")} AND t.ayah_to = ${REEL_AT("to")})),
     'theme', COALESCE((SELECT json_extract(f.content, '$.theme.title') FROM factory_posts f WHERE f.id = ${QUEUED("post_id")}),
       CASE WHEN json_extract(c.settings, '$.trial') = 1 THEN (SELECT json_extract(f.content, '$.theme.title') FROM factory_posts f WHERE f.cycle_id = c.id ORDER BY f.n DESC LIMIT 1) END))
   FROM factory_cycles c WHERE c.id = COALESCE(${QUEUED("lane")}, (SELECT t.trial FROM publications t WHERE t.job_id = j.id AND t.trial IS NOT NULL LIMIT 1))
@@ -142,6 +164,20 @@ export function reelReciter(job: ReelJob): string | null {
 }
 
 const threadPost = (job: ReelJob): ThreadPost | null => (job.thread_now ? JSON.parse(job.thread_now) as ThreadPost : null);
+/** The ayahs of a reel as one topic: a row of ayahs of one surah; null for anything else. */
+function topicOf(ayahs: readonly Key[]): TopicPlace | null {
+  const at = ayahs.map((a) => a.key.split(":").map(Number) as [number, number]), [surah, from] = at[0] ?? [0, 0];
+  return at.length && at.every(([s, n], i) => s === surah && n === from + i) ? { surah, from, to: from + at.length - 1 } : null;
+}
+/** «Тафсир» of a reel's topic as its thread has it now; null: the reel is of no such thread, it is turned off, or there is no text. */
+export function reelTafsir(job: ReelJob): ShownTafsir | null {
+  const thread = threadPost(job);
+  if (!thread || !job.text_spec) return null;
+  const at = topicOf(reelAyahs(quranOf(job)?.ayahs ?? [])), s = tafsirSettings(thread.tafsir);
+  return at && s.on ? topicTafsir(at, s, thread.topic) : null;
+}
+/** Whose books the tafsir of a topic stands on, each once, in the order they come in the text. */
+export const topicBookNames = (sources: readonly Pick<TopicSource, "book">[]): string[] => [...new Set(sources.flatMap((x) => (isQuoteBook(x.book) ? [QUOTE_BOOKS[x.book].title.replace(/\s*\(.*\)$/, "")] : [])))];
 /** What stands in the place of every insertion in the texts of this reel; null: not a Quran reel. `site`: the owner's own link. */
 export function postValues(job: ReelJob, src: LinkSource, site: string | null = null): PostValues | null {
   if (!job.text_spec) return null;
@@ -157,14 +193,16 @@ export function postValues(job: ReelJob, src: LinkSource, site: string | null = 
 
     const named = q.read !== "tr" ? shownReciter(reciterOf(q, job.reciter_now)) : "";
     const book = q.tafsir?.slug ? QURAN_TAFSIRS[q.tafsir.slug as QuranTafsir]?.title.replace(/\s*\(.*\)$/, "") : undefined;
-    const thread = threadPost(job);
-    const books = q.books?.length ? `По тафсирам: ${q.books.slice(0, 4).join(", ")}${q.books.length > 4 ? " и другие" : ""}`
+    const thread = threadPost(job), topic = reelTafsir(job);
+    // The page of sources of a thread's reel holds what stands under the reel now, not what it was built with.
+    const names = thread ? topicBookNames(topic?.sources ?? []) : q.books ?? [];
+    const books = names.length ? `По тафсирам: ${names.slice(0, 4).join(", ")}${names.length > 4 ? " и другие" : ""}`
       : book && !isDalilId(q.dalil) ? (/^(Тафсир|Хадисы)/.test(book) ? book : `Тафсир: ${book}`) : "";
 
     return {
-      "сура": placeName(own), "мысль": thought, "источники": isDalilId(q.dalil) ? dalilLink(q.dalil, src) : "", "чтец": named, "тафсир": books,
+      "сура": placeName(own), "мысль": thought, "тафсир": topic?.text ?? "", "источники": isDalilId(q.dalil) && (!thread || topic?.sources.length) ? dalilLink(q.dalil, src) : "", "чтец": named, "книги": books,
       "сайт": site ?? reelsLink(src), "бот": reelsLink(src),
-      "хэштеги": ["#Коран", ...(tafsir ? ["#Тафсир"] : []), surahTag(at[0]!.n), "#Ислам"].join(" "),
+      "хэштеги": ["#Коран", ...(tafsir || topic ? ["#Тафсир"] : []), surahTag(at[0]!.n), "#Ислам"].join(" "),
       "название треда": thread?.name ?? "",
       "тема": (thread?.theme || themeName(q, q.ayahs, own)).replace(/\s+/g, " ").trim(),
       // For a title each part stands by itself; the ayahs of several surahs would not say whose they are.
@@ -176,8 +214,41 @@ export function postValues(job: ReelJob, src: LinkSource, site: string | null = 
 export function quranPost(job: ReelJob, src: LinkSource, tpl: PostTemplate = PLAIN_TEMPLATE): PostText | null {
   const v = postValues(job, src, tpl.site);
   if (!v) return null;
-  const th = threadPost(job);
-  return { title: (th && fillTitle(th.title ?? TOPICS_TITLE, v)) || titleOf(v["тема"], v["сура"]), description: fillTemplate(th?.text ?? tpl.text, v) };
+  const th = threadPost(job), description = fillTemplate(th?.text ?? tpl.text, v);
+  return {
+    title: (th && fillTitle(th.title ?? TOPICS_TITLE, v)) || titleOf(v["тема"], v["сура"]), description,
+    ...(v["тафсир"] && description.includes(v["тафсир"]) ? { spare: spareOf(v["тафсир"], v["мысль"]) } : {}),
+  };
+}
+/**
+ * What of a tafsir gives way first: its last paragraphs one by one (the first is clear by itself), then the translation of
+ * the ayahs, which are read in the reel, then the first paragraph sentence by sentence.
+ */
+function spareOf(tafsir: string, thought: string): [string, string][] {
+  const [first = "", ...rest] = tafsirParagraphs(tafsir), out: [string, string][] = rest.reverse().map((p) => [p, ""]);
+  if (thought) out.push([thought, ""]);
+  const ends = sentenceEnds(first).reverse();
+  ends.forEach((end, i) => out.push([first.slice(0, end), ends[i + 1] ? first.slice(0, ends[i + 1]) : ""]));
+  return out;
+}
+const words = (s: string) => s.toLowerCase().replace(/ё/g, "е").match(/[\p{L}\d]+/gu) ?? [];
+/** Whether a line is this paragraph after the owner has put a hand to it: most of its words are still there. */
+function sameParagraph(line: string, was: string): boolean {
+  const a = words(line), b = new Set(words(was));
+  return a.length > 5 && Math.abs(a.length - b.size) < Math.max(a.length, b.size) * 0.7 && a.filter((w) => b.has(w)).length >= a.length * 0.6;
+}
+/** The text of a post within the room of a platform: whole paragraphs give way (`spare`), so the links and the tags at the end stay. */
+export function fitPost(text: string, spare: PostText["spare"], room: number): string {
+  let out = text;
+  for (const [was, now] of spare ?? []) {
+    if (out.length <= room) return out;
+    const lines = out.split("\n"), i = lines.findIndex((l) => l.includes(was)), at = i >= 0 ? i : lines.findIndex((l) => sameParagraph(l, was));
+    if (at < 0) continue;
+    // The owner's own wording gives way by its own sentences.
+    if (now) lines[at] = i >= 0 ? lines[at]!.replace(was, () => now) : lines[at]!.slice(0, sentenceEnds(lines[at]!).at(-2)); else lines.splice(at, 1);
+    out = lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  }
+  return out;
 }
 /** The text under a title that already names the surah and the ayahs («Сура 78 Ан-Наба, аяты 1–5» too): in Telegram and Instagram the two stand together. */
 export function underTitle(t: PostText): string {

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { FACTORY_LOGO, FACTORY_QURAN_STYLE, FACTORY_STYLE, LogoSchema, TextStyleSchema, ayahIsMain, titleAnimOf, trAnimOf } from "./index.ts";
+import { mushafLine, FACTORY_LOGO, FACTORY_QURAN_STYLE, FACTORY_STYLE, LogoSchema, TextStyleSchema, ayahIsMain, titleAnimOf, trAnimOf } from "./index.ts";
 
 test("стандартный вид нового пользователя: YouTube, фраза плавно появляется и гаснет", () => {
   assert.deepEqual(TextStyleSchema.parse(FACTORY_STYLE), FACTORY_STYLE, "проходит проверку схемой как есть");
@@ -40,4 +40,9 @@ test("Коран: готовые виды «как на образце» — п�
     assert.equal(pinLook(`pin:${l.id}`), l);
   }
   assert.equal(pinLook("std"), undefined);
+});
+
+test("аяты шрифтом мусхафа: номера в скобках становятся его знаками, буквы те же", () => {
+  assert.equal(mushafLine("نَبَؤٌا۟ عَظِيمٌ (٦٧) أَنتُمْ (٦٨)"), "نَبَؤٌا۠ عَظِيمٌ\u00A0٦٧ أَنتُمْ\u00A0٦٨");
+  assert.equal(mushafLine("عَارِضٌ مُّمْطِرُنَا"), "عَارِضٌ مُّمْطِرُنَا");
 });

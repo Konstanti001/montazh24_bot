@@ -9,13 +9,12 @@ import {
 } from "../lib/publish-queue.ts";
 import { answerRenames, renamedByHand, renamesOf } from "../lib/publish-rename.ts";
 import {
-  accessToken, APPS, canEdit, connectLink, createBoard, disconnect, getAccount, listAccounts, listBoards, markReauth, PLATFORM_NAMES, PLATFORM_LINKS, PLATFORMS, platformReady,
-  postTexts, publishEnabled, PublishError, saveAccount, type Platform, type PublicationRow,
+  accessToken, APPS, canEdit, connectLink, createBoard, disconnect, getAccount, listAccounts, listBoards, markReauth, PLATFORM_NAMES, PLATFORMS, platformReady,
+  postPreviews, publishEnabled, PublishError, saveAccount, type Platform, type PublicationRow,
 } from "../lib/publish.ts";
-import { JOB_POST, quranPost, reelReciter, underTitle, wordLinks } from "../lib/publish-caption.ts";
+import { JOB_POST, quranPost, reelReciter } from "../lib/publish-caption.ts";
 import { cleanSite, cleanTemplate, defaultTemplate, loadTemplate, SAMPLE_REEL, saveTemplate, templateOf, TITLE_MAX, type PostTemplate } from "../lib/publish-template.ts";
 import { presign } from "../lib/r2.ts";
-import { escapeHtml } from "../lib/telegram.ts";
 
 /**
  * Страница «Публикации» (Mi 2026-12-22): площадки и галочки, расписание, очередь и то, что вышло. Каждый видит только
@@ -239,16 +238,8 @@ publish.post("/template/preview", async (c) => {
   const uid = c.get("user").id;
   const r = TemplatePatch.safeParse(await c.req.json().catch(() => null));
   if (!r.success) return c.json({ error: "bad_request" }, 400);
-  const accounts = await listAccounts(c.env, uid), d = defaultTemplate(c.env, uid);
-  const tpl = { text: cleanTemplate(r.data.text ?? "") ?? d.text, site: cleanSite(r.data.site ?? "") ?? d.site };
-  const channel = accounts.find((a) => a.platform === "telegram" && !a.error)?.handle ?? null;
-  const texts = PLATFORMS.map((p) => {
-    const t = postTexts(null, quranPost(SAMPLE_REEL, PLATFORM_LINKS[p], tpl), p, { channel, short: true });
-    // Telegram and Instagram have one text, the title is its first line.
-    const text = p === "telegram" || p === "instagram" ? underTitle(t) : t.description;
-    return [p, { title: t.title, html: p === "telegram" ? wordLinks(escapeHtml(text)) : escapeHtml(text) }] as const;
-  });
-  return c.json(Object.fromEntries(texts));
+  const d = defaultTemplate(c.env, uid), tpl = { text: cleanTemplate(r.data.text ?? "") ?? d.text, site: cleanSite(r.data.site ?? "") ?? d.site };
+  return c.json(Object.fromEntries((await postPreviews(c.env, uid, (src) => quranPost(SAMPLE_REEL, src, tpl))).map(({ id, ...x }) => [id, x])));
 });
 
 // ---------- a reciter got another name (Mi 2026-12-24) ----------

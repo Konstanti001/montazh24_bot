@@ -21,7 +21,7 @@ export const HADITHS_PER_AYAH = 10;
  * for 73:2 the first ten are about how many rak'ats and the toothbrush, while «кто проснётся ночью…» stands further on.
  */
 export const SAHIH_LOOK = 30;
-const RU_BASE = "https://raw.githubusercontent.com/fawazahmed0/hadith-api/1/editions";
+const EDITIONS = "https://raw.githubusercontent.com/fawazahmed0/hadith-api/1/editions";
 
 export const hadithKeys = {
   byAyah: (surah: number, ayah: number) => `quran-cache/hadith/by-ayah/${surah}/${ayah}.json`,
@@ -86,13 +86,13 @@ async function readCached<T>(store: Store, key: string): Promise<T | null> {
   try { const o = await store.get(key); return o ? (JSON.parse(await o.text()) as T) : null; } catch { return null; }
 }
 
-/** The Russian text of one hadith, kept for good (the set is public domain); "" when the edition has none. */
-async function ruHadith(edition: string, n: number, f: Fetcher, store?: Store): Promise<string> {
+/** The text of one hadith in an edition («rus-bukhari», «ara-bukhari»), kept for good (the set is public domain); "" when the edition has none. */
+async function editionText(edition: string, n: number, f: Fetcher, store?: Store): Promise<string> {
   const key = hadithKeys.ru(edition, n);
   if (store) { const hit = await readCached<{ text?: string }>(store, key); if (hit && typeof hit.text === "string") return hit.text; }
   for (const ext of [".min.json", ".json"]) {
     try {
-      const res = await f(`${RU_BASE}/${edition}/${n}${ext}`, { signal: AbortSignal.timeout(15_000) });
+      const res = await f(`${EDITIONS}/${edition}/${n}${ext}`, { signal: AbortSignal.timeout(15_000) });
       if (res.status === 404) break;
       if (!res.ok) continue;
       const body = await res.json<{ hadiths?: { text?: string }[] }>();
@@ -141,7 +141,7 @@ export async function ayahHadiths(env: Env, surah: number, ayah: number, f: Fetc
     const g = (ar?.grades ?? en?.grades ?? []).find((x) => x.grade);
     const grade = collection === "bukhari" || collection === "muslim" ? "" : g?.grade ? gradeRu(g.grade, g.graded_by ?? g.gradedBy) : "";
     const ref = ruHadithRef(collection, number);
-    const ru = ref ? await ruHadith(ref.edition, ref.n, f, store).catch(() => "") : "";
+    const ru = ref ? await editionText(ref.edition, ref.n, f, store).catch(() => "") : "";
     if (ru) return { collection, number, grade, text: ru, lang: "ru" as const };
     if (ar?.body) return { collection, number, grade, text: plainBody(ar.body), lang: "ar" as const };
     return { collection, number, grade, text: plainBody(en?.body ?? ""), lang: "en" as const };
@@ -196,10 +196,16 @@ export async function namedHadiths(list: readonly NamedHadith[], f: Fetcher = fe
   const got = await Promise.all(list.map(async ({ id, words }): Promise<SahihHadith[]> => {
     const [, set = "", number = ""] = id.split(":");
     const ref = ruHadithRef(set, number);
-    const ru = ref ? (await ruHadith(ref.edition, ref.n, f, store).catch(() => "")).replace(/\s*\n\s*/g, " ").trim() : "";
+    const ru = ref ? (await editionText(ref.edition, ref.n, f, store).catch(() => "")).replace(/\s*\n\s*/g, " ").trim() : "";
     return ru && plainRu(ru).split(/\s+/).some((w) => words.some((x) => w.startsWith(x))) ? [{ id, ru }] : [];
   }));
   return got.flat();
+}
+
+/** The Arabic original of a hadith («hadith:bukhari:103»), from the same set by the same number; "" when it has none. */
+export async function arHadith(id: string, f: Fetcher = fetch, store?: Store): Promise<string> {
+  const [, set = "", number = ""] = id.split(":"), ref = ruHadithRef(set, number);
+  return ref ? (await editionText(ref.edition.replace(/^rus-/, "ara-"), ref.n, f, store).catch(() => "")).replace(/<br\s*\/?>/gi, " ").replace(/\u200F/g, "").replace(/\s+/g, " ").trim() : "";
 }
 
 /** «Аль-Бакара 255» for the heading of an ayah's hadiths when several ayahs are chosen. */

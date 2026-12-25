@@ -13,55 +13,13 @@
  *   # Фраза для подписи под аятом | чьи слова, если не автора книги
  *   Перевод. **Главное слово** жирным, между абзацами пустая строка.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
-import { bookSentences, cleanBookText, isPlaceTheme, isQuoteBook, QUOTE_BOOKS, type QuoteBookId } from "../packages/shared/src/index.ts";
-import { arBare, readProblems, type ReadPlace } from "../packages/shared/src/tafsir-read.ts";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { bookSentences, isPlaceTheme, isQuoteBook } from "../packages/shared/src/index.ts";
+import { readProblems, type ReadPlace } from "../packages/shared/src/tafsir-read.ts";
+import { oneLine, positionOf, textOf } from "./tafsir-source.ts";
 
 const DATA = new URL("../data/tafsir-read/", import.meta.url);
 const OUT = new URL("../packages/shared/src/tafsir-read/", import.meta.url);
-const CACHE = join(homedir(), ".cache", "tafsir-read");
-const BASES = ["https://cdn.jsdelivr.net/gh/spa5k/tafsir_api@main", "https://raw.githubusercontent.com/spa5k/tafsir_api/main"];
-
-const books = new Map<string, { ayah: number; text: string }[]>();
-async function surahOf(book: QuoteBookId, surah: number): Promise<{ ayah: number; text: string }[]> {
-  const key = `${book}__${surah}.json`, file = join(CACHE, key);
-  if (!books.has(key)) {
-    if (!existsSync(file)) {
-      let body = "";
-      for (const base of BASES) {
-        body = await fetch(`${base}/tafsir/${book}/${surah}.json`).then((r) => (r.ok ? r.text() : "")).catch(() => "");
-        if (body) break;
-      }
-      if (!body) throw new Error(`книга не открылась: ${book} ${surah}`);
-      mkdirSync(CACHE, { recursive: true });
-      writeFileSync(file, body);
-    }
-    const j = JSON.parse(readFileSync(file, "utf8")) as { ayahs?: { ayah: number; text: string }[] } | { ayah: number; text: string }[];
-    books.set(key, Array.isArray(j) ? j : j.ayahs ?? []);
-  }
-  return books.get(key)!;
-}
-async function textOf(book: QuoteBookId, surah: number, ayah: number): Promise<string> {
-  const row = (await surahOf(book, surah)).find((r) => r.ayah === ayah);
-  if (!row) throw new Error(`нет текста: ${book} ${surah}:${ayah}`);
-  return cleanBookText(row.text, QUOTE_BOOKS[book].lang);
-}
-
-/** Position in `text` where the bare letters of `words` begin (or end, with `end`). */
-function positionOf(text: string, words: string, end = false): number {
-  const at: number[] = [];
-  let bare = "";
-  for (let i = 0; i < text.length; i++) for (const ch of arBare(text[i]!)) { bare += ch; at.push(i); }
-  const want = arBare(words), i = !want ? -1 : end ? bare.lastIndexOf(want) : bare.indexOf(want);
-  if (i < 0) throw new Error(`слова не найдены: ${words}`);
-  // The quotes and brackets at the very edge stay with the words they embrace.
-  if (!end) { let b = at[i]!; while (/["«“﴿(\[ ]/.test(text[b - 1] ?? "")) b--; return b; }
-  let e = at[i + want.length - 1]! + 1;
-  while (/[\u064B-\u065F\u0670\u06D6-\u06ED\u0640"»”﴾)\] .]/.test(text[e] ?? "")) e++;
-  return e;
-}
 
 interface Draft extends Omit<ReadPlace, "ar"> { from?: string; till?: string }
 function drafts(source: string, name: string): Draft[] {
@@ -91,9 +49,8 @@ async function cut(d: Draft): Promise<ReadPlace> {
   if (d.till) ar = ar.slice(0, positionOf(ar, d.till, true));
   if (d.from) ar = ar.slice(positionOf(ar, d.from));
   const { from: _f, till: _t, ...place } = d;
-  // The line breaks of the base fall in the middle of phrases; a comma or a colon at the very end leads nowhere.
   // A sentence also ends inside a source note, "﴾ [الروم: 21]": its cut-off beginning says nothing either.
-  return { ...place, ar: ar.replace(/\s+/g, " ").trim().replace(/([^\s:،])\s*[[(](?:\p{L}|\p{M}|\.)*$/u, "$1").replace(/[\s؛،:]+$/, "") };
+  return { ...place, ar: oneLine(ar) };
 }
 
 const [cmd, ...args] = process.argv.slice(2);

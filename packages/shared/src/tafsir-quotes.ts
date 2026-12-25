@@ -47,9 +47,10 @@ export interface QuoteBook {
   lang: "ar" | "ru" | "en";
   /**
    * Where the book stands on the page: classical tafsirs, the logic of the ayahs, more classical tafsirs, language,
-   * Russian; "lesson": the books of occasions and benefits, read only for «Контент-завод» (`LESSON_BOOKS`).
+   * Russian; "lesson": the books of occasions and benefits, read only for «Контент-завод» (`LESSON_BOOKS`); "post": read
+   * only for the tafsir in a description (`topic-tafsir.ts`), so it stands in no list of books (`LISTED_BOOKS`).
    */
-  group: "classic" | "logic" | "more" | "lang" | "ru" | "lesson";
+  group: "classic" | "logic" | "more" | "lang" | "ru" | "lesson" | "post";
   /** How this book is built, for the AI that reads it (English): where the wanted places stand and what to leave out. */
   hint?: string;
 }
@@ -127,9 +128,14 @@ export const QUOTE_BOOKS = {
     title: "аш-Шанкыти", book: "Адва аль-баян фи идах аль-Куран би-ль-Куран", author: "Мухаммад аль-Амин аш-Шанкыти (ум. 1393 г. х.); конец книги дописал его ученик Атыя Салим", arBook: "أضواء البيان في إيضاح القرآن بالقرآن", arAuthor: "محمد الأمين الشنقيطي (ت ١٣٩٣هـ)، وأتمه تلميذه عطية محمد سالم", lang: "ar", group: "lesson",
     hint: "This book explains the Quran by the Quran. Choose first the places where another ayah makes the meaning of this one clear (tag quran), and name that ayah in ru as the author does («сура, аят»). Leave out long discussions of fiqh.",
   },
+  // «Во всех вариантах нужно брать только именно вот оригинал» (Mi 2026-12-25): as-Saadi in Arabic beside the Russian
+  // editions above. Checked by the text itself on 78:1–5: the ayahs of a group share one text, as in al-Baghawi.
+  "ar-tafseer-al-saddi": { title: "ас-Саади", book: "Тайсир аль-Карим ар-Рахман", author: "Абд ар-Рахман ас-Саади (ум. 1376 г. х.), ханбалит", arBook: "تيسير الكريم الرحمن في تفسير كلام المنان", arAuthor: "عبد الرحمن بن ناصر السعدي (ت ١٣٧٦هـ)", lang: "ar", group: "post" },
 } as const satisfies Record<string, QuoteBook>;
 export type QuoteBookId = keyof typeof QUOTE_BOOKS;
 export const isQuoteBook = (x: unknown): x is QuoteBookId => typeof x === "string" && Object.hasOwn(QUOTE_BOOKS, x);
+/** The books the pages offer to choose from. */
+export const LISTED_BOOKS: [QuoteBookId, QuoteBook][] = (Object.entries(QUOTE_BOOKS) as [QuoteBookId, QuoteBook][]).filter(([, b]) => b.group !== "post");
 /** Read beside the chosen books (Mi 2026-12-22): the occasions of revelation and the books where scholars write the benefit down. */
 export const LESSON_BOOKS = ["en-asbab-al-nuzul-by-al-wahidi", "tadabbur-wa-amal", "abu-bakr-jabir-al-jazairi", "adwa-al-bayan"] as const satisfies readonly QuoteBookId[];
 /**

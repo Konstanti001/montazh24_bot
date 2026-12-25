@@ -108,7 +108,7 @@ export async function claimCursor(env: Env, id: string, from: FactoryPlace, to: 
   return Number(r.meta?.changes ?? 0) > 0;
 }
 export async function deleteCycle(env: Env, id: string): Promise<void> {
-  await env.DB.batch([env.DB.prepare(`DELETE FROM factory_posts WHERE cycle_id = ?`).bind(id), env.DB.prepare(`DELETE FROM factory_cycles WHERE id = ?`).bind(id)]);
+  await env.DB.batch(["factory_posts WHERE cycle_id", "factory_tafsir WHERE cycle_id", "factory_cycles WHERE id"].map((at) => env.DB.prepare(`DELETE FROM ${at} = ?`).bind(id)));
 }
 
 const marks = (list: readonly string[]) => list.map(() => "?").join(", ");

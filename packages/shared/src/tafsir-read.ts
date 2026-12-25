@@ -35,19 +35,21 @@ export const STAMP_MAX = 90;
 /** A paragraph longer than this is a wall on a phone. */
 export const READ_PARA_MAX = 420;
 
+/** Slips of Russian typography in a text; empty: nothing to correct. */
+export function typoProblems(name: string, t: string): string[] {
+  const out: string[] = [];
+  if (/ {2}|[ \t]$|^[ \t]/m.test(t)) out.push(`${name}: лишний пробел`);
+  if (/["”‟]|'/.test(t)) out.push(`${name}: кавычки должны быть «ёлочки», внутри „лапки“`);
+  if (/ [-–] |\.{3}|--/.test(t)) out.push(`${name}: нужно тире «—» или многоточие «…»`);
+  if (/ [,.;:!?…»)]|[«(„] |,(?=\p{L})/u.test(t)) out.push(`${name}: пробел у знака препинания`);
+  for (const [a, b] of [["«", "»"], ["„", "“"], ["(", ")"]] as const) if (t.split(a).length !== t.split(b).length) out.push(`${name}: не закрыто ${a}${b}`);
+  if (/[а-яё][a-z]|[a-z][а-яё]/i.test(t)) out.push(`${name}: латинская буква в русском слове`);
+  if (/(?<![\p{L}-])(\p{L}{2,}) \1(?![\p{L}-])/iu.test(t)) out.push(`${name}: слово повторено`);
+  return out;
+}
 /** The rules of Russian typography a place must keep; empty — nothing to correct. */
 export function readProblems(p: Pick<ReadPlace, "stamp" | "ru" | "ar" | "ayah" | "to" | "themes">): string[] {
-  const out: string[] = [];
-  const bad = (name: string, t: string) => {
-    if (/ {2}|[ \t]$|^[ \t]/m.test(t)) out.push(`${name}: лишний пробел`);
-    if (/["”‟]|'/.test(t)) out.push(`${name}: кавычки должны быть «ёлочки», внутри „лапки“`);
-    if (/ [-–] |\.{3}|--/.test(t)) out.push(`${name}: нужно тире «—» или многоточие «…»`);
-    if (/ [,.;:!?…»)]|[«(„] |,(?=\p{L})/u.test(t)) out.push(`${name}: пробел у знака препинания`);
-    for (const [a, b] of [["«", "»"], ["„", "“"], ["(", ")"]] as const) if (t.split(a).length !== t.split(b).length) out.push(`${name}: не закрыто ${a}${b}`);
-    if (/[а-яё][a-z]|[a-z][а-яё]/i.test(t)) out.push(`${name}: латинская буква в русском слове`);
-    if (/(?<![\p{L}-])(\p{L}{2,}) \1(?![\p{L}-])/iu.test(t)) out.push(`${name}: слово повторено`);
-  };
-  bad("подпись", p.stamp); bad("текст", p.ru);
+  const out: string[] = [...typoProblems("подпись", p.stamp), ...typoProblems("текст", p.ru)];
   if (p.stamp.length < 12 || p.stamp.length > STAMP_MAX) out.push(`подпись: ${p.stamp.length} знаков, нужно 12–${STAMP_MAX}`);
   if (/[.,;:]$|\*/.test(p.stamp)) out.push("подпись: в конце не ставится точка, без звёздочек");
   if (!/^[«„(—]*[А-ЯЁ]/.test(p.stamp)) out.push("подпись: с большой буквы");

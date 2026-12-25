@@ -1,10 +1,10 @@
 import { Hono } from "hono";
 import {
-  CycleSettingsSchema, cycleBooks, tafsirBookLine, TAFSIR_BOOK_NOTES, cycleReserve, FACTORY_LEVELS, FACTORY_NAME_MAX, JUZ_STARTS, FACTORY_MAX_AYAHS, MAX_TAFSIR_CHARS, QUOTE_BOOKS, QUOTE_MODES, readCycleSettings, SURAH_AYAHS,
+  CycleSettingsSchema, cycleBooks, tafsirBookLine, TAFSIR_BOOK_NOTES, cycleReserve, FACTORY_LEVELS, FACTORY_NAME_MAX, JUZ_STARTS, FACTORY_MAX_AYAHS, MAX_TAFSIR_CHARS, LISTED_BOOKS, QUOTE_MODES, readCycleSettings, SURAH_AYAHS,
   SURAH_NAMES, allSubtopics, isTopicsThread, topicsAhead, templatePrefs, FIND_QUESTION_MAX, ONCE_QUESTION_MAX, ONCE_TALKS, SIZE_AUTO, sourceTitle, unitLabel, mergePlaced, QuranRangeSchema, readPlaced, readRefused, NotebookPartInSchema, notebookFromInput, NOTEBOOK_PARTS_MAX, pieceTag, captionSources, sourceCaption, type QuoteModeId,
 } from "@montazher/shared";
 import { z } from "zod";
-import { cleanThemeName, parseTextStyle, pinPreview } from "@montazher/shared";
+import { cleanThemeName, parseTextStyle, pinPreview, TAFSIR_STEP_IDS, type TafsirStep } from "@montazher/shared";
 import { addSubtopic, channelCard, countUses, deleteTrial, isAdmin, isOwner, isReciterId, laneChanged, lookTrial, notebookKey, parsePicked, PLATFORMS, PublishError, queueSummary, QuranError, reciterList, refuseHeld, stopJob, subtopicEdits, themeNames, type Env, type UserRow } from "./bridge.ts";
 import { autoOn, cleanRender, laneOf, queuePost, templateRender } from "./auto.ts";
 import { feedFrames, keepThreadFrames, lookOnly, meaningOn, threadPlaced, threadPool, threadRefused } from "./frames.ts";
@@ -12,10 +12,12 @@ import {
   countPosts, createCycle, deleteCycle, dropPosts, FEED_STATES, getCycle, getPost, listCycles, listPosts, postCounts, RESERVE_STATES, updateCycle, updatePost,
   type Cycle, type Post, type PostState,
 } from "./db.ts";
-import { draftPrompt, findForPost, queueStart, keepInNotebook, postChars, postAyahs, reciteOf, resizePost, writePost } from "./engine.ts";
+import { postAyahs } from "./ayahs.ts";
+import { draftPrompt, findForPost, queueStart, keepInNotebook, postChars, reciteOf, resizePost, writePost } from "./engine.ts";
 import { postFromLibrary } from "./library-post.ts";
 import { loadPool, poolKey } from "./pool.ts";
-import { hasPostTexts, postTextsView, savePostTexts } from "./post-text.ts";
+import { hasPostTexts, postTextsView, savePostTexts, topicPosts } from "./post-text.ts";
+import { askTafsir, saveOwnTafsir, saveTafsir, tafsirBrief, tafsirView, takeReady, topicOfThread } from "./tafsir.ts";
 import { dropTrial, remakeTrial, sendTrial, seriesOn, trialView } from "./trial.ts";
 import { keepSize, openSize, savedSize, sizeKeys } from "./sizes.ts";
 
@@ -44,7 +46,7 @@ const unitAyahs = (p: { surah: number; from: number; to: number }) => Array.from
 
 /** `full`: for the page of the thread itself. The lists need no links and no accounts of its trial. */
 async function cycleView(env: Env, c: Cycle, full = true) {
-  const counts = await postCounts(env, c.id);
+  const counts = await postCounts(env, c.id), topics = isTopicsThread(c.settings) ? await topicsView(env, c) : null;
   const sum = (states: readonly PostState[]) => states.reduce((n, s) => n + (counts[s] ?? 0), 0);
   // «Автомонтаж»: пост чтения, который тред соберёт сам, владельца не ждёт — он «в сборке», а не «на проверке».
   const wait = autoOn(c.settings) && c.status !== "paused" && templateRender(c) ? await autoWaiting(env, c.id) : 0;
@@ -57,7 +59,9 @@ async function cycleView(env: Env, c: Cycle, full = true) {
     auto: autoOn(c.settings), autoReady: Boolean(templateRender(c)), autoError: autoOn(c.settings) ? await autoError(env, c.id) : null,
     // `canTrial`: «Пробный ролик» в настройках треда можно выбрать, пока ни один ролик серии не одобрен и не вышел.
     // `meaning`: «Автоподбор фото» в настройках треда и «Подбор кадров по смыслу» в «Фоне» его вида, одна настройка.
-    ...(isTopicsThread(c.settings) ? { topics: await topicsView(env, c), meaning: meaningOn(c), canTrial: c.settings.trial || c.status === "draft" || !(await seriesOn(env, c)) } : {}),
+    ...(topics ? { topics, meaning: meaningOn(c), canTrial: c.settings.trial || c.status === "draft" || !(await seriesOn(env, c)) } : {}),
+    // «Тафсир»: what stands under the next reel, for the folded row of the settings.
+    ...(topics && full ? { tafsir: await tafsirBrief(env, c, topics.shown) } : {}),
     // «Пробный ролик»: тред ещё не запущен, здесь — где сейчас его единственный ролик, его ссылки и куда его можно отправить.
     ...(c.settings.trial ? { trial: await trialView(env, c, full) } : {}),
     counts: { check: sum(["review", "voiced"]) - wait, wait, preparing: counts.preparing ?? 0, failed: counts.failed ?? 0, ready: sum(["rendering", "ready"]), out: counts.published ?? 0, skipped: counts.skipped ?? 0 },
@@ -108,7 +112,7 @@ const postView = (p: Post) => ({
 factory.get("/meta", async (c) => c.json({
   modes: Object.entries(QUOTE_MODES).map(([id, m]) => ({ id, title: m.title, about: m.about, defaults: m.defaults, tags: (m.tags as readonly string[]).map((t) => ({ id: t, title: pieceTag(t) })) })),
   levels: Object.entries(FACTORY_LEVELS).map(([id, l]) => ({ id, title: l.title, about: l.about })),
-  books: Object.entries(QUOTE_BOOKS).map(([id, b]) => ({ id, title: b.title, book: b.book, lang: b.lang, group: b.group, line: tafsirBookLine(id), fame: TAFSIR_BOOK_NOTES[id]?.fame ?? "" })),
+  books: LISTED_BOOKS.map(([id, b]) => ({ id, title: b.title, book: b.book, lang: b.lang, group: b.group, line: tafsirBookLine(id), fame: TAFSIR_BOOK_NOTES[id]?.fame ?? "" })),
   surahs: SURAH_NAMES.map((name, i) => ({ n: i + 1, name, ayahs: SURAH_AYAHS[i] })),
   juz: JUZ_STARTS,
   // «Выбрать чтеца из нашего списка» (Mi 2026-12-23): первый шаг нового треда.
@@ -262,8 +266,8 @@ factory.put("/cycles/:id", async (c) => {
     const launch = cy.settings.trial && !r.data.trial;
     back = r.data.trial && !cy.settings.trial && cy.status !== "draft";
     if (back && await seriesOn(c.env, cy)) return c.json({ error: "series_on" }, 409);
-    // The texts of the posts and «Автоподбор фото» have their own requests: the form may have been opened before they were changed.
-    patch.settings = { ...r.data, post: cy.settings.post, meaning: cy.settings.meaning };
+    // The texts of the posts, «Автоподбор фото» and «Тафсир» have their own requests: the form may have been opened before they were changed.
+    patch.settings = { ...r.data, post: cy.settings.post, meaning: cy.settings.meaning, tafsir: cy.settings.tafsir };
     if (launch) await dropTrial(c.env, cy.id);
     // Where the cycle starts can be moved until its first post exists; after that the walk goes on from where it is.
     const any = Object.keys(await postCounts(c.env, cy.id)).length > 0;
@@ -320,6 +324,50 @@ factory.put("/cycles/:id/post", async (c) => {
   const r = PostPatch.safeParse(await c.req.json().catch(() => null));
   if (!r.success) return c.json({ error: "bad_request" }, 400);
   return c.json(await postTextsView(c.env, await savePostTexts(c.env, cy, r.data)));
+});
+// ---------- «Тафсир» в описании роликов (Mi 2026-12-25) ----------
+/** The topic the block is about: the one named in the address, else the one whose reel is next. */
+const tafsirTopic = async (env: Env, cy: Cycle, at: unknown) => (at ? await topicOfThread(env, cy, at) : (await topicsView(env, cy)).shown ?? await topicOfThread(env, cy, `${cy.settings.start.surah}:${cy.settings.start.ayah}`));
+factory.get("/cycles/:id/tafsir", async (c) => {
+  const cy = await postCycle(c), t = cy && await tafsirTopic(c.env, cy, c.req.query("at"));
+  return cy && t ? c.json(await tafsirView(c.env, cy, t)) : c.json({ error: "not_found" }, 404);
+});
+/** The settings of the block, those that were changed; `at`: the topic the page shows. */
+factory.put("/cycles/:id/tafsir", async (c) => {
+  const cy = await postCycle(c);
+  if (!cy) return c.json({ error: "not_found" }, 404);
+  const b = await c.req.json<Record<string, unknown>>().catch(() => null), saved = b && typeof b === "object" && !Array.isArray(b) ? await saveTafsir(c.env, cy, b) : null;
+  if (!saved) return c.json({ error: "bad_request" }, 400);
+  const t = await tafsirTopic(c.env, saved, b!.at);
+  return t ? c.json(await tafsirView(c.env, saved, t)) : c.json({ error: "not_found" }, 404);
+});
+/** The owner's words under the reel of a topic; null: «вернуть исходный». */
+const TafsirText = z.object({ at: z.string().max(8), text: z.string().max(4000).nullable() });
+factory.put("/cycles/:id/tafsir/text", async (c) => {
+  const cy = await postCycle(c), r = TafsirText.safeParse(await c.req.json().catch(() => null));
+  if (!r.success) return c.json({ error: "bad_request" }, 400);
+  const t = cy && await topicOfThread(c.env, cy, r.data.at);
+  if (!cy || !t) return c.json({ error: "not_found" }, 404);
+  await saveOwnTafsir(c.env, cy, t, r.data.text);
+  return c.json(await tafsirView(c.env, cy, t));
+});
+/** The AI writes the text of a topic: by the ladder, or of the step the owner has pressed. The queue does it, the page asks how it goes. */
+const TafsirAsk = z.object({ at: z.string().max(8), step: z.enum(TAFSIR_STEP_IDS as [TafsirStep, ...TafsirStep[]]).nullable().default(null), fresh: z.boolean().default(false) });
+factory.post("/cycles/:id/tafsir/write", async (c) => {
+  const cy = await postCycle(c), r = TafsirAsk.safeParse(await c.req.json().catch(() => null));
+  if (!r.success) return c.json({ error: "bad_request" }, 400);
+  const t = cy && await topicOfThread(c.env, cy, r.data.at);
+  if (!cy || !t) return c.json({ error: "not_found" }, 404);
+  if (r.data.fresh || !(await takeReady(c.env, cy, t, r.data.step))) {
+    if (!c.env.ANTHROPIC_API_KEY) return c.json({ error: "no_ai", detail: "Ключа ИИ у бота нет." }, 409);
+    await askTafsir(c.env, cy.id, t, r.data.step, r.data.fresh);
+  }
+  return c.json(await tafsirView(c.env, cy, t));
+});
+/** «Попробовать»: the finished posts of the topic on every platform. */
+factory.get("/cycles/:id/tafsir/posts", async (c) => {
+  const cy = await postCycle(c), t = cy && await tafsirTopic(c.env, cy, c.req.query("at"));
+  return cy && t ? c.json(await topicPosts(c.env, cy, t)) : c.json({ error: "not_found" }, 404);
 });
 /**
  * «Автоподбор фото» in the thread's settings (Mi 2026-12-24: «где-то вот между этих настроек поставить автоподбор фото»):

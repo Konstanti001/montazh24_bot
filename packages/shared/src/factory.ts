@@ -8,6 +8,7 @@ import { ZUH_BASE, ZUHAYLI, zuhOf, zuhSegment } from "./quran-zuhayli.ts";
 import { proofInfo, sourceLabel, sourceTitle } from "./proofs.ts";
 import type { SourceSay } from "./source-caption.ts";
 import { BOOK_STRENGTHS, isQuoteBook, isQuoteMode, isQuoteTag, LESSON_BOOKS, QUOTE_BOOKS, QUOTE_MODES, QUOTE_TAGS, type QuoteBookId, type QuoteMode, type QuoteModeId, type TafsirQuote } from "./tafsir-quotes.ts";
+import { TafsirSettingsSchema } from "./topic-tafsir.ts";
 
 /**
  * «Контент-завод» (Mi 2026-12-19): a cycle is a series of Quran reels that goes through the ayahs in order. Each post
@@ -139,6 +140,11 @@ export const CycleSettingsSchema = z.object({
    * its own request, like `post`.
    */
   meaning: z.boolean().nullable().default(null),
+  /**
+   * «Тафсир» in the description of the thread's reels (Mi 2026-12-25: «должен быть блок тафсир… какие книги, какие темы…
+   * какой ты хочешь стиль. Либо по промпту»): `topic-tafsir.ts`. null: ours. Changed by its own request, like `post`.
+   */
+  tafsir: TafsirSettingsSchema.nullable().default(null),
 });
 export type CycleSettings = z.infer<typeof CycleSettingsSchema>;
 export const parseCycleSettings = (x: unknown): CycleSettings => CycleSettingsSchema.parse(x ?? {});

@@ -199,6 +199,12 @@ export const MUSHAF_FONT_ID = "KFGQPC Uthmanic Script HAFS";
 export function mushafText(word: string): string {
   return word.replace(/\u06DF/g, "\u06E0").replace(/\u06ED/g, "");
 }
+/**
+ * Whole ayahs for the mushaf's font. Their numbers «(٦٧)» go bare after a hard space: the font frames Arabic digits with
+ * the mushaf's sign by itself. The dot under the ra of 11:41 and the one in 12:11 stand under the font's own codes.
+ */
+export const mushafLine = (ar: string): string =>
+  mushafText(ar).replace(/\u06EA/g, "\u065C").replace(/\u06EB/g, "\u06EC").replace(/\s*\(([\u0660-\u0669]+)\)/g, "\u00A0$1");
 
 const GAP_RE = new Map<string, RegExp>();
 /** Does the font lack a sign of the word (a blessing ligature like ﵁ or ﷺ, a Quran mark)? */

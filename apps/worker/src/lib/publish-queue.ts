@@ -215,9 +215,9 @@ export function targetsOf(q: Pick<QueueItem, "targets">, accounts: readonly Acco
     return Boolean(a && !a.error && (own ? own.includes(p) : a.enabled));
   });
 }
-/** Title and text of the reel as the panel shows them: one text for all platforms, with whole links (`postTexts` fits them). The title does not depend on the template. */
+/** Title and text of the reel as the panel shows them: one text for all platforms, whole and with whole links (`postTexts` fits them). The title does not depend on the template. */
 export function itemTexts(q: ReelJob & { title?: string | null; description?: string | null; project_title: string | null }, tpl?: PostTemplate) {
-  return postTexts(q.project_title, quranPost(q, "ch", tpl), "telegram", { title: q.title, description: ownWords(q, tpl) });
+  return postTexts(q.project_title, quranPost(q, "ch", tpl), "telegram", { title: q.title, description: ownWords(q, tpl), whole: true });
 }
 
 // ---------- going out ----------

@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import {
-  allSubtopics, ayahsInQuery, isPlaceTheme, isQuoteBook, isThemeSection, libraryQuery, matchScore, paragraphs, PLACE_THEMES, QUOTE_BOOKS, READ_SURAHS, readOfSurah, RUKU_ORDER, stemsRu, SURAH_AYAHS, SURAH_NAMES, themeOf, themesFor, THEME_SECTIONS, themesOfSection, THEME_IDS,
+  allSubtopics, ayahsInQuery, isPlaceTheme, isQuoteBook, isThemeSection, libraryQuery, matchScore, paragraphs, LISTED_BOOKS, PLACE_THEMES, QUOTE_BOOKS, READ_SURAHS, readOfSurah, RUKU_ORDER, stemsRu, SURAH_AYAHS, SURAH_NAMES, themeOf, themesFor, THEME_SECTIONS, themesOfSection, THEME_IDS,
   type PlaceTheme, type QuranTheme, type SubtopicEdits, type ThemeSection,
 } from "@montazher/shared";
 import type { Env } from "../env.ts";
@@ -64,7 +64,7 @@ library.get("/meta", async (c) => {
   c.executionCtx.waitUntil(kickLibrary(c.env).catch((e) => console.error("library kick", e)));
   return c.json({
     sections: Object.entries(THEME_SECTIONS).map(([id, title]) => ({ id, title, themes: themesOfSection(id as ThemeSection).map((t) => ({ id: t, title: PLACE_THEMES[t].title })) })),
-    books: Object.entries(QUOTE_BOOKS).map(([id, b]) => ({ id, title: b.title, name: b.book, author: b.author, lang: b.lang, group: b.group, ...(stats[id] ?? { reels: 0, places: 0, read: 0 }) })),
+    books: LISTED_BOOKS.map(([id, b]) => ({ id, title: b.title, name: b.book, author: b.author, lang: b.lang, group: b.group, ...(stats[id] ?? { reels: 0, places: 0, read: 0 }) })),
     counts, read: READ_LIST, surahs: SURAH_NAMES.map((name, i) => ({ n: i + 1, name, ayahs: SURAH_AYAHS[i] ?? 0 })), filled: Math.round(fillShare(fill) * 100), scanAyahs: SCAN_AYAHS,
   });
 });

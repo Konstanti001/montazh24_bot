@@ -1,11 +1,12 @@
-import { ayahNumberMark, DALIL_BOT, dalilArSource, dalilCite, isDalilId, isNamelessReciter, mushafText, proofInfo, translatedFrom, type DalilDoc } from "@montazher/shared";
+import { ayahNumberMark, DALIL_BOT, dalilArSource, dalilCite, isDalilId, isNamelessReciter, mushafLine, proofInfo, translatedFrom, type DalilDoc } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { Telegram } from "./telegram.ts";
 
 /**
  * «Паспорт ролика» (Mi 2026-12-19): the page of sources of a reel made from passages of tafsirs. It is kept in R2 when
- * the reel is started and never changes; anyone with the link may read it (the QR code in the reel leads here through
- * the bot), so it holds only what the reel itself says: the ayahs, the passages and the books they come from.
+ * the reel is started and never changes (only the page of a «Коран по темам» reel follows the tafsir under it until the
+ * reel is out, `topic-dalil.ts`); anyone with the link may read it (the QR code in the reel leads here through the bot),
+ * so it holds only what the reel itself says: the ayahs, the passages and the books they come from.
  */
 export const dalilKey = (id: string) => `dalil/${id}.json`;
 
@@ -69,7 +70,7 @@ export function dalilRichHtml(doc: DalilDoc): string {
   const lead = [`<b>${esc(doc.title)}</b>`, readerOf(doc), doc.translation ? `перевод смыслов: ${esc(doc.translation)}` : ""];
   return `<h2>📜 Источники ролика</h2>` +
     `<p>${lead.filter(Boolean).join(" · ")}</p>` +
-    `<p>Цитаты из тафсира в этом ролике взяты из книг учёных. Ниже эти книги, а на странице источников каждая цитата целиком.</p>` +
+    `<p>${doc.text ? "Тафсир под этим роликом составлен по книгам учёных." : "Цитаты из тафсира в этом ролике взяты из книг учёных."} Ниже эти книги, а на странице источников каждая цитата целиком.</p>` +
     (books.length ? `<h3>Тафсир по книгам</h3><ul>${books.slice(0, 12).map((b) => `<li><b>«${esc(b.book)}»</b> · ${esc(b.author)} · <i>${quotesWord(b.n)}</i></li>`).join("")}` +
       `${books.length > 12 ? `<li>и ещё ${books.length - 12}</li>` : ""}</ul>` : "") +
     (proofs.length ? `<h3>Хадисы и другие аяты</h3><ul>${proofs.slice(0, 8).map((p) => `<li>${esc(p)}</li>`).join("")}${proofs.length > 8 ? `<li>и ещё ${proofs.length - 8}</li>` : ""}</ul>` : "") +
@@ -106,15 +107,12 @@ const paras = (s: string) => s.trim().split(/\n{2,}/).map((p) => `<p>${esc(p).re
 /**
  * An ayah as the mushaf of Medina prints it (Mi 2026-12-24: «там стоят точки. Можно эти точки сделать так, чтобы были
  * цифры? Как в обычном Коране»). The dots were no ayah ends: the mushaf's font draws a black circle for the signs of the
- * source it has no picture of, the small meem after a tanween first of all (`mushafText` puts that right, as in the
- * reel). The ayah's number stands after it: the font frames Arabic digits with the mushaf's sign by itself, so they go
- * without «۝». The dot under the ra of 11:41 and the one in 12:11 stand under the font's own codes (U+065C, U+06EC);
- * the small seen of 52:37 it cannot draw at all, so that word takes the phone's font.
+ * source it has no picture of, the small meem after a tanween first of all (`mushafLine` puts that right, as in the
+ * reel). The ayah's number stands after it, without «۝». The small seen of 52:37 the font cannot draw at all, so that word
+ * takes the phone's font.
  */
-const mushafAyah = (a: { key: string; ar: string }): string => {
-  const text = mushafText(a.ar.replace(/\s*\u06DD[\u0660-\u0669]*\s*$/, "").trim()).replace(/\u06EA/g, "\u065C").replace(/\u06EB/g, "\u06EC");
-  return esc(text).replace(/\S*\u06E3\S*/g, '<span class="sys">$&</span>') + `\u00A0<span class="num">${ayahNumberMark(a.key).slice(1)}</span>`;
-};
+const mushaf = (ar: string): string => esc(mushafLine(ar)).replace(/\S*\u06E3\S*/g, '<span class="sys">$&</span>').replace(/\u00A0([\u0660-\u0669]+)/g, '\u00A0<span class="num">$1</span>');
+const mushafAyah = (a: { key: string; ar: string }): string => mushaf(`${a.ar.replace(/\s*\u06DD[\u0660-\u0669]*\s*$/, "").trim()} (${ayahNumberMark(a.key).slice(1)})`);
 /** The reciter as the page and the message name them; an unnamed recording has nobody to name. */
 const readerOf = (doc: DalilDoc): string => (doc.reciter && !isNamelessReciter(doc.reciter) ? `чтец ${esc(doc.reciter)}` : "");
 
@@ -138,7 +136,7 @@ export function dalilPage(doc: DalilDoc): string {
 <div class="src">${esc(s.author)} · «${esc(s.bookName)}»</div>
 <div class="ru">${paras(s.ru)}</div>
 ${s.translated ? `<div class="note">Перевод с ${translatedFrom(s.book)} сделан ИИ. Сверяйте с оригиналом.</div>` : ""}
-${s.ar ? `<div class="ar hidden" dir="rtl" lang="ar">${a ? `<div class="arsrc">${esc(a.author)} · <span>«${esc(a.book)}»</span></div>` : ""}${paras(s.ar)}</div>` : ""}
+${s.ar ? `<div class="ar hidden" dir="rtl" lang="ar">${a ? `<div class="arsrc">${esc(a.author)} · <span>«${esc(a.book)}»</span></div>` : ""}${proofInfo(s.book)?.kind === "quran" ? `<p class="qa">${mushaf(s.ar)}</p>` : paras(s.ar)}</div>` : ""}
 <div class="act">${s.ar ? `<button type="button" data-a="ar" aria-expanded="false">Оригинал</button>` : ""}<button type="button" data-a="copy">Копировать</button></div>
 </article>`;
   }).join("")).join("");
@@ -165,7 +163,7 @@ ul{list-style:none;margin:0;padding:0;background:var(--card);border-radius:10px;
 .ay{padding:12px 16px;border-top:.5px solid var(--sep)}.ay:first-child{border-top:0}
 .ref{font-size:13px;color:var(--sub);font-variant-numeric:tabular-nums}
 .qa{margin:4px 0 6px;font:26px/1.9 "KFGQPC Uthmanic Script HAFS","Amiri Quran",serif;text-align:right}
-.qa .num{unicode-bidi:isolate}.qa .sys{font-family:"Geeza Pro","Noto Naskh Arabic",serif}
+.ar .qa{margin-bottom:0}.qa .num{unicode-bidi:isolate}.qa .sys{font-family:"Geeza Pro","Noto Naskh Arabic",serif}
 .tr{margin:0;font-size:15px;line-height:20px}
 .foot{font-size:13px;line-height:18px;color:var(--sub);margin:7px 16px 0}
 .card{background:var(--card);border-radius:10px;padding:14px 16px 6px;margin-bottom:12px}
@@ -173,6 +171,7 @@ ul{list-style:none;margin:0;padding:0;background:var(--card);border-radius:10px;
 .tag{font-size:12px;line-height:16px;padding:2px 8px;border-radius:9px;background:var(--fill);color:var(--sub)}
 .src{font-size:13px;line-height:18px;color:var(--sub);margin-top:2px}
 .ru p,.ar p{margin:8px 0 0}
+.say{padding-bottom:14px}.say .ru p:first-child{margin-top:0}
 .note{font-size:13px;line-height:18px;color:var(--gold);margin-top:8px}
 .ar{margin-top:10px;padding:10px 12px;border-radius:8px;background:var(--fill);font:19px/1.75 "Noto Naskh Arabic","Geeza Pro","Amiri",serif;text-align:right;user-select:text;-webkit-user-select:text}
 .ar p:first-child,.arsrc+p{margin-top:0}
@@ -189,8 +188,9 @@ ul{list-style:none;margin:0;padding:0;background:var(--card);border-radius:10px;
 <p class="lead">${esc(doc.title)}${readerOf(doc) ? ` · ${readerOf(doc)}` : ""} · ${esc(date)}</p>
 <h2>Аяты</h2><ul>${ayahs}</ul>
 ${doc.translation ? `<p class="foot">Перевод смыслов: ${esc(doc.translation)}.</p>` : ""}
+${doc.text ? `<h2>Тафсир под роликом</h2><div class="card say"><div class="ru">${paras(doc.text)}</div></div>` : ""}
 ${cards}
-<p class="foot">Цитаты приведены слово в слово по книгам: ИИ только выбирал места и переводил арабский текст. Оригинал каждой цитаты под кнопкой «Оригинал».</p>
+<p class="foot">${doc.text ? "Тафсир под роликом составлен по этим местам. Сами места приведены слово в слово по книгам: ИИ только выбирал их и переводил арабский текст." : "Цитаты приведены слово в слово по книгам: ИИ только выбирал места и переводил арабский текст."} Оригинал каждой цитаты под кнопкой «Оригинал».</p>
 <p class="by">Ролик сделан в <a href="https://t.me/${DALIL_BOT}">@${DALIL_BOT}</a></p>
 </main><div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script type="application/json" id="cites">${cites}</script>
