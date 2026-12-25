@@ -8,7 +8,7 @@
  * Тема в data/topic-tafsir/<сура>.txt: аяты и ступень лесенки, абзацы текста, под ними места, на которых он стоит. «78:2» —
  * к какому аяту место, «@1» — аят, под которым оно лежит в книге; строки < и > — первые и последние слова места (несколько
  * пар соединяются многоточием), ниже его перевод. Хадис и другой аят берутся целиком, без перевода (свой перевод хадиса ниже
- * нужен, только если в открытом сборнике русского текста нет, как у Абу Дауда, 5055):
+ * нужен, только если в открытом сборнике русского текста нет, как у Абу Дауда, 5055, или он обрывается, как у Муслима, 12):
  *   === 78:1-5 quran
  *   Первый абзац.
  *
@@ -58,7 +58,7 @@ async function source(surah: number, block: string): Promise<TopicSource> {
   if (!m) throw new Error(`не разобрано «${head}»`);
   const [, book, k, file] = m as unknown as [string, string, string, string | undefined], proof = proofInfo(book);
   if (proof?.kind === "quran") return { k, book, ...(await ayahs(book)) };
-  if (proof) { const h = await hadith(book); return { k, book, ru: h.ru || lines.join(" ").trim(), ar: h.ar }; }
+  if (proof) { const h = await hadith(book); return { k, book, ru: lines.join(" ").trim() || h.ru, ar: h.ar }; }
   if (!isQuoteBook(book)) throw new Error(`нет книги ${book}`);
   const text = await textOf(book, surah, Number(file ?? k.split(":")[1])), pairs: [string, string][] = [], ru: string[] = [];
   for (const l of lines) {
