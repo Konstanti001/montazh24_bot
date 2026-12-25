@@ -85,7 +85,7 @@ async function google(host, url) {
   }
   return { body: fs.readFileSync(f), type: fs.readFileSync(`${f}.t`, "utf8") };
 }
-const ME = { id: 100, firstName: "Стенд", quota: { left: null, unlimited: true }, isAdmin: true, broll: true, stockSources: ["pexels"], voices: true, textReels: true, quran: true, factory: true, publish: true, qr: true };
+const ME = { id: 100, firstName: "Стенд", quota: { left: null, unlimited: true }, isAdmin: true, broll: true, stockSources: ["pexels"], voices: true, videoReels: true, textReels: true, quran: true, factory: true, publish: true, qr: true };
 const PROJECTS = Array.from({ length: 24 }, (_, i) => ({ id: `p${i}`, kind: "quran", no: String(i + 1).padStart(3, "0"), title: `Ан-Наба ${i + 1}–${i + 5}`, createdAt: 1.7981e12 - i * 864e5, versions: 1, keepUntil: 1.8e12, sourceOk: false, last: { at: 1.7981e12 - i * 864e5, status: "done", format: "9:16", durationSec: 74 } }));
 // Лента постов «Контент-завода»: тот же экран, но карточка — пост (24 поста, как отдаёт сервер).
 const POST = (i) => ({ id: `s${i + 1}`, n: i + 1, surah: 78, from: i + 1, to: i + 1, title: `Ан-Наба ${i + 1}`, state: "review", text: "О чём они расспрашивают друг друга? О великой вести, о которой они спорят.", edited: false, parts: [], poster: null, picked: [], error: "", wish: "", pool: false, stale: false, caption: "", theme: null, lib: null, jobId: null });

@@ -622,6 +622,7 @@ function showMe(me) {
   state.left = me.quota.unlimited ? Infinity : me.quota.total;
   state.isAdmin = Boolean(me.isAdmin);
   state.textReels = Boolean(me.textReels);
+  $("tileVideo").classList.toggle("hidden", !me.videoReels);
   $("tileText").classList.toggle("soon", !me.textReels);
   $("tileText").querySelector(".tsub").textContent = me.textReels ? "Озвучим ваш текст или возьмём готовое аудио · проба" : "Озвучим ваш текст или возьмём готовое аудио · скоро";
   // The voice is the narrator of «Текст или аудио → Reels» and of the tafsir in «Коран → Reels».
