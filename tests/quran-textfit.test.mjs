@@ -27,6 +27,12 @@ test("счёт строк и размеров: страница и ролик с
     }
   assert.ok(n > 500);
   for (const k of [0, 1, 2, 5]) assert.equal(page.stackOf(k, 150), shared.stackOf(k, 150));
+  // Знак номера не сжимается вместе с буквами: при ширине 60 % строка с номером длиннее, чем если бы он сжался.
+  const thin = { px: 112, em: 0.603, k: 1.06, adv: [0.358, 0.358], sx: 60, sy: 130, sp: 0 }, wide = { ...thin, num: 130 / 60 }, t = `${long(AR, 2)} ٢٨٦`;
+  for (let room = 300; room < 1400; room += 25) for (const l of [thin, wide]) assert.equal(page.realLines(t, l, room), shared.realLines(t, l, room));
+  let more = 0;
+  for (let room = 300; room < 1400; room += 25) { const d = shared.realLines(t, wide, room) - shared.realLines(t, thin, room); assert.ok(d >= 0); more += d; }
+  assert.ok(more > 0);
 });
 
 test("крупный перевод заглавными не выходит за кадр: блок по центру не выше 90 % кадра", () => {

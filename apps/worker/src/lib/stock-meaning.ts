@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import {
-  ayahPlaces, STOCK_BANNED, dictQuery, frameId, parseMeaningReply, quranEstimateSec, resolveStockSource, shotPlace, shotsForPiece, stockHost, stockSearchOf, tafsirSentences,
+  ayahPlaces, basmalaScene, STOCK_BANNED, dictQuery, frameId, parseMeaningReply, quranEstimateSec, resolveStockSource, shotPlace, shotsForPiece, stockHost, stockSearchOf, tafsirSentences,
   type QuranAyah, type StockSource, type TextReelMedia,
 } from "@montazher/shared";
 import type { Env } from "../env.ts";
@@ -132,8 +132,32 @@ export interface MeaningInput {
   placed?: ReadonlyMap<string, TextReelMedia>;
   /** Stock frames the person turned down, by their numbers: they never come back. */
   refused?: readonly string[];
+  /** Frames of the thread's other reels (`threadTaken`): one of them is taken only when nothing else is left. */
+  taken?: readonly string[];
   /** «Обновить»: how many frames in a row the person has turned down at a place. */
   turns?: Readonly<Record<string, number>>;
+}
+
+/** The reels of a thread whose frames are not repeated: the last ones, that is two months of a thread with one reel a day. */
+const THREAD_REELS = 60;
+/**
+ * The stock frames the other reels of the thread have, by their numbers: two reels of one channel do not show the same
+ * picture (Mi 2026-12-25). The reel about these very ayahs does not count: built again, it may keep its frames.
+ */
+export async function threadTaken(env: Pick<Env, "DB">, userId: number, thread: string | undefined, ayahs: readonly { key: string }[]): Promise<string[]> {
+  if (!thread) return [];
+  // The basmala (1:1) stands before the reel's ayahs: the last one tells the surah.
+  const [surah, to] = (ayahs.at(-1)?.key ?? "0:0").split(":").map(Number), from = Math.min(...ayahs.flatMap((a) => (a.key.startsWith(`${surah}:`) ? [Number(a.key.split(":")[1])] : [])));
+  const rows = (await env.DB.prepare(
+    `SELECT json_extract(j.text_spec, '$.visuals.shots') AS shots FROM publish_queue q JOIN factory_posts p ON p.id = q.post_id JOIN jobs j ON j.id = q.job_id
+     WHERE q.user_id = ? AND q.lane = ? AND q.status != 'removed' AND NOT (p.surah = ? AND p.ayah_from <= ? AND p.ayah_to >= ?) ORDER BY q.ord DESC LIMIT ${THREAD_REELS}`,
+  ).bind(userId, thread, surah!, to!, from).all<{ shots: string | null }>()).results;
+  return [...new Set(rows.flatMap((r) => (r.shots ? JSON.parse(r.shots) as string[] : [])))];
+}
+/** The reel's own frames, kept with its job for the next reels of the thread. */
+export async function keepShots(env: Pick<Env, "DB">, jobId: string, media: readonly TextReelMedia[]): Promise<void> {
+  const ids = media.flatMap((m) => (m.photo ? [] : [frameId(m)]));
+  await env.DB.prepare(`UPDATE jobs SET text_spec = json_set(text_spec, '$.visuals.shots', json(?)) WHERE id = ?`).bind(JSON.stringify(ids), jobId).run();
 }
 
 /**
@@ -147,7 +171,10 @@ export async function meaningMedia(env: Env, inp: MeaningInput, vertical: boolea
   const spare = stockSearchOf(inp.fallback), fallback = (spare.lang === "en" ? spare.q : spare.backup) || "nature landscape";
   const pieces: { beat: number; at?: string; qs: string[]; n: number }[] = [];
   const aq = await ayahQueries(env, inp.ayahs);
-  inp.ayahs.forEach((a, i) => pieces.push({ beat: i, at: places[i]!, qs: aq[i]!, n: shotsForPiece(quranEstimateSec([a], inp.read, inp.speed)) }));
+  inp.ayahs.forEach((a, i) => {
+    const scene = basmalaScene(places[i]!);
+    pieces.push({ beat: i, at: places[i]!, qs: scene ? [scene, ...aq[i]!] : aq[i]!, n: shotsForPiece(quranEstimateSec([a], inp.read, inp.speed)) });
+  });
   if (inp.tafsirText?.trim()) {
     const tq = await tafsirQueries(env, inp.tafsirText);
     tq.forEach((qs, k) => pieces.push({ beat: inp.ayahs.length + k, qs, n: 1 }));
@@ -181,14 +208,18 @@ export async function meaningMedia(env: Env, inp: MeaningInput, vertical: boolea
   const first = [...new Set(use.filter((p) => !standing(p, 0)).map((p) => p.qs[0]).filter((x): x is string => !!x))];
   for (let i = 0; i < first.length; i += 4) await Promise.all(first.slice(i, i + 4).map(find));
 
-  const refused = new Set(inp.refused), used = new Set([...placed.values()].map(frameId));
-  const free = (f: Found, clip: boolean) => (clip ? [...f.clips, ...f.photos] : [...f.photos, ...f.clips]).find((m) => { const id = frameId(m); return !used.has(id) && !refused.has(id); });
-  /** A frame by these words. The person turned some down: when the first ones are used up, the other service and the next pages follow. */
-  const pick = async (q: string, clip: boolean): Promise<TextReelMedia | undefined> => {
-    const got = free(await find(q), clip);
-    if (got || !refused.size) return got;
+  const refused = new Set(inp.refused), taken = new Set(inp.taken), used = new Set([...placed.values()].map(frameId));
+  const free = (f: Found, clip: boolean, again: boolean) => (clip ? [...f.clips, ...f.photos] : [...f.photos, ...f.clips])
+    .find((m) => { const id = frameId(m); return !used.has(id) && !refused.has(id) && (again || !taken.has(id)); });
+  /**
+   * A frame by these words. The person turned some down or the thread's other reels have them: when the first ones are used
+   * up, the other service and the next pages follow. `again`: a frame of another reel will do.
+   */
+  const pick = async (q: string, clip: boolean, again: boolean): Promise<TextReelMedia | undefined> => {
+    const got = free(await find(q), clip, again);
+    if (got || !(refused.size || taken.size)) return got;
     for (let page = 1; page <= MORE_PAGES; page++) {
-      for (const s of svcsOf(q)) { const more = free(await ask(s, q, page), clip); if (more) return more; }
+      for (const s of svcsOf(q)) { const more = free(await ask(s, q, page), clip, again); if (more) return more; }
     }
     return undefined;
   };
@@ -201,9 +232,12 @@ export async function meaningMedia(env: Env, inp: MeaningInput, vertical: boolea
       if (here) { out.push({ ...here, beat: p.beat, at, q: here.q ?? p.qs[0] }); continue; }
       const clip = out.length % 2 === 0;
       let got: TextReelMedia | undefined;
-      for (const q of [...words(p.qs, at), fallback]) {
-        got = await pick(q, clip);
-        if (got) { got = { ...got, beat: p.beat, q, ...(at ? { at } : {}) }; break; }
+      for (const again of taken.size ? [false, true] : [false]) {
+        for (const q of [...words(p.qs, at), fallback]) {
+          got = await pick(q, clip, again);
+          if (got) { got = { ...got, beat: p.beat, q, ...(at ? { at } : {}) }; break; }
+        }
+        if (got) break;
       }
       if (!got) continue;
       used.add(frameId(got));

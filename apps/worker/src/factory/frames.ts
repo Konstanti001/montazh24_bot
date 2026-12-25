@@ -87,10 +87,10 @@ const expires = (x: PickedFrame) => !("photo" in x) && stockLinkExpires(x.url);
  * фото», иначе его черёд в подборке треда. Фото, которое владелец удалил из «Мои фото», пропускается; не осталось ни
  * одного — ролик берёт кадры сам, как без своих.
  */
-export async function reelFrames(env: Env, cy: Cycle, post: Pick<Post, "id" | "content"> & Unit): Promise<{ picked: PickedFrame[]; skip: number; placed?: PlacedFrame[]; refused?: string[] }> {
+export async function reelFrames(env: Env, cy: Cycle, post: Pick<Post, "id" | "content"> & Unit): Promise<{ picked: PickedFrame[]; skip: number; placed?: PlacedFrame[]; refused?: string[]; thread?: string }> {
   const own = parsePicked(post.content.picked);
   const { skip, need } = (await frameTurns(env, cy)).get(post.id) ?? { skip: 0, need: 1 };
-  if (!own?.length && meaningOn(cy)) return { picked: [], skip, placed: placedFor(cy, post), refused: threadRefused(cy) };
+  if (!own?.length && meaningOn(cy)) return { picked: [], skip, placed: placedFor(cy, post), refused: threadRefused(cy), thread: cy.id };
   let all = own ?? threadPool(cy);
   if (!own && all.some(expires)) all = (await keepThreadFrames(env, cy.id)).filter((x) => !expires(x));
   const views = all.length ? await photosOf(env, cy.userId, all) : null, live = all.filter((x) => !("photo" in x) || views!.has(x.photo));

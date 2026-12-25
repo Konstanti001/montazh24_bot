@@ -1,11 +1,11 @@
 // «Коран → Reels» (trial page): ayahs + reciter + translation become a Reels or an MP3.
 // The Quran text and translations are shown exactly as the source gives them.
 import { bindSaveButtons } from "../save.js";
-import { currentMyStyle, fontOf, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyle, subStyleName, useMyStyle, useStyle } from "../subsettings.js?v=20261224sl";
+import { currentMyStyle, fontOf, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyle, subStyleName, useMyStyle, useStyle } from "../subsettings.js?v=20261225sign";
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { capRows, mountDrum } from "./drum.js?v=20261224speed";
-import { initFrame } from "./frame.js?v=20261224orn";
+import { initFrame } from "./frame.js?v=20261225sign";
 import { mountScreen } from "./screen.js?v=20261224orn";
 import { pinPreview } from "./lookpv.js?v=20261224orn";
 import { logoBody } from "../logostyle.js";
@@ -1836,11 +1836,13 @@ function framesWord() {
   const q = $("query").value.trim();
   return q ? `«${q}»` : (S.pin && pinOf(S.pin)?.bg?.title) || "природа";
 }
+/** Страница треда «Контент-завода»: кадры других его роликов не предлагаем, ролик их тоже не возьмёт (Mi 2026-12-25). */
+const THREAD = new URLSearchParams(location.search).get("cycle") || "";
 /** The shots by meaning for the chosen ayahs (what the reel takes when nothing is picked), and the choice they are for. */
 function meaningSig() { return JSON.stringify([ranges(), $("basmala").checked, S.format === "16:9", readEff(), S.placedRev]); }
 function meaningShots(more = {}) {
   const pin = S.pin ? pinOf(S.pin) : null;
-  return api("/quran/meaning-shots", { method: "POST", body: JSON.stringify({ ranges: ranges(), translation: "ru.kuliev", basmala: $("basmala").checked, read: readEff(), format: S.format, source: $("stockSource").value || "both", fallback: pin?.bg?.q || "", placed: placedHere(), refused: S.refused, ...more }) }).then((r) => r.shots || []);
+  return api("/quran/meaning-shots", { method: "POST", body: JSON.stringify({ ranges: ranges(), translation: "ru.kuliev", basmala: $("basmala").checked, read: readEff(), format: S.format, source: $("stockSource").value || "both", fallback: pin?.bg?.q || "", placed: placedHere(), refused: S.refused, ...(THREAD ? { thread: THREAD } : {}), ...more }) }).then((r) => r.shots || []);
 }
 // Замена отдельных кадров (Mi 2026-12-24: «прошёлся по кадрам, поставил галочки, которые хочет заменить… и со стоков
 // заменились ещё 3», «либо сам это уже вручную подобрал»). Кадр хранится вместе со своим местом — аятом: «78:3», второй

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { AYAH_GAP_SEC, ISTIADHA_AR, ISTIADHA_RU, parseBrandbook, type QuranPart } from "@montazher/shared";
-import { buildAss } from "../src/ass.ts";
+import { buildAss, cameraFx, signStretch } from "../src/ass.ts";
 import { probe } from "../src/ffmpeg.ts";
 import { render } from "../src/pipeline.ts";
 import { edgeTrimFilter, reciteAyahs, silenceMiddles, trimmedWav } from "../src/quran.ts";
@@ -456,4 +456,27 @@ test("«Затихание на стыках»: конец аята затиха
     globalThis.fetch = realFetch;
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("every number sign keeps its shape under any slant and stretch, in every ayah font (Mi 2026-12-25)", () => {
+  const line = [{ w: "كَانَ مِيقَٰتًا ۝١٧", start: 0, end: 2 }];
+  const ass = (font: string, numMark: string, fx = {}, more = {}) => buildAss(line, parseBrandbook({ subtitles: { wordsOnScreen: 1, popActiveWord: false, font, arabicFont: font, numMark, fx, ...more } }), undefined, { fit: false })
+    .split("\n").filter((l) => l.startsWith("Dialogue")).at(-1)!;
+  const HAFS = "KFGQPC Uthmanic Script HAFS";
+  for (const font of [HAFS, "Amiri Quran Regular", "Scheherazade New Bold", "Noto Kufi Arabic ExtraBold"]) for (const mark of ["mushaf", "ring", "rosette"]) {
+    // Squeezed to 85 %, 130 % tall and slanted by −10°: the sign is 130 × 130 and level.
+    const text = ass(font, mark, { scaleX: 85, scaleY: 130, slant: -10 });
+    const sign = /\{([^{}]*)\}[^{}]+\{\\r[^{}]*\}$/.exec(text);
+    assert.ok(sign, `${font}, ${mark}: ${text}`);
+    assert.match(sign[1]!, /\\fsp0\\fscx130\\fscy130\\fax0/);
+    // The letters move aside with the slant and the sign does not: the space before it takes the difference.
+    assert.match(text, /\{\\fsp-?[\d.]+\} \{\\fsp0\}\{/);
+  }
+  // A line with no effects: the mushaf font frames the digits itself, as before, with no tags of its own.
+  assert.match(ass(HAFS, "mushaf"), / ١٧$/);
+  // The digits grow with the letters when they come in, evenly.
+  assert.match(ass(HAFS, "mushaf", { scaleX: 80, scaleY: 120 }, { anim: "zoom" }), /\\fscx72\\fscy72\\t\([^()]*\\fscx120\\fscy120\)\\fax0\}١٧/);
+  // What a turn in 3D would squeeze is given back.
+  const turned = { ...parseBrandbook({}).subtitles.fx, turn: 60 };
+  assert.ok(Math.abs(signStretch(turned).x * Math.cos((cameraFx(turned).turn * Math.PI) / 180) - 100) < 1);
 });

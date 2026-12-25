@@ -605,6 +605,8 @@ test("«Автоподбор фото» включается один раз: к
     const next = async () => { for (const m of sent.splice(0)) if (m.factory) await runFactoryMessage(env, m.factory); db.prepare(`UPDATE jobs SET status = 'done', output_key = 'users/100/a.mp4'`).run(); await factoryTick(env); };
     await next(); await next();
     assert.deepEqual(reels().slice(0, 2), [["78:1", true, "ayah", ["78:2"], ["px-7"], 0, "clouds sky"], ["78:6", true, "ayah", [], ["px-7"], 0, "clouds sky"]], "второй ролик не взял ни кадры первого, ни прежнюю подборку");
+    // Ролик знает свой тред: по нему он не повторяет кадры других роликов треда (`threadTaken`).
+    assert.deepEqual((db.prepare(`SELECT json_extract(text_spec, '$.visuals.thread') AS t FROM jobs`).all() as any[]).map((x) => x.t).slice(0, 2), [c.id, c.id]);
 
     // Форма настроек открыта раньше и сохранена своей кнопкой: переключателя в ней нет, он не сбрасывается.
     const set = (on: unknown, user = OWNER) => call(`${at}/meaning`, user, { on }, "PUT");

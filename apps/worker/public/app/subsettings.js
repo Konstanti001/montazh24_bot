@@ -2,6 +2,7 @@
 // The look is saved for the user (PUT /text-style) and goes with every new video and text reel.
 // The editor itself («⚙ Настройки → Шрифты и субтитры») lives in fontstudio.js.
 import { recall, remember } from "./quick.js";
+import { SIGN_ADV, signKeep } from "./ayahsign.js?v=20261225sign";
 
 /** Preview text: Quran 2:152 (chosen by the owner). */
 export const AYAH = { ref: "2:152", ar: "فَاذْكُرُونِي أَذْكُرْكُمْ", ru: "Поминайте Меня, и Я буду помнить о вас", en: "Remember Me, and I will remember you" };
@@ -218,32 +219,36 @@ export const AYAH_MARK_PAPER = "#F1E4C3", AYAH_MARK_INK = "#2A1F14";
 export function wordHtml(w, l, style, scale, extra = "") {
   const mark = AYAH_MARK.exec(w);
   const chosen = globalThis.__ayahNumMark;
+  // Every sign keeps its shape (Mi 2026-12-12: «чтобы на кружок не влияли настройки, в длину не вытягивался», 2026-12-25: «все
+  // кружки… должны держать форму»): the line's stretch and slants are undone on it and it is scaled evenly by the line's height
+  // stretch, as the reel draws it (`signStretch` in ass.ts). The rotation and the place stay the line's.
+  const keep = (adv, gap) => {
+    const fx = l.fx || {};
+    return (fx.spacing ? "letter-spacing:0;" : "") + signKeep({ sx: fx.scaleX, sy: fx.scaleY, slant: fx.slant, skewY: fx.skewY, tilt: fx.tilt, turn: fx.turn }, adv, gap);
+  };
   // «Узор» (Mi 2026-12-16): Scheherazade New's ornament with the number inside, the ready glyph of our font
   // (U+E000 + number, fonts/FirdawsAyahRosette-Bold.ttf), Scheherazade's size at the line's size, round and level
   // like the reel draws it (ass.ts ROSETTE_FONT), in the line's colours.
   if (mark && chosen === "rosette") {
-    const n = Number(mark[1].slice(1).replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660)));
+    const n = Number(mark[1].replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660)));
     if (n >= 1 && n <= 286) {
       const rf = fontOf("Scheherazade New Bold");
-      const fx = l.fx || {}, sx = (fx.scaleX ?? 100) / 100 || 1, sy = (fx.scaleY ?? 100) / 100 || 1;
-      const keep = sx !== 1 || sy !== 1 || fx.skewY || fx.slant
-        ? `display:inline-block;transform:scale(${(1 / sx).toFixed(4)},${(1 / sy).toFixed(4)})${fx.skewY ? ` skewY(${-fx.skewY}deg)` : ""}${fx.slant ? ` skewX(${fx.slant}deg)` : ""} scale(${sy});` : "";
       const k = (rf.k * rf.css) / ((fontOf(l.font).k || 1) * (fontOf(l.font).css || 1));
-      return `<span style="font-family:'Firdaws Ayah Rosette';font-weight:700;unicode-bidi:isolate;font-size:${k.toFixed(3)}em;${keep}">${String.fromCodePoint(0xE000 + n)}</span>`;
+      return `<span style="font-family:'Firdaws Ayah Rosette';font-weight:700;unicode-bidi:isolate;font-size:${k.toFixed(3)}em;${keep(SIGN_ADV.rosette)}">${String.fromCodePoint(0xE000 + n)}</span>`;
     }
   }
   // A mushaf font that frames the digits itself (KFGQPC Uthmanic HAFS): the number in its own ornament, as the reel draws
-  // it, unless the ring was chosen.
-  if (mark && fontOf(l.font).ownMark && chosen !== "ring") return esc(mark[1]);
+  // it, unless the ring was chosen. Until 2026-12-25 it was a part of the line and was squeezed and slanted with it.
+  if (mark && fontOf(l.font).ownMark && chosen !== "ring") {
+    const css = keep(SIGN_ADV.mushaf);
+    return css ? `<span style="${css}">${esc(mark[1])}</span>` : esc(mark[1]);
+  }
   // The mushaf's sign in any other ayah font (the Quran page's «Знак номера», by default, Mi 2026-12-13): the digits in
   // its font, round and level like the reel draws them (ass.ts MUSHAF_FONT, 0.9 of the line's size).
   if (mark && chosen !== "ring" && S.cat?.fonts.some((f) => f.ownMark)) {
     const mf = S.cat.fonts.find((f) => f.ownMark);
-    const fx = l.fx || {}, sx = (fx.scaleX ?? 100) / 100 || 1, sy = (fx.scaleY ?? 100) / 100 || 1;
-    const keep = sx !== 1 || sy !== 1 || fx.skewY || fx.slant
-      ? `display:inline-block;transform:scale(${(1 / sx).toFixed(4)},${(1 / sy).toFixed(4)})${fx.skewY ? ` skewY(${-fx.skewY}deg)` : ""}${fx.slant ? ` skewX(${fx.slant}deg)` : ""} scale(${sy});` : "";
     const k = (mf.k * mf.css) / ((fontOf(l.font).k || 1) * (fontOf(l.font).css || 1));
-    return `<span style="font-family:'${mf.family}';font-weight:400;font-size:${(0.9 * k).toFixed(3)}em;${keep}">${esc(mark[1].slice(1))}</span>`;
+    return `<span style="font-family:'${mf.family}';font-weight:400;font-size:${(0.9 * k).toFixed(3)}em;${keep(SIGN_ADV.mushaf)}">${esc(mark[1])}</span>`;
   }
   if (mark) {
     // The same sign as in «Текст аятов» and the reel: the Noto Naskh «۝» outline as a picture (`.anum`, fontstudio.css)
@@ -251,15 +256,9 @@ export function wordHtml(w, l, style, scale, extra = "") {
     // puts the digits beside it (Mi 2026-12-12).
     const nf = fontOf("Noto Naskh Arabic Bold");
     const d = `font-family:'${nf.family}',serif;font-weight:${nf.weight};`;
-    // The sign keeps its round shape (Mi 2026-12-12: «чтобы на кружок не влияли настройки, в длину не вытягивался»): the
-    // line's stretch and slants are undone on it and it is scaled evenly by the line's height stretch, as the reel
-    // draws it (\fscx = \fscy, \fax0 in ass.ts). The rotation and the place stay the line's.
-    const fx = l.fx || {}, sx = (fx.scaleX ?? 100) / 100 || 1, sy = (fx.scaleY ?? 100) / 100 || 1;
-    const keep = sx !== 1 || sy !== 1 || fx.skewY || fx.slant
-      ? `transform:scale(${(1 / sx).toFixed(4)},${(1 / sy).toFixed(4)})${fx.skewY ? ` skewY(${-fx.skewY}deg)` : ""}${fx.slant ? ` skewX(${fx.slant}deg)` : ""} scale(${sy});` : "";
     // Its own look (Mi 2026-12-12: «на него не должны влиять обводка, цвет шрифта, свечение»): paper colour with a thin dark
     // edge seen on white and on black, sharp (a vector, not a mask picture); the highlight never colours it.
-    return `<span class="anum${mark[1].length > 2 ? " n3" : ""}"${keep ? ` style="${keep}"` : ""}><svg viewBox="71 -1056 1118 1327" aria-hidden="true"><path transform="scale(1,-1)" d="${AYAH_MARK_D}"/></svg><span class="anum-d" style="${d}">${esc(mark[1])}</span></span>`;
+    return `<span class="anum${mark[1].length > 2 ? " n3" : ""}" style="${keep(1.19, 0.1)}"><svg viewBox="71 -1056 1118 1327" aria-hidden="true"><path transform="scale(1,-1)" d="${AYAH_MARK_D}"/></svg><span class="anum-d" style="${d}">${esc(mark[1])}</span></span>`;
   }
   const f = fontOf(l.font);
   const sc = scriptOf(w);
@@ -330,7 +329,7 @@ export function paint(mainEl, trEl, s, scale, text, trText, mainLang, trLang, ac
  */
 export async function openSubSettings(opts = {}) {
   await S.ready;
-  const m = await import("./fontstudio.js?v=20261224sl");
+  const m = await import("./fontstudio.js?v=20261225sign");
   return m.openFontStudio(opts);
 }
 

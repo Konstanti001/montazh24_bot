@@ -3,8 +3,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { frameId, type PlacedFrame, type TextReelMedia } from "@montazher/shared";
-import { ayahQueries, AYAH_BATCH, meaningMedia, type MeaningInput } from "../src/lib/stock-meaning.ts";
+import { ayahQueries, AYAH_BATCH, keepShots, meaningMedia, threadTaken, type MeaningInput } from "../src/lib/stock-meaning.ts";
 import { placedMedia } from "../src/lib/placed-media.ts";
+import { OWNER, setup, USER } from "./factory-kit.ts";
 
 test("30 аятов — три запроса к модели по 10, слова каждого аята сохраняются в общую базу", async () => {
   const puts: string[] = [];
@@ -40,6 +41,8 @@ const ayahs = [["78:6", "горы"], ["78:7", "горы"], ["78:9", "сон"], [
 /** Слова аятов уже в общей базе, на стоке 10 фото на страницу: `mountains` 1–10, 11–20… */
 const WORDS: Record<string, string[]> = { "78:6": ["mountains", "green valley"], "78:7": ["mountains", "green valley"], "78:9": ["night sky", "calm lake"], "78:14": ["rain clouds", "storm"] };
 const BASE: Record<string, number> = { mountains: 1000, "green valley": 2000, "night sky": 3000, "calm lake": 4000, "rain clouds": 5000, storm: 6000, "nature landscape": 7000 };
+/** Слово без своего номера в списке: номера по его буквам, чтобы разные слова давали разные кадры. */
+const base = (q: string) => (BASE[q] ??= 10_000 + 100 * [...q].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 9973, 7));
 function stock(pages = 5) {
   const kept = new Map<string, string>(Object.entries(WORDS).map(([k, q]) => [`quran-cache/stock-q/${k.replace(":", "-")}.json`, JSON.stringify({ q })])), asked: string[] = [];
   const env = {
@@ -51,7 +54,7 @@ function stock(pages = 5) {
     const url = new URL(String(u)), q = url.searchParams.get("q") ?? "", page = Number(url.searchParams.get("page") ?? 1), id = url.searchParams.get("id");
     if (url.pathname.startsWith("/api/videos")) return Response.json({ hits: [] });
     asked.push(id ? `#${id}` : `${q}${page > 1 ? ` ${page}` : ""}`);
-    const list = id ? [Number(id)] : page > pages ? [] : Array.from({ length: 10 }, (_, i) => BASE[q]! + (page - 1) * 10 + i + 1);
+    const list = id ? [Number(id)] : page > pages ? [] : Array.from({ length: 10 }, (_, i) => base(q) + (page - 1) * 10 + i + 1);
     return Response.json({ hits: list.map((n) => ({ id: n, tags: "nature", largeImageURL: `https://pixabay.com/get/${id ? "new" : "old"}${n}_1280.jpg`, webformatURL: `https://pixabay.com/get/${n}_640.jpg` })) });
   }) as typeof fetch;
   const find = (more: Partial<MeaningInput> = {}) => meaningMedia(env, { ayahs, read: "ar", speed: 1, source: "both", noPeople: true, fallback: "", ...more }, true);
@@ -116,4 +119,56 @@ test("кадр, поставленный под аят: своё фото — п
     const reel = await s.find({ placed: media });
     assert.deepEqual(reel.map((m) => [m.at, m.photo ?? frameId(m)]), [["78:6", mine], ["78:7", "pb-1001"], ["78:9", "pb-3007"], ["78:14", "px-9"]], "на пустом месте кадр по смыслу");
   } finally { s.restore(); }
+});
+
+// Mi 2026-12-25: «И у них у всех, у троих одинаковая первая фотография»: басмала у всех роликов одна, и слова у неё одни.
+test("ролики треда открываются разными кадрами: у басмалы своя сцена по месту, где ролик начинается", async () => {
+  WORDS["1:1"] = ["mountains", "green valley"];
+  const s = stock();
+  try {
+    const basmala = { key: "1:1", ar: "ار", tr: "милость" }, reel = (key: string) => s.find({ ayahs: [basmala, { key, ar: "ار", tr: "аят" }] });
+    const firsts = [];
+    for (const key of ["78:6", "78:7", "78:9", "78:14"]) firsts.push((await reel(key))[0]!);
+    assert.deepEqual(firsts.map((m) => m.at), ["b78:6", "b78:7", "b78:9", "b78:14"]);
+    assert.equal(new Set(firsts.map(frameId)).size, 4);
+    assert.equal(new Set(firsts.map((m) => m.q)).size, 4);
+    assert.deepEqual((await reel("78:6")).map(frameId), (await reel("78:6")).map(frameId), "в «Фоне» и в ролике один и тот же кадр");
+    // Сама первая сура начинается своим аятом: её кадр по смыслу.
+    assert.equal((await s.find({ ayahs: [basmala, { key: "1:2", ar: "ار", tr: "хвала" }] }))[0]!.q, "mountains");
+  } finally { s.restore(); delete WORDS["1:1"]; }
+});
+
+test("кадр, который уже есть в другом ролике треда, не повторяется, пока есть другие", async () => {
+  const s = stock(1);
+  try {
+    assert.deepEqual(nums(await s.find({ taken: ["pb-1001", "pb-3001", "pb-3002"] })), [1002, 1003, 3003, 5001]);
+    assert.deepEqual(s.asked, ["mountains", "night sky", "rain clouds"], "лишних запросов к стокам нет");
+    // По первым словам всё занято: вторые слова аята, и только когда занято совсем всё — кадр другого ролика.
+    const ten = (n: number) => Array.from({ length: 10 }, (_, i) => `pb-${n + 1 + i}`), one = { ayahs: ayahs.slice(0, 1) };
+    assert.deepEqual(nums(await s.find({ ...one, taken: ten(1000) })), [2001]);
+    assert.deepEqual(nums(await s.find({ ...one, taken: [...ten(1000), ...ten(2000), ...ten(7000)] })), [1001], "ролик без кадра не остаётся");
+    assert.deepEqual(nums(await s.find({ ...one, taken: [...ten(1000), ...ten(2000), ...ten(7000)], refused: ["pb-1001"] })), [1002], "забракованный не возвращается и тогда");
+  } finally { s.restore(); }
+});
+
+test("какие кадры уже есть в треде: по заданиям его роликов, без убранных, без этой же темы и без чужих", async () => {
+  const { db, env } = setup(), now = Date.now(), T = "55555555-0000-4000-8000-000000000000", OTHER = "66666666-0000-4000-8000-000000000000";
+  const add = async (n: number, from: number, to: number, shots: string[], o: { lane?: string; status?: string; user?: number } = {}) => {
+    const job = `job${n}`, user = o.user ?? OWNER, lane = o.lane ?? T;
+    db.prepare(`INSERT INTO projects (id, user_id, source_key, created_at) VALUES (?, ?, 'k', ?)`).run(`p${n}`, user, now);
+    db.prepare(`INSERT INTO jobs (id, project_id, user_id, chat_id, status, brandbook, paid_with, text_spec, created_at, updated_at) VALUES (?, ?, ?, 1, 'done', '{}', 'x', '{"visuals":{"thread":"x"},"quran":{"ayahs":[]}}', ?, ?)`).run(job, `p${n}`, user, now, now);
+    db.prepare(`INSERT INTO factory_posts (id, cycle_id, user_id, n, surah, ayah_from, ayah_to, state, created_at, updated_at) VALUES (?, ?, ?, ?, 78, ?, ?, 'ready', ?, ?)`).run(`post${n}`, lane, user, n, from, to, now, now);
+    db.prepare(`INSERT INTO publish_queue (id, user_id, lane, ord, job_id, post_id, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(`q${n}`, user, lane, n, job, `post${n}`, o.status ?? "queued", now, now);
+    await keepShots(env, job, shots.map((id) => ({ id, url: "https://pixabay.com/get/a.jpg", type: "image" as const })));
+  };
+  await add(1, 1, 5, ["pb-1", "pb-2"], { status: "out" });
+  await add(2, 6, 16, ["pb-2", "pb-3"]);
+  await add(3, 17, 20, ["pb-4"], { status: "removed" });
+  await add(4, 21, 30, ["pb-5"], { lane: OTHER });
+  await add(5, 31, 36, ["pb-6"], { user: USER });
+  const reel = (from: number, to: number) => [{ key: "1:1" }, ...Array.from({ length: to - from + 1 }, (_, i) => ({ key: `78:${from + i}` }))];
+  assert.deepEqual((await threadTaken(env, OWNER, T, reel(17, 20))).sort(), ["pb-1", "pb-2", "pb-3"]);
+  assert.deepEqual(await threadTaken(env, OWNER, T, reel(6, 16)), ["pb-1", "pb-2"], "пересобранный ролик своих кадров не боится");
+  assert.deepEqual(await threadTaken(env, OWNER, undefined, reel(6, 16)), [], "ролик не из треда");
+  assert.deepEqual((JSON.parse((db.prepare(`SELECT text_spec FROM jobs WHERE id = 'job1'`).get() as any).text_spec)), { visuals: { thread: "x", shots: ["pb-1", "pb-2"] }, quran: { ayahs: [] } });
 });

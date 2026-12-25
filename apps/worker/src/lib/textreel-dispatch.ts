@@ -8,7 +8,7 @@ import type { JobRow, ProjectRow } from "./db.ts";
 import { markAccepted } from "./job-steps.ts";
 import { keys, presign } from "./r2.ts";
 import { ownVoiceIds, stockMedia } from "./textreels.ts";
-import { meaningMedia } from "./stock-meaning.ts";
+import { keepShots, meaningMedia, threadTaken } from "./stock-meaning.ts";
 import { quranStock } from "./stock-shared.ts";
 import { photoMedia } from "./photos.ts";
 import { placedMedia } from "./placed-media.ts";
@@ -53,8 +53,11 @@ export async function dispatchTextJob(env: Env, job: JobRow, project: ProjectRow
           fallback: spec.visuals.query || (spec.visuals.themes[0] ? STOCK_THEMES[spec.visuals.themes[0]].q : ""),
           // The frames the person has changed stand where they were put, the ones turned down never come back (Mi 2026-12-24).
           placed: await placedMedia(env, spec.visuals.placed, (ids) => photoMedia(env, job.user_id, ids)), refused: spec.visuals.refused,
+          // The thread's other reels keep their frames to themselves (Mi 2026-12-25).
+          taken: await threadTaken(env, job.user_id, spec.visuals.thread, q0.ayahs).catch((e) => { console.error("thread frames not read", e); return []; }),
         }, h > w).catch((e) => { console.error("stock by meaning failed", e); return []; })
         : [];
+      if (byMeaning.length && spec.visuals.thread) await keepShots(env, job.id, byMeaning).catch((e) => console.error("frames not kept", e));
       if (byMeaning.length) media.push(...byMeaning.map((m) => ({ url: m.url, type: m.type, ...(m.beat !== undefined ? { beat: m.beat } : {}) })));
       else media.push(...(await (q0 ? quranStock : stockMedia)(env, spec, need, h > w).catch((e) => { console.error("stock failed", e); return []; })).map((m) => ({ url: m.url, type: m.type })));
     }

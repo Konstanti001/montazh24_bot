@@ -26,6 +26,21 @@ export function ayahPlaces(ayahs: readonly { key: string }[]): string[] {
 }
 /** The place of the k-th frame (from 0) of one ayah. */
 export const shotPlace = (place: string, k: number): string => (k ? `${place}.${k + 1}` : place);
+/**
+ * What stands under the basmala a reel begins with: a calm scene of nature, its own for every place the reel starts at. The
+ * basmala is one and the same ayah everywhere, and by its own words every reel opened with one and the same frame (Mi
+ * 2026-12-25: «у них у всех, у троих одинаковая первая фотография»). Counted from the place, so the plate in «Фон» shows the
+ * same scene the reel takes.
+ */
+const BASMALA_SCENES = [
+  "sunrise over mountains", "calm sea waves", "starry night sky", "misty green valley", "gentle rain leaves", "desert dunes sunset", "sun rays clouds", "river in forest",
+  "full moon night", "wheat field wind", "snowy mountain peaks", "palm trees sunset", "waterfall nature", "clouds over mountains", "lake reflection morning", "flower meadow sunlight",
+  "ocean horizon sunrise", "olive trees", "milky way stars", "autumn forest light", "island sea aerial", "morning dew grass", "golden clouds sky",
+] as const;
+export function basmalaScene(place: string): string | null {
+  const m = /^b(\d+):(\d+)/.exec(place);
+  return m ? BASMALA_SCENES[(Number(m[1]) * 7 + Number(m[2])) % BASMALA_SCENES.length]! : null;
+}
 /** Is the place under one of these ayahs (the basmala belongs to the ayah it is read before)? */
 export function placeIn(at: string, rows: readonly { surah: number; from: number; to: number }[]): boolean {
   const m = /^b?(\d+):(\d+)/.exec(at), surah = Number(m?.[1]), ayah = Number(m?.[2]);
