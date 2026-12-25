@@ -16,7 +16,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black" />
   <!-- Скрипты главной грузятся сразу, а не по цепочке (app.js → его модули → logostyle.js): два круга по сети меньше
        (Mi 2026-12-21: «грузится по 2–3 секунды»). Тест module-versions.test.mjs сверяет список с импортами. -->
-  <link rel="modulepreload" href="./app.js?v=20261224topic" />
+  <link rel="modulepreload" href="./app.js?v=20261225video" />
   <link rel="modulepreload" href="./webpass.js" />
   <link rel="modulepreload" href="./voicesettings.js" />
   <link rel="modulepreload" href="./accordion.js" />
@@ -66,8 +66,8 @@
       </header>
       <div class="tiles" id="tiles">
         <button id="tileQuran" class="tile wide gold soon" data-go="quran" type="button"><span class="sheen" aria-hidden="true"></span><span class="glint" aria-hidden="true"></span><span class="medal" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M16 10.5c-2.6-1.9-5.8-2.4-9-2v13c3.2-.4 6.4.1 9 2 2.6-1.9 5.8-2.4 9-2v-13c-3.2-.4-6.4.1-9 2z"/><path d="M16 10.5v13"/></svg></span><span class="tt"><b>Коран → Reels</b><em>Аят, чтец, перевод и красивый фон</em></span><span class="badge" id="quranBadge">Скоро</span></button>
-        <!-- Mi 2026-12-20: «Видео» и «Текст или аудио» скрыты для всех, даже для владельца. -->
-        <button class="tile wide hidden" data-go="video" type="button"><span class="sheen" aria-hidden="true"></span><span class="ti">🎬</span><span class="tt"><b>Видео → Reels</b><em>Загрузите видео: уберём паузы, добавим субтитры, перевод, музыку и эффекты</em></span></button>
+        <!-- Mi 2026-12-20: «Видео» и «Текст или аудио» скрыты; 2026-12-25 «Видео» снова видна, но только владельцу (me.videoReels). -->
+        <button id="tileVideo" class="tile wide hidden" data-go="video" type="button"><span class="sheen" aria-hidden="true"></span><span class="ti">🎬</span><span class="tt"><b>Видео → Reels</b><em>Загрузите видео: уберём паузы, добавим субтитры, перевод, музыку и эффекты</em></span></button>
         <button id="tileText" class="tile wide soon hidden" data-go="text" type="button"><span class="sheen" aria-hidden="true"></span><span class="ti">🎙</span><span class="tt"><b>Текст или аудио → Reels</b><em class="tsub">Озвучим ваш текст или возьмём готовое аудио · скоро</em></span></button>
         <!-- «Контент-завод» (Mi 2026-12-20): циклы Коран-рилсов, плитка видна только владельцу; ткань убрана по слову Mi. -->
         <button id="tileFactory" class="tile wide hidden" data-go="factory" type="button"><span class="sheen" aria-hidden="true"></span><span class="ti">🏭</span><span class="tt"><b>Контент-завод</b><em>Треды Коран-рилсов: посты про запас, проверка, озвучка и монтаж</em></span></button>
@@ -352,6 +352,6 @@
     </div>
   </div>
   <div id="busy" class="busy hidden" role="alertdialog" aria-live="assertive"><div class="busybox"><div class="spinner"></div><div id="busyText">Загружаю…</div></div></div>
-  <script type="module" src="./app.js?v=20261224topic"></script>
+  <script type="module" src="./app.js?v=20261225video"></script>
 </body>
 </html>
