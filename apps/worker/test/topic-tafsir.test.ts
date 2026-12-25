@@ -363,25 +363,36 @@ test("«Комментарий»: выбранные места книг вст�
   } finally { w.restore(); }
 });
 
-test("темы сур 78 и 79: рассказ и любой первый комментарий ступени встают в описание каждой площадки; в суре без рассказов — из книг", async () => {
+/** Проходит темы треда по одной: рассказ, если он есть, и первый комментарий каждой ступени. Возвращает, сколько тем с рассказом и сколько комментариев. */
+async function walk(range: Record<string, unknown>, from: string): Promise<{ ready: number; bare: number; tried: number }> {
   const w = world();
   try {
-    const { json, at, view } = await thread({ ...THREAD, end: { surah: 80, ayah: 42 } });
-    let key: string | null = "78:1", ready = 0, tried = 0;
+    const { json, at, view } = await thread({ ...THREAD, ...range });
+    let key: string | null = from, ready = 0, bare = 0, tried = 0;
     const plain = (t: string) => t.replace(/<[^>]+>/g, "").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
     const posts = async () => Object.fromEntries((await json(`${at}/tafsir/posts?at=${key}`)).posts.map((p: any) => [p.id, plain(p.html)])) as Record<string, string>;
     while (key) {
       const { topic } = await view(`?at=${key}`), [first] = topic.text.split("\n\n");
-      if (topic.who === "ready") { ready++; for (const [id, html] of Object.entries(await posts())) assert.ok(html.includes(first), `${key} ${id}: рассказ`); } else assert.deepEqual([topic.who, key.startsWith("80:")], [null, true]);
+      if (topic.who === "ready") { ready++; for (const [id, html] of Object.entries(await posts())) assert.ok(html.includes(first), `${key} ${id}: рассказ`); } else { bare++; assert.equal(topic.who, null, key); }
       for (const g of (await json(`${at}/tafsir/comments?at=${key}`)).groups) {
         const c = g.list[0], t = (await json(`${at}/tafsir/comments`, { at: key, ids: [c.id] }, "PUT")).topic, p = await posts(); tried++;
         for (const id of ["youtube", "telegram", "instagram", "pinterest"]) assert.ok(p[id]!.includes(c.stamp), `${key} ${id}: ${c.stamp}`);
         for (const id of ["youtube", "instagram"]) assert.ok(p[id]!.includes(t.text) && p[id]!.includes("Источники и тафсир"), `${key} ${id}: целиком и со ссылкой`);
         assert.ok(p.youtube!.includes(`По тафсирам: ${c.book}`), key);
-        if (key === "78:1") assert.equal((await json(at)).tafsir.step, c.book, "итог в свёрнутой строке настроек");
+        if (key === from) assert.equal((await json(at)).tafsir.step, c.book, "итог в свёрнутой строке настроек");
       }
       key = topic.next;
     }
-    assert.equal(ready, 13); assert.ok(tried > 50);
+    return { ready, bare, tried };
   } finally { w.restore(); }
+}
+
+test("темы сур 78 и 79: рассказ и любой первый комментарий ступени встают в описание каждой площадки", async () => {
+  const { ready, bare, tried } = await walk({}, "78:1");
+  assert.deepEqual([ready, bare], [13, 0]); assert.ok(tried > 50);
+});
+
+test("в суре без готовых рассказов описание собирается из книг", async () => {
+  const { ready, bare, tried } = await walk({ start: { surah: 73, ayah: 1 }, end: { surah: 73, ayah: 19 } }, "73:1");
+  assert.equal(ready, 0); assert.ok(bare > 0 && tried > 3, `${bare} ${tried}`);
 });
