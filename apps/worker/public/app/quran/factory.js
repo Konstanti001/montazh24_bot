@@ -676,6 +676,9 @@ export async function openFactory({ id, tpl, post, page, prefs }) {
         t.topicSrc = "qul";
         // «Автоподбор фото» в настройках треда и «Подбор кадров по смыслу» в «Фоне» — один переключатель (Mi 2026-12-24).
         if (typeof cycle.meaning === "boolean") t.byMeaning = cycle.meaning;
+        // «Перевод голосом» треда (Mi 2026-12-25) и «Озвучить» на странице вида — одна и та же настройка.
+        const v = cycle.settings.voice;
+        if (v) Object.assign(t, { read: v.tr ? "both" : "ar", trWhen: v.when, trVoice: v.by });
         const at = cycle.topics?.shown;
         if (tpl && at) t.rows = [{ surah: at.surah, from: at.from, to: at.to }];
         if (tpl && !data.template) {

@@ -152,6 +152,14 @@ export async function tafsirForReel(env: Env, cy: Pick<Cycle, "id" | "settings">
   return "wait";
 }
 
+/** The topics still ahead with the text each of them has now («» — none): for the narrator's part of the thread (`voice.ts`). */
+export async function threadTafsir(env: Env, cy: Pick<Cycle, "id" | "settings" | "cursor">): Promise<(TopicPlace & { text: string })[]> {
+  const s = tafsirSettings(cy.settings.tafsir), topics = await threadTopics(env, cy, false);
+  const rows = s.on ? (await env.DB.prepare(`SELECT * FROM factory_tafsir WHERE cycle_id = ?`).bind(cy.id).all<Raw & { surah: number; ayah_from: number; ayah_to: number }>()).results : [];
+  const kept = new Map(rows.map((r) => [topicKey({ surah: r.surah, from: r.ayah_from, to: r.ayah_to }), rowOf(r)]));
+  return topics.map(({ surah, from, to }) => ({ surah, from, to, text: s.on ? topicTafsir({ surah, from, to }, s, kept.get(topicKey({ surah, from, to })))?.text ?? "" : "" }));
+}
+
 // ---------- the block in the settings ----------
 
 /** The topics of the thread: all of them, or those still ahead. */

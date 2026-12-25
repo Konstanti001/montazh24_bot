@@ -824,6 +824,12 @@ function atReciterPace(ayahs: { ar: string }[], measured: (number | null | undef
   return ayahs.map((a, i) => measured[i] ?? letters(a) * pace);
 }
 
+/** Seconds of these ayahs by this reciter: the first ones by his files, the rest at his own pace. */
+export async function recitationSec(env: Env, reciter: unknown, ayahs: QuranAyah[]): Promise<number> {
+  const measured = isReciterId(reciter) ? await Promise.all(ayahs.slice(0, 12).map((a) => ayahSeconds(env, reciter, a.n).catch(() => null))) : [];
+  return atReciterPace(ayahs, measured).reduce((x, y) => x + y, 0);
+}
+
 /**
  * The editor's timeline (Mi 2026-12-12): when each part of the ayahs and its translation will be on screen, counted
  * as the render counts it (`previewTimeline`). The reciter's lengths come from the files in the shared base
@@ -1231,33 +1237,46 @@ async function traceVoice(env: Env, userId: number, projectId: unknown, vp: Retu
 quran.post("/tafsir/voice", async (c) => {
   const user = c.get("user");
   const b = await c.req.json<{ slug?: unknown; text?: unknown; voice?: unknown; ranges?: unknown; projectId?: unknown; kept?: unknown; say?: unknown }>().catch(() => ({} as never));
-  if (typeof b.slug !== "string" || !(b.slug in QURAN_TAFSIRS)) return c.json({ error: "bad_request" }, 400);
-  if (!tafsirAllowed(c.env, user, b.slug)) return c.json({ error: "no_lib" }, 403);
+  const r = await voiceTafsir(c.env, user, b);
+  if ("no" in r) return c.json(r.no, r.status);
+  await traceVoice(c.env, user.id, b.projectId, r.narrator);
+  return c.json({ parts: r.parts, rate: r.rate, estSec: r.estSec });
+});
+/** What the narrator has read, piece by piece, or why he has not. */
+export interface Voiced { parts: { url: string; pause: number; key?: string }[]; rate: number; narrator: ReturnType<typeof tafsirVoice> }
+export interface NotVoiced { no: { error: string; detail?: string }; status: 400 | 403 | 409 | 502 }
+const notVoiced = (status: NotVoiced["status"], error: string, detail?: string): NotVoiced => ({ no: { error, ...(detail ? { detail } : {}) }, status });
+const allKept = async (env: Env, plan: TafsirPiece[]) => (await Promise.all(plan.map((p) => env.BUCKET.head(p.key)))).every(Boolean);
+/**
+ * Voices a tafsir as the reel does. `kept`: only a recording made before (Mi 2026-12-22: the narrator is paid, he reads
+ * only on «Озвучить»). A thread of «Контент-завод» voices its reels by it before the build, so a build made again costs nothing.
+ */
+export async function voiceTafsir(env: Env, user: UserRow, b: { slug?: unknown; text?: unknown; voice?: unknown; ranges?: unknown; kept?: unknown; say?: unknown }): Promise<(Voiced & { estSec: number }) | NotVoiced> {
+  if (typeof b.slug !== "string" || !(b.slug in QURAN_TAFSIRS)) return notVoiced(400, "bad_request");
+  if (!tafsirAllowed(env, user, b.slug)) return notVoiced(403, "no_lib");
   const text = String(b.text ?? "").trim();
-  if (!text) return c.json({ error: "empty" }, 400);
-  if (text.length > MAX_TAFSIR_CHARS) return c.json({ error: "tafsir_too_long" }, 400);
+  if (!text) return notVoiced(400, "empty");
+  if (text.length > MAX_TAFSIR_CHARS) return notVoiced(400, "tafsir_too_long");
   const vp = tafsirVoice(b.voice);
   const rr = checkRanges(b.ranges);
   let spec: TextReelSpec;
   // The prepared text is found by the text itself; one sentence tried on «Текст для диктора» comes with its own.
-  const say = typeof b.say === "string" ? cleanSay(b.say).slice(0, MAX_SAY_CHARS) || undefined : await saidText(c.env, user.id, text);
-  try { spec = tafsirOnlySpec(b.slug as QuranTafsir, text, vp, rr.ok ? rr.ranges : null, say); } catch (e) { return c.json({ error: "bad_request", detail: String((e as Error).message).slice(0, 200) }, 400); }
+  const say = typeof b.say === "string" ? cleanSay(b.say).slice(0, MAX_SAY_CHARS) || undefined : await saidText(env, user.id, text);
+  try { spec = tafsirOnlySpec(b.slug as QuranTafsir, text, vp, rr.ok ? rr.ranges : null, say); } catch (e) { return notVoiced(400, "bad_request", String((e as Error).message).slice(0, 200)); }
   let plan: TafsirPiece[];
-  try { plan = await tafsirPlan(c.env, user.id, rr.ok ? spec : { ...spec, quran: { ...spec.quran!, ranges: [] } }); } catch { return c.json({ error: "voice_not_ready" }, 409); }
-  // `kept`: only a recording made before (Mi 2026-12-22: the narrator is paid, he reads only on «Озвучить»).
-  if (b.kept === true && !(await Promise.all(plan.map((p) => c.env.BUCKET.head(p.key)))).every(Boolean)) return c.json({ error: "not_voiced", detail: "Этот текст ещё не озвучен этим голосом: нажмите «Озвучить»." }, 409);
-  const failed = await voicePieces(c.env, plan, spec);
-  if (failed) return c.json({ error: "voice_failed", detail: failed }, 502);
-  await traceVoice(c.env, user.id, b.projectId, vp);
+  try { plan = await tafsirPlan(env, user.id, rr.ok ? spec : { ...spec, quran: { ...spec.quran!, ranges: [] } }); } catch { return notVoiced(409, "voice_not_ready"); }
+  if (b.kept === true && !(await allKept(env, plan))) return notVoiced(409, "not_voiced", "Этот текст ещё не озвучен этим голосом: нажмите «Озвучить».");
+  const failed = await voicePieces(env, plan, spec);
+  if (failed) return notVoiced(502, "voice_failed", failed);
   // Готовую запись страница спрашивает сама, при каждом открытии: это не прослушивание.
-  if (b.kept !== true) await logEvent(c.env, user.id, "quran_tafsir_voice", { detail: { pieces: plan.length, chars: text.length, provider: vp.voice!.provider } });
-  return c.json({
-    parts: await Promise.all(plan.map(async (p) => ({ url: await presign(c.env, p.key, "GET", 3600), pause: p.piece.pause }))),
+  if (b.kept !== true) await logEvent(env, user.id, "quran_tafsir_voice", { detail: { pieces: plan.length, chars: text.length, provider: vp.voice!.provider } });
+  return {
+    parts: await Promise.all(plan.map(async (p) => ({ url: await presign(env, p.key, "GET", 3600), pause: p.piece.pause }))),
     // What the service did not do itself is sped up in the reel, and on the page by the player.
-    rate: plan[0] ? restSpeed(plan[0].provider, spec.elevenModel, spec.speed) : 1,
+    rate: plan[0] ? restSpeed(plan[0].provider, spec.elevenModel, spec.speed) : 1, narrator: vp,
     estSec: Math.round(estimateSeconds(tafsirShown(spec.quran!.tafsir!), spec.speed, spec.pauseSec)),
-  });
-});
+  };
+}
 
 /**
  * «Прослушать перевод»: the narrator reads the translation of the chosen ayahs, exactly as the source gives it.
@@ -1267,30 +1286,37 @@ quran.post("/tafsir/voice", async (c) => {
 quran.post("/translation/voice", async (c) => {
   const user = c.get("user");
   const b = await c.req.json<{ ranges?: unknown; translation?: unknown; basmala?: unknown; voice?: unknown; projectId?: unknown }>().catch(() => ({} as never));
+  const r = await voiceTranslation(c.env, user.id, b);
+  if ("no" in r) return c.json(r.no, r.status);
+  await traceVoice(c.env, user.id, b.projectId, r.narrator);
+  return c.json({ parts: r.parts, rate: r.rate });
+});
+/** Voices the translation of these ayahs as the reel does (`kept`: as in `voiceTafsir`). */
+export async function voiceTranslation(env: Env, userId: number, b: { ranges?: unknown; translation?: unknown; basmala?: unknown; voice?: unknown }, kept = false): Promise<Voiced | NotVoiced> {
   const ch = readChoice(b);
-  if (ch.translation === "none") return c.json({ error: "read_no_translation" }, 400);
+  if (ch.translation === "none") return notVoiced(400, "read_no_translation");
   const vp = tafsirVoice(b.voice);
-  const ayahs = await fetchAyahs(ch.ranges, ch.translation, ch.basmala, fetch, c.env.BUCKET);
+  const ayahs = await fetchAyahs(ch.ranges, ch.translation, ch.basmala, fetch, env.BUCKET);
   let spec: TextReelSpec;
   try {
     spec = parseTextReelSpec({
       text: "x", voice: vp.voice, arabicVoice: vp.arabicVoice, style: vp.style, speed: vp.speed, elevenModel: vp.elevenModel, pauseSec: vp.pauseSec,
       quran: { reciter: "ar.alafasy", translation: ch.translation, read: "tr", ranges: ch.ranges, ayahs },
     });
-  } catch (e) { return c.json({ error: "bad_request", detail: String((e as Error).message).slice(0, 200) }, 400); }
+  } catch (e) { return notVoiced(400, "bad_request", String((e as Error).message).slice(0, 200)); }
   let plans: TafsirPiece[][];
-  try { plans = await translationPlan(c.env, user.id, spec); } catch { return c.json({ error: "voice_not_ready" }, 409); }
-  const failed = await voicePieces(c.env, plans.flat(), spec);
-  if (failed) return c.json({ error: "voice_failed", detail: failed }, 502);
-  await traceVoice(c.env, user.id, b.projectId, vp);
-  await logEvent(c.env, user.id, "quran_translation_voice", { detail: { ayahs: ayahs.length, provider: vp.voice!.provider } });
+  try { plans = await translationPlan(env, userId, spec); } catch { return notVoiced(409, "voice_not_ready"); }
+  if (kept && !(await allKept(env, plans.flat()))) return notVoiced(409, "not_voiced");
+  const failed = await voicePieces(env, plans.flat(), spec);
+  if (failed) return notVoiced(502, "voice_failed", failed);
+  if (!kept) await logEvent(env, userId, "quran_translation_voice", { detail: { ayahs: ayahs.length, provider: vp.voice!.provider } });
   // One list to play: the pieces of each ayah, with the pause between ayahs after its last piece.
   const parts = await Promise.all(plans.flatMap((plan, i) => plan.map(async (p, k) => ({
-    url: await presign(c.env, p.key, "GET", 3600), pause: k < plan.length - 1 ? p.piece.pause : i < plans.length - 1 ? AYAH_PAUSE_SEC : 0, key: ayahs[i]!.key,
+    url: await presign(env, p.key, "GET", 3600), pause: k < plan.length - 1 ? p.piece.pause : i < plans.length - 1 ? AYAH_PAUSE_SEC : 0, key: ayahs[i]!.key,
   }))));
   const first = plans.flat()[0];
-  return c.json({ parts, rate: first ? restSpeed(first.provider, spec.elevenModel, spec.speed) : 1 });
-});
+  return { parts, rate: first ? restSpeed(first.provider, spec.elevenModel, spec.speed) : 1, narrator: vp };
+}
 
 /** Pause between ayahs when the page plays the translation (as AYAH_GAP_SEC in the reel). */
 const AYAH_PAUSE_SEC = 0.6;
@@ -1729,8 +1755,7 @@ export async function renderQuran(env: Env, user: UserRow, body: QuranRenderBody
   // аяты, остальные по его темпу), паузы, перевод голосом, аузу и тафсир. Счёт грубее страницы, поэтому с запасом.
   const maxSec = reelMaxSec(env, user0.id);
   if (maxSec) {
-    const measured = read === "tr" ? [] : await Promise.all(ayahs.slice(0, 12).map((a) => ayahSeconds(env, reciter, a.n).catch(() => null)));
-    const rec = read === "tr" ? 0 : atReciterPace(ayahs, measured).reduce((x, y) => x + y, 0);
+    const rec = read === "tr" ? 0 : await recitationSec(env, reciter, ayahs);
     const tr = read === "ar" ? 0 : ayahs.reduce((x, a) => x + (a.tr.trim() ? estimateSeconds(a.tr.trim(), spec.speed, spec.pauseSec) : 0), 0);
     const sec = rec + tr + ayahs.length * ayahGapFor(reciter, read) + (spec.quran!.istiadha ? 5 : 0)
       + (tafsir ? estimateSeconds(tafsirShown(tafsir), spec.speed, spec.pauseSec) + TAFSIR_GAP_SEC : 0);

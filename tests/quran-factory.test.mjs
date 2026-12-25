@@ -323,20 +323,26 @@ test("готовый «Пробный ролик» раскрывается пр
 
 test("пока пробный собирается, золото ползёт от «Чтец и вид» к «Пробному ролику» по настоящему ходу сборки (Mi 2026-12-24: «нужно сделать линию прогресса… чтобы полосочка ползла от галочки»)", () => {
   const tr = read("factory/trialreel.js"), css = read("factory/cycles.css");
-  assert.match(cyc, /<div class="road">\$\{lookStep\(c, M\)\}\$\{buildRun\}`/, "линия лежит между первой и второй отметкой");
+  assert.match(cyc, /<div class="road">\$\{lookStep\(c, M\)\}\$\{V\?\.steps\(c\) \?\? ""\}\$\{buildRun\}`\n    \+ \(t\.reel \? reelStep/, "линия лежит прямо перед пробным роликом");
   assert.match(cyc, /if \(el\.matches\("\.run"\)\) return;/, "новые слова шагов линию не сбрасывают");
   assert.match(cyc, /if \(c\.trial\?\.step === "build"\) grow\(\); else/, "пока идёт сборка, ход спрашивают раз в 5 секунд одним лёгким запросом");
   assert.match(cyc, /if \(t\.step !== c\.trial\.step\) return void look\(\);/, "собрался или упал — страница узнаёт всё остальное");
   // Линия стоит ровно от низа первой отметки до верха второй и сдвигается настолько, насколько ролик собран.
   const watched = [], node = (o = {}) => ({ style: {}, ...o }), rect = (top, bottom) => () => ({ top, bottom });
-  const { paintRun } = new Function("ResizeObserver", `${tr.slice(tr.indexOf("function placeRun("), tr.indexOf("const OPEN_MS")).replace("export ", "")} return { paintRun };`)(class { observe(x) { watched.push(x); } });
-  const run = node({ firstChild: node() }), row = {}, marks = [{ getBoundingClientRect: rect(110, 134) }, { getBoundingClientRect: rect(174, 198) }];
-  const road = { firstElementChild: row, querySelector: () => run, querySelectorAll: () => marks, getBoundingClientRect: rect(100, 300) }, bar = run.firstChild.style;
+  const { paintRun } = new Function("ResizeObserver", `${tr.slice(tr.indexOf("const before ="), tr.indexOf("const OPEN_MS")).replace("export ", "")} return { paintRun };`)(class { observe(x) { watched.push(x); } });
+  const row = (top, bottom) => ({ querySelector: () => ({ getBoundingClientRect: rect(top, bottom) }) }), look = row(110, 134);
+  const run = node({ firstChild: node(), nextElementSibling: row(174, 198) });
+  const road = { children: [look, run, run.nextElementSibling], querySelector: () => run, getBoundingClientRect: rect(100, 300) }, bar = run.firstChild.style;
   paintRun(road, { step: "new", progress: 0 }); assert.deepEqual([run.className, bar.transform, run.style.top, run.style.height], ["run", "", "34px", "40px"], "вид не одобрен — линии не видно");
   paintRun(road, { step: "build", progress: 0.42 }); assert.deepEqual([run.className, bar.transform, bar.transition], ["run live", "translateY(calc(-0.580 * (100% - 8px)))", ""]);
   paintRun(road, { step: "failed", progress: 0.42 }); assert.deepEqual([run.className, bar.transform], ["run bad", "translateY(calc(-0.580 * (100% - 8px)))"], "сборка упала — линия стоит, где остановилась");
   paintRun(road, { step: "ready", progress: 1 }); assert.deepEqual([run.className, bar.transform], ["run", "translateY(calc(0.000 * (100% - 8px)))"]);
-  assert.deepEqual(watched, [row], "за ростом первой строки следит один наблюдатель");
+  assert.deepEqual(watched, [look], "за ростом первой строки следит один наблюдатель");
+  // У треда с переводом перед роликом ещё «Перевод голосом» и «Тафсир голосом»: линия начинается от последнего из них и
+  // сдвигается, когда их раскрывают (Mi 2026-12-25).
+  const said = row(300, 324), run2 = node({ firstChild: node(), nextElementSibling: row(500, 524) });
+  watched.length = 0; paintRun({ children: [look, said, run2, run2.nextElementSibling], querySelector: () => run2, getBoundingClientRect: rect(100, 600) }, { step: "build", progress: 0 });
+  assert.deepEqual([run2.style.top, run2.style.height, watched], ["224px", "176px", [look, said]]);
   // Двигается только transform (speed.md), шаг в 5 секунд равен опросу; у кого движение выключено, линия стоит на месте.
   assert.match(css, /\.fzp \.run\.live b \{ transition: transform 5s linear; \}/);
   assert.match(css, /prefers-reduced-motion: reduce\) \{ \.fzp \.run\.live b::after \{ animation: none; \}[^}]*\.fzp \.run\.live b/);
@@ -573,4 +579,37 @@ test("«Тафсир» треда (Mi 2026-12-25): строка настроек
   // Арабское место: аят шрифтом мусхафа, строки книги обычным арабским; список переставляют за ручку, страница при этом стоит.
   assert.match(css, /\.fzp \.tb-s \.qa \{[^}]*KFGQPC/);
   assert.match(css, /\.grip \{[^}]*touch-action: none/);
+});
+
+test("«Перевод голосом» и «Тафсир голосом» (Mi 2026-12-25: «добавляешь недостающие шаги… Eleven Labs, голосом»): шаги есть только у копии с переводом, цена видна до запуска", async () => {
+  globalThis.addEventListener ??= () => {};
+  const { voicePart } = await import("../apps/worker/public/app/factory/voice.js");
+  const set = { tr: true, when: "end", by: "tts", tafsir: false, who: null }, c = (v = {}) => ({ settings: { voice: { ...set, ...v } } });
+  const view = { ...set, narrator: { voice: { provider: "elevenlabs", id: "s" } }, own: false, records: true, silent: false, topic: { at: "78:1", name: "Весть", place: "Ан-Наба 1–5" },
+    reel: { sec: 65, tr: { chars: 145, usd: 0.0116, kept: false }, tafsir: { chars: 681, usd: 0.054, kept: false, text: "Т", whole: true } }, thread: { topics: 100, texts: 17, usd: { tr: 2.1, tafsir: 1.02 } } };
+  const open = async (v) => {
+    const part = voicePart("c1", { api: async (path) => { if (path.endsWith("/voice") && v) return structuredClone({ ...view, ...v }); throw new Error("нет"); }, toast() {}, head: (mk, name, words) => `[${mk}|${name}|${words}]`, changed() {}, repaint() {} });
+    await new Promise((r) => setTimeout(r, 0));
+    return { part, words: (s) => [...part.steps(c(s)).matchAll(/\[([^\]]*)\]/g)].map((m) => m[1].replaceAll("\u00a0", " ")) };
+  };
+  assert.deepEqual((await open(null)).words(), ["done|Перевод голосом|диктор · после всех аятов", "|Тафсир голосом|выключен"], "пока бот не ответил, путь уже понятен");
+  const on = await open({ tafsir: true });
+  assert.deepEqual(on.words({ tafsir: true }), ["done|Перевод голосом|диктор · после всех аятов · ~1 цент", "done|Тафсир голосом|диктор · после перевода · ~5 центов"]);
+  assert.equal(on.part.launch().replaceAll("\u00a0", " "), " Диктор ElevenLabs: ~7 центов за первый ролик, ~$3,1 на все 100 тем.");
+  assert.equal((await open({ tr: false })).part.launch(), "", "диктор не читает — о деньгах не спрашиваем");
+  const free = await open({ by: "kuliev", reel: { ...view.reel, tr: { chars: 145, usd: 0, kept: true } }, thread: { ...view.thread, usd: { tr: 0, tafsir: 1 } } });
+  assert.deepEqual([free.words({ by: "kuliev" })[0], free.part.launch()], ["done|Перевод голосом|запись Кулиева · после всех аятов · бесплатно", ""]);
+  assert.match((await open({ narrator: { voice: null } })).words()[0], /^warn\|Перевод голосом\|выберите голос диктора/);
+  assert.match((await open({ tafsir: true, silent: true })).words({ tafsir: true })[1], /^warn\|Тафсир голосом\|тафсир в описании выключен/);
+  // У треда с одним чтением этих шагов нет, а «Сделать копию с переводом» есть; копия открывается сразу.
+  assert.match(cyc, /const voice = s\.voice \? voicePart\(id, /);
+  assert.match(cyc, /topics \? `<button type="button" class="li" id="copy">/);
+  assert.match(cyc, /api\(`\/factory\/cycles\/\$\{id\}\/copy`, \{ method: "POST", body: "\{\}" \}\);\n\s+HOME = null; nav\(`\?cycle=/);
+  assert.match(cyc, /if \(el\.dataset\.voice && was\.dataset\.voice\)/, "раскрытый шаг не закрывается, когда меняются слова пути");
+  // Голос одного треда не меняет общий.
+  const vs = read("voicesettings.js");
+  assert.match(vs, /const saved = own \? await own\.put\(b\) : await api\("\/text-reels\/voice-prefs"/);
+  assert.match(vs, /if \(!own\) cfg\.prefs = saved;/);
+  // «Озвучить» на странице вида и шаг треда — одна настройка.
+  assert.match(fz, /if \(v\) Object\.assign\(t, \{ read: v\.tr \? "both" : "ar", trWhen: v\.when, trVoice: v\.by \}\);/);
 });

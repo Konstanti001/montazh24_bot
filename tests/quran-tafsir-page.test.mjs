@@ -55,7 +55,7 @@ test("озвучил — дальше в предпросмотр с этим г
   assert.equal((js.match(/tafsirVoiceBody\(text, \{ projectId/g) || []).length, 1, "платное чтение — в одном месте, по «Озвучить»");
   assert.match(js, /const voicedKey = [^\n]*tfVoiceSlug\(\), sayKey\(text\), sayOf\(text\)\?\.say \|\| "", S\.tf\.vp\]/, "другой текст, пометки или голос — другая запись");
   const api = readFileSync(new URL("../apps/worker/src/api/quran.ts", import.meta.url), "utf8");
-  assert.match(api, /if \(b\.kept !== true\) await logEvent\(c\.env, user\.id, "quran_tafsir_voice"/, "тихая проверка не считается прослушиванием");
+  assert.match(api, /if \(b\.kept !== true\) await logEvent\(env, user\.id, "quran_tafsir_voice"/, "тихая проверка не считается прослушиванием");
 });
 
 test("библиотека (Mi 2026-12-19): перевод арабского тафсира ИИ переключателем, только у Mi, выжимка осталась", () => {

@@ -14,6 +14,10 @@ export { findQuotes } from "../lib/tafsir-quotes.ts";
 export { fetchAyahs, fetchTafsir, QuranError, sha16 } from "../lib/quran.ts";
 /** «Автомонтаж»: тред собирает ролик тем же кодом, что страница «Reels Коран» по кнопке «Смонтировать». */
 export { renderQuran } from "../api/quran.ts";
+/** «Перевод и тафсир голосом» треда: тот же диктор и те же записи, что на странице «Reels Коран», и голос «Настройки голоса». */
+export { recitationSec, voiceTafsir, voiceTranslation, type NotVoiced, type Voiced } from "../api/quran.ts";
+export { loadVoicePrefs } from "../api/text-reels.ts";
+export { elevenPlan, planErrorText } from "../lib/eleven-plan.ts";
 export { arHadith, namedHadiths, sahihHadiths } from "../lib/hadith.ts";
 export { hmacSha256, safeEqual, toHex } from "../lib/crypto.ts";
 export { webLinkTo, webOwner, webPassFromLink, webPassUser } from "../lib/webpass.ts";

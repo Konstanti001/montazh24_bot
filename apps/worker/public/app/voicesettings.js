@@ -54,8 +54,10 @@ export function closeVoiceSettings() { if (!current) return false; current.close
 /**
  * Open the sheet. `api(path, opts)` and `toast(msg)` come from the page; `prefs` is the page's current choice
  * (defaults to the saved one); `language` is the language of the preview phrase. `onSave(prefs, cfg)` gets the saved settings.
+ * `own` — the voice of one thread of «Контент-завод» (Mi 2026-12-25), not of all reels: its words (`intro`, `done`, `saved`)
+ * and `put(prefs)` that keeps it there.
  */
-export async function openVoiceSettings({ api, toast, cfg, prefs, language = "ru", onSave, onClose } = {}) {
+export async function openVoiceSettings({ api, toast, cfg, prefs, language = "ru", onSave, onClose, own } = {}) {
   if (current) return;
   if (!cfg) cfg = await api("/text-reels/config");
   const st = { ...fillPrefs(cfg, prefs || cfg.prefs), vFilter: "all", vProv: "all", lang: language };
@@ -66,7 +68,7 @@ export async function openVoiceSettings({ api, toast, cfg, prefs, language = "ru
   sheet.innerHTML = `
     <div class="sheetbox">
       <div class="sheethead"><button type="button" class="secondary" data-close>← Назад</button><b>🎙 Настройка голоса</b></div>
-      <p class="muted">Выберите голос один раз. Он читает ролики «Текст или аудио → Reels» и тафсир в «Коран → Reels». Всё сохраняется само.</p>
+      <p class="muted">${own?.intro ?? "Выберите голос один раз. Он читает ролики «Текст или аудио → Reels» и тафсир в «Коран → Reels». Всё сохраняется само."}</p>
       <div class="vs-chips" data-filter>
         <button type="button" data-v="all" class="on">Все</button>
         <button type="button" data-v="male">Мужские</button>
@@ -127,7 +129,7 @@ export async function openVoiceSettings({ api, toast, cfg, prefs, language = "ru
         <div data-ownlist></div>
       </details>
       <!-- Mi 2026-12-11: явная кнопка «Сохранить» (изменения и так сохраняются сами, кнопка дожидается сохранения и закрывает). -->
-      <div class="vs-saved"><button type="button" class="primary" data-done>Сохранить для всех роликов</button><small data-saved aria-live="polite"></small></div>
+      <div class="vs-saved"><button type="button" class="primary" data-done>${own?.done ?? "Сохранить для всех роликов"}</button><small data-saved aria-live="polite"></small></div>
     </div>`;
   const q = (s) => sheet.querySelector(s);
   const k = (name) => q(`[data-k="${name}"]`);
@@ -338,7 +340,7 @@ export async function openVoiceSettings({ api, toast, cfg, prefs, language = "ru
     btn.disabled = false;
     if (sent === null) return; // not saved: the line says why, the sheet stays open
     mark("✓ Сохранено");
-    toast("Голос сохранён: он читает все ролики");
+    toast(own?.saved ?? "Голос сохранён: он читает все ролики");
     close();
   };
   // Like the subtitle style: every change is saved by itself a moment later (and when the sheet closes).
@@ -357,8 +359,8 @@ export async function openVoiceSettings({ api, toast, cfg, prefs, language = "ru
     sent = json;
     mark("Сохраняю…");
     try {
-      const saved = await api("/text-reels/voice-prefs", { method: "PUT", body: json });
-      cfg.prefs = saved;
+      const saved = own ? await own.put(b) : await api("/text-reels/voice-prefs", { method: "PUT", body: json });
+      if (!own) cfg.prefs = saved;
       onSave?.(fillPrefs(cfg, saved), cfg);
       mark("✓ Сохранено");
     } catch (e) { sent = null; mark("Не сохранилось, попробую при следующем изменении"); toast(e.message); }

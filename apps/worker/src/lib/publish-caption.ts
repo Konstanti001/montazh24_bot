@@ -185,15 +185,16 @@ export function postValues(job: ReelJob, src: LinkSource, site: string | null = 
     const q = quranOf(job);
     if (!q?.ayahs?.length) return null;
     const own = reelAyahs(q.ayahs), at = places(own);
-    // What the narrator says («Текст для диктора»), without its marks: a number of someone else's list is not in it.
-    const tafsir = q.tafsir?.text ? tafsirShown(q.tafsir) : "";
+    const thread = threadPost(job), topic = reelTafsir(job);
+    // What the narrator says («Текст для диктора»), without its marks: a number of someone else's list is not in it. In a
+    // thread's reel he reads the very tafsir that stands in the description by itself («Тафсир голосом», Mi 2026-12-25).
+    const tafsir = q.tafsir?.text && !thread ? tafsirShown(q.tafsir) : "";
     // Without a tafsir the ayahs speak for themselves: their translation as the source gives it, whole or not at all.
     const tr = own.map((a) => (a.tr ?? "").trim()).filter(Boolean).join(" ");
     const thought = /[а-яё]/i.test(tafsir) ? phraseOf(tafsir) : /[а-яё]/i.test(tr) && tr.length <= TR_MAX ? quoted(tr) : "";
 
     const named = q.read !== "tr" ? shownReciter(reciterOf(q, job.reciter_now)) : "";
-    const book = q.tafsir?.slug ? QURAN_TAFSIRS[q.tafsir.slug as QuranTafsir]?.title.replace(/\s*\(.*\)$/, "") : undefined;
-    const thread = threadPost(job), topic = reelTafsir(job);
+    const book = q.tafsir?.slug && !thread ? QURAN_TAFSIRS[q.tafsir.slug as QuranTafsir]?.title.replace(/\s*\(.*\)$/, "") : undefined;
     // The page of sources of a thread's reel holds what stands under the reel now, not what it was built with.
     const names = thread ? topicBookNames(topic?.sources ?? []) : q.books ?? [];
     const books = names.length ? `По тафсирам: ${names.slice(0, 4).join(", ")}${names.length > 4 ? " и другие" : ""}`
@@ -202,7 +203,7 @@ export function postValues(job: ReelJob, src: LinkSource, site: string | null = 
     return {
       "сура": placeName(own), "мысль": thought, "тафсир": topic?.text ?? "", "источники": isDalilId(q.dalil) && (!thread || topic?.sources.length) ? dalilLink(q.dalil, src) : "", "чтец": named, "книги": books,
       "сайт": site ?? reelsLink(src), "бот": reelsLink(src),
-      "хэштеги": ["#Коран", ...(tafsir || topic ? ["#Тафсир"] : []), surahTag(at[0]!.n), "#Ислам"].join(" "),
+      "хэштеги": ["#Коран", ...(q.tafsir?.text || topic ? ["#Тафсир"] : []), surahTag(at[0]!.n), "#Ислам"].join(" "),
       "название треда": thread?.name ?? "",
       "тема": (thread?.theme || themeName(q, q.ayahs, own)).replace(/\s+/g, " ").trim(),
       // For a title each part stands by itself; the ayahs of several surahs would not say whose they are.
