@@ -94,6 +94,8 @@ tg setChatMenuButton "$TG/setChatMenuButton" -H 'Content-Type: application/json'
   -d "{\"menu_button\":{\"type\":\"web_app\",\"text\":\"Монтажёр\",\"web_app\":{\"url\":\"${PUBLIC_URL}/app/\"}}}"
 tg setMyCommands "$TG/setMyCommands" -H 'Content-Type: application/json' \
   -d '{"commands":[{"command":"start","description":"Начать"},{"command":"balance","description":"Сколько роликов осталось"}]}'
+# Окно «Что умеет этот бот?» под картинкой (Mi 2026-12-25). Картинку ставит только владелец в BotFather, текст её не трогает.
+tg setMyDescription "$TG/setMyDescription" --data-urlencode "description=$(cat ../../scripts/bot-description.txt)"
 
 # Публикация в соцсети: адреса, которые владелец вписывает в Google Cloud, Pinterest и Meta (redirect URI).
 echo "OAuth redirect: ${PUBLIC_URL}/oauth/youtube/callback ${PUBLIC_URL}/oauth/pinterest/callback ${PUBLIC_URL}/oauth/instagram/callback  privacy: ${PUBLIC_URL}/privacy/"
