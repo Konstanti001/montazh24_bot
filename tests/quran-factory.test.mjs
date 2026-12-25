@@ -489,9 +489,10 @@ test("пост завода без своих кадров идёт с кадр�
   assert.doesNotMatch(src, /page\.setPicked\(/);
 });
 
-test("главная (Mi 2026-12-20): «Видео» и «Текст» скрыты для всех", () => {
-  const home = read("index.html");
-  assert.match(home, /<button class="tile wide hidden" data-go="video"/);
+test("главная: «Видео» видна только владельцу (Mi 2026-12-25), «Текст» скрыт для всех (Mi 2026-12-20)", () => {
+  const home = read("index.html"), app = read("app.js");
+  assert.match(home, /<button id="tileVideo" class="tile wide hidden" data-go="video"/, "плитка скрыта, пока сервер не сказал, что это владелец");
+  assert.match(app, /\$\("tileVideo"\)\.classList\.toggle\("hidden", !me\.videoReels\);/);
   assert.match(home, /<button id="tileText" class="tile wide soon hidden" data-go="text"/);
   assert.ok(!existsSync(new URL("../apps/worker/public/app/veil.js", import.meta.url)), "ткань убрана по слову Mi");
 });

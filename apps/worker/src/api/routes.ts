@@ -85,6 +85,8 @@ api.get("/me", async (c) => {
   return c.json({
     id: u.id, firstName: u.first_name, quota: quota(c.env, u), isAdmin: isAdmin(c.env, u.id), broll: Boolean(c.env.PIXABAY_API_KEY || c.env.PEXELS_API_KEY), stockSources: stockKeys(c.env), voices: Boolean(c.env.OPENAI_API_KEY),
     textReels: textReelsEnabled(c.env, u.id), quran: quranEnabled(c.env, u.id),
+    // «Видео → Reels» (Mi 2026-12-25: «открыть для администратора, для меня»): плитка на главной, только владельцу.
+    videoReels: isOwner(c.env, u.id),
     // «Контент-завод» (Mi 2026-12-20: «должна быть интеграция в боте»): плитка на главной, только владельцу.
     factory: isOwner(c.env, u.id),
     // «Настройки → Публикации» (Mi 2026-12-22): соцсети и очередь, там же, где открыта публикация.

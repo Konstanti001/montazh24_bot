@@ -353,6 +353,7 @@ test("вход: /zavod открывает раздел кнопкой в Telegra
   assert.match(handlers, /if \(kind === "fz"\) \{[\s\S]*?zavodWebMessage\(env, cq\.from\.id\)/);
   const routes = readFileSync(new URL("../src/api/routes.ts", import.meta.url), "utf8");
   assert.match(routes, /factory: isOwner\(c\.env, u\.id\),/, "плитка на главной только владельцу");
+  assert.match(routes, /videoReels: isOwner\(c\.env, u\.id\),/, "«Видео → Reels» на главной только владельцу");
 });
 
 test("«Чтение по руку»: пост — только чтение руку, без ИИ; совсем короткий ролик получает ≈30 секунд смысла (Mi 2026-12-20)", async () => {
