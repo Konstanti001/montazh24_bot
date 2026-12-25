@@ -42,3 +42,24 @@ test("сборка идёт по шагам, у которых есть текс
     for (const k of build.matchAll(/^\s+([a-z]+): \{ run:/gm)) assert.ok(p.steps.includes(k[1]), k[1]);
   }
 });
+
+test("Видео: сборка идёт по настоящим процентам, её можно отменить, готовый ролик играет в приложении (2026-12-25)", () => {
+  const html = read("index.html"), js = read("app.js"), css = read("acc.css");
+  const routes = readFileSync(new URL("../apps/worker/src/api/routes.ts", import.meta.url), "utf8");
+  // Сервер отдаёт долю сделанной работы, страница ведёт по ней линию и пишет процент.
+  assert.match(routes, /status: cancelled \? "cancelled" : job\.status, progress: job\.progress \?\? null/);
+  assert.match(js, /Number\(j\.progress\)/);
+  // Линия растёт сдвигом, а не шириной, и без вечной анимации фона (speed.md).
+  assert.match(css, /#progress\.line #bar \{[^}]*transform: scaleX\(var\(--bar-p, 0\)\)[^}]*animation: none/);
+  assert.match(css, /@property --bar-p \{[^}]*inherits: false/);
+  assert.doesNotMatch(js, /\$\("bar"\)\.style\.width/);
+  // «Отменить сборку» на месте и зовёт сервер; отменённое видео второй раз не загружается.
+  assert.match(html, /id="vCancel"[^>]*>Отменить сборку</);
+  assert.match(js, /api\(`\/jobs\/\$\{b\.jobId\}\/cancel`, \{ method: "POST" \}\)/);
+  assert.match(js, /fresh: true/);
+  // Готовый ролик и ▶ в проектах открываются внутри приложения; проигрыватель грузится только по надобности.
+  assert.match(js, /const viewer = \(\) => import\("\.\/mediaviewer\.js\?v=\w+"\)/);
+  assert.doesNotMatch(js, /^import[^\n]*mediaviewer/m);
+  assert.match(js, /mountPlayer\(box, \{ url/);
+  assert.match(js, /openViewer\(\{ list: \(\) => \[\{ url, type: "video" \}\]/);
+});

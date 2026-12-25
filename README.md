@@ -141,6 +141,8 @@ npx wrangler d1 execute montazher --remote --command \
 ```bash
 npm test                         # тесты схемы, монтажа (без видео) и проверки initData
 cd media-engine && node test/e2e.ts   # настоящий монтаж тестового клипа через ffmpeg, кадры в test/out/
+cd media-engine && node test/sync-e2e.ts   # после вырезки сотни пауз звук не уходит от картинки
+node tests/stand/video.ts        # страница «Видео → Reels» в браузере: http://localhost:8768/app/
 cd apps/worker && cp .dev.vars.example .dev.vars
 npx wrangler d1 migrations apply montazher --local
 npx wrangler dev --enable-containers=false   # бот, API и Mini App без контейнера

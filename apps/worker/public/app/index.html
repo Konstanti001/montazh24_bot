@@ -16,7 +16,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black" />
   <!-- Скрипты главной грузятся сразу, а не по цепочке (app.js → его модули → logostyle.js): два круга по сети меньше
        (Mi 2026-12-21: «грузится по 2–3 секунды»). Тест module-versions.test.mjs сверяет список с импортами. -->
-  <link rel="modulepreload" href="./app.js?v=20261225video" />
+  <link rel="modulepreload" href="./app.js?v=20261225vid2" />
   <link rel="modulepreload" href="./webpass.js" />
   <link rel="modulepreload" href="./voicesettings.js" />
   <link rel="modulepreload" href="./accordion.js" />
@@ -44,7 +44,7 @@
   <link rel="stylesheet" class="logofont" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=Marck+Script&amp;family=Ruslan+Display&amp;family=Lobster&amp;family=Press+Start+2P&amp;family=Rubik+Wet+Paint&amp;family=Rubik+Glitch&amp;family=Bad+Script&amp;family=Rubik+Moonrocks&amp;family=Russo+One&amp;family=Yeseva+One&amp;text=%D0%A4%D0%B8%D1%80%D0%B4%D0%B0%D1%83%D1%81%20%D0%A1%D1%82%D1%83%D0%B4%D0%B8%D0%BE&amp;display=swap" />
   <link rel="stylesheet" class="logofont" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=Reem+Kufi+Fun&amp;family=Aref+Ruqaa&amp;family=Lalezar&amp;family=Rakkas&amp;family=Jomhuria&amp;family=Lemonada&amp;family=Marhey&amp;family=Blaka&amp;family=Katibeh&amp;family=Badeen+Display&amp;text=%D9%81%D8%B1%D8%AF%D9%88%D8%B3%20%D8%B3%D8%AA%D9%88%D8%AF%D9%8A%D9%88&amp;display=swap" />
   <link rel="stylesheet" href="./styles.css" />
-  <link rel="stylesheet" href="./acc.css?v=20261216r" />
+  <link rel="stylesheet" href="./acc.css?v=20261225vid" />
 </head>
 <body>
   <main>
@@ -271,7 +271,12 @@
       <section class="bfoot">
         <div class="bdone"><div class="bdone-h">Что будет сделано</div><div id="vSummary" class="bchips"></div></div>
         <button id="go" class="primary bgo" type="button">Собрать ролик</button>
-        <div id="progress" class="hidden"><div class="bar"><div id="bar"></div></div><div id="status" class="muted"></div></div>
+        <!-- Линия сборки идёт по настоящей работе сборщика (проценты присылает контейнер); растёт сдвигом, без перекладки страницы. -->
+        <div id="progress" class="hidden line"><div class="bar"><div id="bar"></div></div><div id="status" class="muted"></div></div>
+        <!-- «Отменить сборку», как в «Reels Коран» (Mi 2026-12-21): видна, пока ролик собирается; попытка возвращается. -->
+        <button id="vCancel" class="bcancel hidden" type="button">Отменить сборку</button>
+        <!-- Готовый ролик играет прямо здесь (общий проигрыватель mediaviewer.js), а не в браузере снаружи. -->
+        <div id="vPlayer" class="bplayer hidden"></div>
         <div id="saveRow" class="hidden">
           <button id="download" class="primary" type="button">⬇️ Скачать на телефон</button>
           <button id="sendChat" class="secondary" type="button">📩 Прислать в чат с ботом</button>
@@ -352,6 +357,6 @@
     </div>
   </div>
   <div id="busy" class="busy hidden" role="alertdialog" aria-live="assertive"><div class="busybox"><div class="spinner"></div><div id="busyText">Загружаю…</div></div></div>
-  <script type="module" src="./app.js?v=20261225video"></script>
+  <script type="module" src="./app.js?v=20261225vid2"></script>
 </body>
 </html>

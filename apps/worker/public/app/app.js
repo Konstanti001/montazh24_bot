@@ -176,7 +176,7 @@ function putWithProgress(url, file, onProgress) {
 /** Each stage has its colour: upload blue, uploaded orange, editing purple (moving), done green, error red. */
 function setProgress(frac, text, stage = "upload") {
   $("progress").classList.remove("hidden");
-  $("bar").style.width = `${Math.round(frac * 100)}%`;
+  $("bar").style.setProperty("--bar-p", String(Math.max(0, Math.min(1, frac))));
   $("bar").className = stage === "upload" ? "" : `st-${stage}`;
   $("status").textContent = text;
 }
@@ -189,42 +189,59 @@ async function go() {
   if (typeof music === "string") return toast(music);
   $("go").disabled = true;
   $("saveRow").classList.add("hidden");
+  hidePlayer();
   savePrefs(false);
   acc.start(); acc.show(0);
   let ok = false;
+  state.build = null;
   try {
-    let projectId;
+    let projectId, title = state.reuse?.title;
+    const rerender = Boolean(state.reuse && !state.reuse.fresh);
     if (state.reuse) {
       // Re-render from the kept working copy: nothing to upload.
       projectId = state.reuse.projectId;
-      setProgress(0.5, "♻️ Беру сохранённое видео, загружать не нужно…", "uploaded");
+      setProgress(LINE.upload, "♻️ Беру сохранённое видео, загружать не нужно…", "uploaded");
     } else {
       const name = $("vname").value.trim() || state.file.name.replace(/\.[^.]+$/, "");
       const up = await api("/uploads", { method: "POST", body: JSON.stringify({ size: state.file.size, title: name }) });
-      projectId = up.projectId;
+      projectId = up.projectId; title = name;
       setProgress(0, "⬆️ Загружаю видео… 0%");
       await putWithProgress(up.uploadUrl, state.file, (f) => f < 1
-        ? setProgress(f * 0.5, `⬆️ Загружаю видео… ${Math.round(f * 100)}%`)
-        : setProgress(0.5, "📦 Видео загружено. Сохраняю и ставлю в очередь…", "uploaded"));
-      setProgress(0.5, "📦 Видео загружено. Ставлю в очередь…", "uploaded");
+        ? setProgress(f * LINE.upload, `⬆️ Загружаю видео… ${Math.round(f * 100)}%`)
+        : setProgress(LINE.upload, "📦 Видео загружено. Сохраняю и ставлю в очередь…", "uploaded"));
+      setProgress(LINE.upload, "📦 Видео загружено. Ставлю в очередь…", "uploaded");
       clearFile();
       $("vname").value = "";
     }
-    const body = { titleText: $("titleOn").checked ? $("title").value : "", format: state.format, loop: $("loop").checked, rerender: Boolean(state.reuse), myMusic: music, cleanVoice: $("cleanVoice").checked,
+    const body = { titleText: $("titleOn").checked ? $("title").value : "", format: state.format, loop: $("loop").checked, rerender, myMusic: music, cleanVoice: $("cleanVoice").checked,
       look: readLook(), extras: readExtras(),
       speech: readSpeech(), motion: readMotion(), subtitles: readSubs(), cuts: readCuts(), textStyle: subStyle() };
     if (state.selected?.startsWith("p:")) body.presetId = state.selected.slice(2);
     else if (state.selected?.startsWith("s:")) body.brandbookId = state.selected.slice(2);
     else body.brandbook = state.brandbook;
     const { jobId } = await api(`/projects/${projectId}/render`, { method: "POST", body: JSON.stringify(body) });
-    setProgress(0.55, STATUS.queued, "uploaded");
+    setProgress(LINE.queued, STATUS.queued, "uploaded");
     acc.show(1);
-    await poll(jobId);
-    ok = true;
+    state.build = { jobId, cancelled: false };
+    $("vCancel").disabled = false;
+    $("vCancel").classList.remove("hidden");
+    ok = await poll(jobId);
+    if (ok && state.reuse?.fresh) state.reuse.fresh = false; // ролик готов: следующая сборка этого видео — уже пересборка
+    if (!ok) {
+      // Отменили, чтобы что-то поправить: видео уже на сервере, второй раз его не загружаем.
+      $("progress").classList.add("hidden");
+      state.reuse = { projectId, title: title || "ролик", fresh: true };
+      $("fileLabel").textContent = `🎞 «${state.reuse.title}» уже загружено. Нажмите, чтобы выбрать другое видео`;
+      $("vname").closest("label").classList.add("hidden");
+      sums();
+      toast("Сборка отменена, попытка не списана. Поправьте что нужно и соберите снова: видео загружать не придётся.");
+    }
   } catch (e) {
     toast(e.message);
     setProgress(1, `😔 ${e.message}`, "error");
   } finally {
+    state.build = null;
+    $("vCancel").classList.add("hidden");
     acc.end(ok);
     $("go").disabled = false;
     loadProjects();
@@ -232,24 +249,72 @@ async function go() {
   }
 }
 
+/**
+ * Доли линии сборки: загрузка видео с телефона, очередь, запуск сборщика, дальше сама сборка. Сборщик присылает, какая
+ * доля работы сделана (`progress` 0…1: скачал, распознал речь, подготовил, смонтировал столько-то секунд), и линия идёт по
+ * ней, а не стоит на «80%» до конца. Назад линия не ходит.
+ */
+const LINE = { upload: 0.25, queued: 0.27, starting: 0.3 };
+
+/** Опрашивает сборку до конца. `true`: ролик готов; `false`: сборку отменили (здесь или с другого устройства). */
 async function poll(jobId) {
-  const steps = { queued: 0.55, starting: 0.6, transcribing: 0.7, rendering: 0.8, uploading: 0.95, done: 1 };
+  let line = LINE.queued;
   for (let i = 0; i < 600; i++) {
     const j = await api(`/jobs/${jobId}`);
+    if (j.status === "cancelled" || state.build?.cancelled) return false;
     const stage = j.status === "done" ? "done" : j.status === "queued" ? "uploaded" : "work";
-    setProgress(steps[j.status] ?? 0.6, STATUS[j.status] || j.status, stage);
+    const p = Number(j.progress) > 0 ? Math.min(1, Number(j.progress)) : 0;
+    line = j.status === "done" ? 1 : Math.max(line, j.status === "queued" ? LINE.queued : LINE.starting + (0.99 - LINE.starting) * p);
+    const pct = p > 0 && j.status !== "done" && j.status !== "queued" ? ` ${Math.round(p * 100)}%` : "";
+    setProgress(line, (STATUS[j.status] || j.status) + pct, stage);
     // Text, picture and sound are one stage on the server: the thread walks through them, then stays on the last step.
     if (j.status === "rendering") acc.show(Math.min(Math.max(acc.at + 1, 2), 4));
     else if (j.status === "uploading") acc.show(4);
     else if (j.status === "done") acc.show(0, true);
     if (j.status === "done") {
+      $("vCancel").classList.add("hidden");
       state.doneJob = jobId; bindSaveButtons(api, () => state.doneJob, j.file, j.buildSec); $("saveRow").classList.remove("hidden");
       $("status").textContent = "🎉 Готово! Ролик также отправлен вам в чат с ботом.";
-      return;
+      if (j.downloadUrl) showPlayer(j.downloadUrl, j.durationSec);
+      return true;
     }
     if (j.status === "error") throw new Error("Монтаж не удался, попытка не списана. Попробуйте ещё раз.");
     await new Promise((r) => setTimeout(r, 3000));
   }
+  throw new Error("Сборка идёт слишком долго. Ролик придёт в чат с ботом, когда будет готов.");
+}
+
+/** «Отменить сборку»: сервер останавливает сборщик и возвращает попытку. Ролик успел собраться — отмены нет, опрос покажет его. */
+async function cancelBuild() {
+  const b = state.build, btn = $("vCancel");
+  if (!b || btn.disabled) return;
+  btn.disabled = true;
+  try {
+    const r = await api(`/jobs/${b.jobId}/cancel`, { method: "POST" });
+    if (r.ok) b.cancelled = true;
+  } catch (e) { toast(e.message); btn.disabled = false; }
+}
+
+// Общий проигрыватель грузится, только когда есть что играть: главной он не нужен.
+const viewer = () => import("./mediaviewer.js?v=20261224post");
+
+/** Готовый ролик играет прямо под линией сборки: тап ставит на паузу, кнопка в углу открывает на весь экран. */
+async function showPlayer(url, sec) {
+  const box = $("vPlayer");
+  try {
+    const { mountPlayer } = await viewer();
+    const [w, h] = state.format.split(":").map(Number);
+    box.style.aspectRatio = `${w} / ${h}`;
+    box.classList.remove("hidden");
+    mountPlayer(box, { url, sec: Number(sec) || 0 });
+    box.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  } catch (e) { console.warn("player", e); box.classList.add("hidden"); }
+}
+function hidePlayer() {
+  const box = $("vPlayer");
+  box.querySelector("video")?.pause();
+  box.classList.add("hidden");
+  box.innerHTML = "";
 }
 
 // ---------- effects ----------
@@ -392,7 +457,7 @@ function sums() {
     on("broll") && !$("brollFx").classList.contains("hidden") && "вставки", on("motion") && "моушн"];
   const sound = [on("cutOn") && "без пауз", on("cleanVoice") && "чистый голос", on("useMusic") && $("myTrack").value && "музыка", on("sfx") && "звуки"];
   const card = $("presets").querySelector(".card.selected .t");
-  $("sumFile").textContent = state.reuse ? `Пересборка «${state.reuse.title}»` : state.file ? state.file.name : "Файл не выбран";
+  $("sumFile").textContent = state.reuse ? (state.reuse.fresh ? `«${state.reuse.title}» загружено` : `Пересборка «${state.reuse.title}»`) : state.file ? state.file.name : "Файл не выбран";
   $("sumStyle").textContent = card ? card.textContent.replace(/^\S+\s/, "") : "…";
   $("sumText").textContent = sumLine(text, "Без текста");
   $("sumPic").textContent = sumLine(pic, "Как снято");
@@ -434,7 +499,7 @@ function savePrefsSoon() { clearTimeout(saveTimer); saveTimer = setTimeout(() =>
 function savePrefs(leaving) {
   clearTimeout(saveTimer);
   // A rebuild shows the settings of that video: they are not the user's usual choice.
-  if (!state.prefsReady || state.reuse || nav.view !== "vCreate") return;
+  if (!state.prefsReady || (state.reuse && !state.reuse.fresh) || nav.view !== "vCreate") return;
   const video = collectPrefs();
   const body = JSON.stringify({ video });
   if (body === state.savedPrefs) return;
@@ -665,6 +730,7 @@ function showView(id, { push = true } = {}) {
   if (push && nav.view !== id) nav.stack.push(nav.view);
   nav.view = id;
   for (const v of document.querySelectorAll(".view")) v.classList.toggle("hidden", v.id !== id);
+  if (id !== "vCreate") $("vPlayer").querySelector("video")?.pause(); // ушли со страницы: готовый ролик не звучит за экраном
   if (TABS.includes(id)) { nav.tab = id; nav.stack = []; }
   for (const b of document.querySelectorAll("#tabbar button")) b.classList.toggle("on", b.dataset.tab === nav.tab);
   window.scrollTo(0, 0);
@@ -1052,7 +1118,12 @@ async function openJobFile(jobId, which) {
   try {
     const d = await api(`/jobs/${jobId}`);
     const url = which === "before" ? d.sourceUrl : d.downloadUrl;
-    if (url) openOutside(url); else toast("Файл уже недоступен");
+    if (!url) return toast("Файл уже недоступен");
+    // Ролик открывается в общем просмотрщике внутри приложения: закрыл — звук остановился, из Telegram не выбрасывает.
+    try {
+      const { openViewer } = await viewer();
+      openViewer({ list: () => [{ url, type: "video" }], key: (x) => x.url });
+    } catch { openOutside(url); }
   } catch (e) { toast(e.message); }
 }
 
@@ -1401,6 +1472,7 @@ async function init() {
   for (const b of document.querySelectorAll("#formats button")) b.onclick = () => pickFormat(b.dataset.f);
   $("file").onchange = () => { state.file = $("file").files[0] || null; if (state.file) { state.reuse = null; $("vname").closest("label").classList.remove("hidden"); } $("fileLabel").textContent = state.file ? `🎞 ${state.file.name} (${(state.file.size / 1048576).toFixed(1)} МБ)` : "📁 Выбрать видео"; sums(); };
   $("go").onclick = go;
+  $("vCancel").onclick = cancelBuild;
   bindTune();
   bindMusic();
   bindEffects();
