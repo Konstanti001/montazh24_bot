@@ -1,5 +1,5 @@
 import {
-  arabicWords, AYAH_AUDIO_BITRATES, ayahAudioUrl, globalAyah, isOwnReciter, istiadhaUrls, isQfOnlyReciter, QF_WORD_RECITERS, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, HADITH_TAFSIR, tafsirLang, stripBasmala, SURAH_AYAHS, tafsirPieces, tafsirSaid,
+  arabicWords, AYAH_AUDIO_BITRATES, ayahAudioUrl, basmalaBefore, globalAyah, isOwnReciter, istiadhaUrls, isQfOnlyReciter, QF_WORD_RECITERS, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, HADITH_TAFSIR, tafsirLang, stripBasmala, SURAH_AYAHS, tafsirPieces, tafsirSaid,
   type QuranReciter, isQuoteBook, type QuoteBookId,
   elevenTakesSpeed, type ElevenModel, type ApiTtsProvider, type Piece, type QuranAyah, type QuranRange, type QuranTafsir, type QuranTranslation, type TextReelSpec, type VoiceRef,
   withoutPageMarks, dalilLink, isDalilId, reelsLink, type LinkSource,
@@ -101,7 +101,7 @@ async function surahText(f: Fetcher, store: Store | undefined, edition: string, 
 /**
  * The chosen ayahs from the source, exactly as it gives them: the Arabic (Uthmani) text and the translation.
  * Only the basmala the source puts in front of ayah 1 is taken off (it is a separate line, see stripBasmala).
- * With `basmala`, the basmala (1:1) goes first, unless the reel starts with al-Fatiha or at-Tawba.
+ * With `basmala`, the basmala (1:1) goes first when the reel begins a surah (`basmalaBefore`).
  * Whole surahs are fetched and kept in the shared base (`store`), so changing the ayahs asks the source nothing.
  */
 export async function fetchAyahs(ranges: QuranRange[], translation: QuranTranslation, basmala: boolean, f: Fetcher = fetch, store?: Store): Promise<QuranAyah[]> {
@@ -120,10 +120,11 @@ export async function fetchAyahs(ranges: QuranRange[], translation: QuranTransla
   // Every surah text needed is read at the same time (from the shared base), not one after another.
   const first = ranges[0]!;
   const surahs = new Set(ranges.map((r) => r.surah));
-  if (basmala && first.surah !== 1 && first.surah !== 9) surahs.add(1);
+  const opens = basmala && basmalaBefore(first);
+  if (opens) surahs.add(1);
   await Promise.all([...surahs].flatMap((s) => [get("quran-uthmani", s), ...(translation === "none" ? [] : [get(translation, s)])]));
   const out: QuranAyah[] = [];
-  if (basmala && first.surah !== 1 && first.surah !== 9) {
+  if (opens) {
     const b = await one(1, 1);
     if (!b.ar) throw new QuranError("source_failed", 502, "basmala");
     out.push({ key: "1:1", n: 1, ar: b.ar, tr: b.tr });

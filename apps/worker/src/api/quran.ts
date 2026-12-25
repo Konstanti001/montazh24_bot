@@ -4,7 +4,7 @@ import {
   EVERYAYAH_FOLDERS, parseQuranPrefs, newcomerDefaults, withUserPinFrames, checkRanges, MAX_QURAN_AYAHS, QURAN_REEL_MAX_SEC, QURAN_REEL_SLACK, parseTextReelSpec, patchBrandbook, arabicWords, qfWordTimes, isQfOnlyReciter, QF_WORD_RECITERS, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, tafsirLang, themesFor, quranEstimateSec, SENTENCE_WORDS, splitUnit, type JoinedMember, mergeJoinedAyahs, previewTimeline, bareArabic, kulievAudioUrl,
   SHOT_TRANSITIONS, QURAN_TRANSITIONS, PICTURE_GRADES, SHOT_FITS, SLOW_MOTIONS, STOCK_THEMES, SURAH_AYAHS, SURAH_NAMES, PHOTO_MOTIONS, globalAyah,
   frameBars, frameSize,
-  ourRecTitle, type Brandbook, type QuranAyah, type QuranReciter, type QuranTafsir, type QuranTranslation, type TextReelSpec, type TextStyle,
+  basmalaBefore, ourRecTitle, type Brandbook, type QuranAyah, type QuranReciter, type QuranTafsir, type QuranTranslation, type TextReelSpec, type TextStyle,
 } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { autoPickFor, cleanTitle, consumeRender, isAdmin, isOwner, quranExtras, readUiPrefs, tafsirLib, type UserRow } from "../lib/db.ts";
@@ -1620,7 +1620,7 @@ export async function renderQuran(env: Env, user: UserRow, body: QuranRenderBody
   const reciterTitle = rec ? { ru: rec.ru, ar: rec.ar } : await ownReciterTitle(env, reciter);
   if (isRecReciter(reciter)) {
     if (!rec) return answer({ error: "bad_reciter", detail: "Этой записи нет в «Кто читает»: выберите другого чтеца." }, 400);
-    const need = rangeKeys(ch.ranges).concat(ch.basmala && ch.ranges[0]!.surah !== 1 && ch.ranges[0]!.surah !== 9 ? ["1:1"] : []);
+    const need = rangeKeys(ch.ranges).concat(ch.basmala && basmalaBefore(ch.ranges[0]) ? ["1:1"] : []);
     const missing = recMissing(rec.ranges, need);
     if (missing.length) {
       const bas = missing.includes("1:1") && !rangeKeys(ch.ranges).includes("1:1");
@@ -1628,7 +1628,7 @@ export async function renderQuran(env: Env, user: UserRow, body: QuranRenderBody
     }
   } else if (isOwnReciter(reciter)) {
     if (!reciterTitle) return answer({ error: "bad_reciter", detail: "Этого чтеца больше нет." }, 400);
-    const need = ch.ranges.map((r) => r.surah).concat(ch.basmala && ch.ranges[0]!.surah !== 1 && ch.ranges[0]!.surah !== 9 ? [1] : []);
+    const need = ch.ranges.map((r) => r.surah).concat(ch.basmala && basmalaBefore(ch.ranges[0]) ? [1] : []);
     const missing = await ownMissingSurahs(env, reciter, need);
     if (missing.length) return answer({ error: "reciter_no_surah", detail: `У чтеца ${reciterTitle.ru} пока нет: ${missing.map((n) => SURAH_NAMES[n - 1]).join(", ")}.` }, 400);
   }

@@ -1874,7 +1874,7 @@ export function mountScreen(A, H) {
     const b = e.target.closest("button"); if (!b) return;
     const k = b.dataset.ck;
     if (k === "istiadha" && !A.auzuOk()) { toast(H.istiadhaWhy()); return; }
-    if (k === "basmala" && !A.basmalaOk()) { toast(S.rows[0].surah === 9 ? "Сура Ат-Тауба читается без басмалы" : "Басмала — первый аят Аль-Фатихи, отдельно она не ставится"); return; }
+    if (k === "basmala" && !A.basmalaOk()) { toast(S.rows[0].surah === 9 ? "Сура Ат-Тауба читается без басмалы" : S.rows[0].from > 1 ? "Басмала ставится, когда ролик начинается с первого аята суры" : "Басмала — первый аят Аль-Фатихи, отдельно она не ставится"); return; }
     // Строки «На экране» здесь нет (Mi 2026-12-19): Арабский и Перевод включаются на главном экране.
     if (k === "voice") { H.setVoice(!H.voiceOn()); refreshTL(false); }
     // Включили тафсир — его текст грузится, длина на полоске уточняется, когда он придёт.

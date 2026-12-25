@@ -5,8 +5,8 @@ import { currentMyStyle, fontOf, initSubStyle, myStyles, onSubStyle, openSubSett
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { capRows, mountDrum } from "./drum.js?v=20261224speed";
-import { initFrame } from "./frame.js?v=20261225sign";
-import { mountScreen } from "./screen.js?v=20261224orn";
+import { basmalaBefore, initFrame } from "./frame.js?v=20261225bas";
+import { mountScreen } from "./screen.js?v=20261225bas";
 import { pinPreview } from "./lookpv.js?v=20261224orn";
 import { logoBody } from "../logostyle.js";
 import { isRecReciter, playSeamless } from "./seamless.js?v=20261220sf2";
@@ -601,7 +601,7 @@ function listenToggle() {
 function listenList() {
   const list = ayahKeys().map((k) => ({ k }));
   const r0 = S.rows[0];
-  if ($("basmala").checked && r0 && r0.surah !== 1 && r0.surah !== 9) list.unshift({ k: "1:1", basmala: true });
+  if ($("basmala").checked && basmalaBefore(r0)) list.unshift({ k: "1:1", basmala: true });
   if (istiadhaOn()) list.unshift({ k: "istiadha" });
   return list;
 }

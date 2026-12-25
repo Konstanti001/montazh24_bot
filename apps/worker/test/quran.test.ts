@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { Hono } from "hono";
-import { globalAyah, isDalilId, istiadhaUrls, parseBrandbook, parseTextReelSpec, SURAH_AYAHS } from "@montazher/shared";
+import { basmalaBefore, globalAyah, isDalilId, istiadhaUrls, parseBrandbook, parseTextReelSpec, SURAH_AYAHS } from "@montazher/shared";
 import { audioProxyOk, quran, quranBrandbook, quranTitle } from "../src/api/quran.ts";
 import { fetchAyahs, fetchTafsir, fetchTafsirText, tafsirPlan } from "../src/lib/quran.ts";
 import { quranCaption, mp3Seconds, istiadhaKey } from "../src/lib/quran.ts";
@@ -60,6 +60,13 @@ test("аяты берутся из источника как есть; сним�
   assert.equal(ayahs[1]!.ar, "ذَٰلِكَ ٱلْكِتَٰبُ لَا رَيْبَ ۛ فِيهِ ۛ هُدًى لِّلْمُتَّقِينَ");
   assert.equal(ayahs[0]!.tr, "Алиф. Лам. Мим.");
   assert.deepEqual(calls, ["/v1/surah/2/quran-uthmani", "/v1/surah/2/ru.kuliev"]);
+});
+
+test("басмала только в начале суры: ролик с середины суры, Аль-Фатиха и Ат-Тауба идут без неё (Mi 2026-12-25)", async () => {
+  const keys = async (surah: number, from: number, to: number) => (await fetchAyahs([{ surah, from, to }], "none", true, fakeSource())).map((a) => a.key);
+  assert.deepEqual(await keys(2, 1, 2), ["1:1", "2:1", "2:2"]);
+  assert.deepEqual(await keys(2, 2, 3), ["2:2", "2:3"]);
+  assert.deepEqual([[78, 1], [78, 6], [1, 1], [9, 1], [114, 1], [114, 2]].map(([surah, from]) => basmalaBefore({ surah: surah!, from: from! })), [true, false, false, false, true, false]);
 });
 
 test("басмала по выбору идёт первой строкой, без перевода второй строки нет", async () => {
