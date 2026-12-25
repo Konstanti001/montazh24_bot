@@ -271,6 +271,11 @@ export const TextReelSpecSchema = z.object({
     /** By meaning, with the person's own hand (Mi 2026-12-24): the frames that stand at their places, and the stock frames turned down. */
     placed: z.array(PlacedFrameSchema).max(REEL_PLACED).default([]),
     refused: RefusedSchema.default([]),
+    /**
+     * A reel of a thread, by meaning: which thread, so the reel does not take a frame its other reels have (`threadTaken`).
+     * The frames it took itself are written beside it when it is built (`visuals.shots`, their numbers).
+     */
+    thread: z.string().max(64).optional(),
     motion: z.enum(Object.keys(PHOTO_MOTIONS) as [PhotoMotion, ...PhotoMotion[]]).default("mix"),
     transition: z.enum(Object.keys(SHOT_TRANSITIONS) as [ShotTransition, ...ShotTransition[]]).default("mix"),
     /** «Вид кадра»: colour grade of the pictures, its strength, dark edges and film grain. */

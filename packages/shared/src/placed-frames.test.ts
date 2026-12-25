@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ayahPlaces, frameId, mergePlaced, pixabayId, placeIn, readPlaced, readRefused, readTurns, shotPlace } from "./placed-frames.ts";
+import { ayahPlaces, basmalaScene, frameId, mergePlaced, pixabayId, placeIn, readPlaced, readRefused, readTurns, shotPlace } from "./placed-frames.ts";
 import { parseQuranPrefs, newcomerDefaults } from "./quranprefs.ts";
 
 const rows = (surah: number, from: number, to: number) => [{ surah, from, to }];
@@ -52,4 +52,14 @@ test("кадры под аятами помнит выбор раздела; в 
   assert.deepEqual(parseQuranPrefs({}), {});
   const all = newcomerDefaults(p) as Record<string, unknown>;
   assert.deepEqual(["placed", "refused", "byMeaning"].filter((k) => k in all), []);
+});
+
+test("басмала: у каждого места начала своя сцена природы, поэтому ролики не открываются одной картинкой (Mi 2026-12-25)", () => {
+  // Темы суры 78 по порядку и первые аяты соседних сур: первые кадры разные.
+  const topics = ["b78:1", "b78:6", "b78:17", "b78:21", "b78:31", "b78:38"].map(basmalaScene), surahs = Array.from({ length: 20 }, (_, i) => basmalaScene(`b${78 + i}:1`));
+  assert.equal(new Set(topics).size, topics.length);
+  assert.equal(new Set(surahs).size, surahs.length);
+  assert.equal(basmalaScene("b78:6"), basmalaScene("b78:6.2"), "второй кадр той же басмалы — та же сцена");
+  for (const q of [...topics, ...surahs]) assert.match(q!, /^[a-z]+( [a-z]+){1,2}$/);
+  assert.deepEqual(["78:6", "1:1", "78:6~2"].map(basmalaScene), [null, null, null], "остальные аяты ищем по их смыслу");
 });

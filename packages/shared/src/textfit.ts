@@ -68,7 +68,9 @@ const ENDS = new Set("اأإآٱدذرزوؤةء");
 export const fitLen = (text: string): number => text.replace(MARKS, "").length;
 
 /** A line of text as the count needs it: size, `em` (k × css), line height `k` per size unit, widths, stretch, spacing. */
-export interface FitLine { px: number; em: number; k: number; adv?: readonly [number, number]; sx: number; sy?: number; sp: number; box?: boolean; upper?: boolean }
+export interface FitLine { px: number; em: number; k: number; adv?: readonly [number, number]; sx: number; sy?: number; sp: number; box?: boolean; upper?: boolean;
+  /** How much wider than the letters the sign of the ayah's number is stretched (`signStretch`); 1 when they are the same. */
+  num?: number }
 
 /**
  * Height of `n` lines in heights of one: letters stretched upwards («Стандартный»: 150 %) stretch the pitch of the lines
@@ -76,7 +78,7 @@ export interface FitLine { px: number; em: number; k: number; adv?: readonly [nu
  */
 export const stackOf = (n: number, sy = 100): number => (n > 0 ? 1 + ((n - 1) * sy) / 100 : 0);
 
-interface Words { ar: boolean; letters: number; space: number; words: { share: number; n: number }[] }
+interface Words { ar: boolean; letters: number; space: number; words: { share: number; n: number; num: boolean }[] }
 const seen = new Map<string, Words>();
 /**
  * The words of a text in shares of the average letter. The size does not matter here, and one text is counted at many
@@ -94,7 +96,7 @@ function wordsOf(text: string, upper: boolean): Words {
     const next = i + 1 < w.length && !ENDS.has(c) && w[i + 1] !== "ء", prev = i > 0 && !ENDS.has(w[i - 1]!) && c !== "ء";
     return FORMS[c][prev ? (next ? 1 : 0) : next ? 3 : 2]!;
   };
-  const out = { ar, letters: fitLen(text), space: ru ? 0.51 * sign : ar ? 0.65 : 1, words: list.map((w) => ({ share: [...w].reduce((s, c, i) => s + share(c, i, w), 0), n: w.length })) };
+  const out = { ar, letters: fitLen(text), space: ru ? 0.51 * sign : ar ? 0.65 : 1, words: list.map((w) => ({ share: [...w].reduce((s, c, i) => s + share(c, i, w), 0), n: w.length, num: ar && /^[\u0660-\u0669]+$/.test(w) })) };
   if (seen.size > 80) seen.clear();
   seen.set(key, out);
   return out;
@@ -105,13 +107,15 @@ function wordsOf(text: string, upper: boolean): Words {
  */
 export function realLines(text: string, l: FitLine, room: number): number {
   const t = wordsOf(text, !!l.upper), a = (l.adv ? l.adv[l.upper ? 1 : 0] * l.em : 0.5) * l.px * (l.sx / 100), sp = t.ar ? 0 : l.sp, space = t.space * a + sp;
-  const all = t.words.reduce((s, w) => s + w.share * a + w.n * sp, 0) + space * Math.max(0, t.words.length - 1);
+  // The ayah's number is drawn as wide as its sign: it does not narrow or widen with the letters.
+  const wide = (w: Words["words"][number]) => w.share * a * (w.num ? l.num ?? 1 : 1) + w.n * sp, more = t.words.reduce((s, w) => s + (w.num ? w.n * a * ((l.num ?? 1) - 1) : 0), 0);
+  const all = t.words.reduce((s, w) => s + wide(w), 0) + space * Math.max(0, t.words.length - 1);
   // An ayah stays in one line when its letters fit it on the average and it does not leave the frame's 1000 px row
   // (the rule «Строка 1000 px»); more lines are counted 2 % wider: a missed line would lie on the translation.
-  if (all <= room || (t.ar && t.letters * a <= room && all <= (room * 1000) / 920)) return 1;
+  if (all <= room || (t.ar && t.letters * a + more <= room && all <= (room * 1000) / 920)) return 1;
   let n = 1, x = 0;
-  for (const { share, n: letters } of t.words) {
-    const w = (share * a + letters * sp) * (t.ar ? 1.02 : 1);
+  for (const one of t.words) {
+    const w = wide(one) * (t.ar ? 1.02 : 1);
     if (x && x + space + w > room) { n++; x = w; } else x += (x ? space : 0) + w;
   }
   return t.ar ? Math.max(2, n) : n;

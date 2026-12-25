@@ -9,8 +9,9 @@ import { shotPainter } from "./shotpaint.js?v=20261224speed";
 import { gradeCss } from "./lookstudio.js?v=20261216cut";
 import { rowLabel } from "./drum.js?v=20261224speed";
 import { frameBars, logoBaseY, logoDesignY, SOURCE_LOOK, sourcePlace, sourceRuleColor } from "./zones.js?v=20261224text";
-import { fitLen, fitTexts, realLines, roughLines, stackOf, wrapAt } from "./textfit.js?v=20261224text";
+import { fitLen, fitTexts, realLines, roughLines, stackOf, wrapAt } from "./textfit.js?v=20261225sign";
 import { logoPad } from "../logostyle.js";
+import { SIGN_ADV, signKeep, signStretch } from "../ayahsign.js?v=20261225sign";
 import { qrArFont, qrGen, qrGeom, qrHTML, qrInfo, qrLayoutOfStyle, qrLinesFor, qrMeasure, qrModuleFor, qrRuFont, qrSpot } from "./qrlook.js?v=20261224fx";
 
 /** Аят и перевод на карточках, пока текст выбранных аятов не пришёл (94:5, как в прежней ленте видов). */
@@ -391,24 +392,24 @@ export function initFrame(H) {
   /**
    * Размеры знаков номера в em строки аята, как их рисует ролик (ass.ts markWords): кольцо — «۝» Noto Naskh Arabic Bold
    * в 0,85 размера строки, узор — шрифт Firdaws Ayah Rosette размером Scheherazade New при размере строки. Все ровные:
-   * растяжение и наклоны строки знак не меняют, он целиком растёт вместе с высотой букв (`keep` у wordHtml в subsettings.js).
+   * растяжение и наклоны строки знак не меняют, он целиком растёт вместе с высотой букв (`signKeep`). Мусхаф Медины обводит
+   * цифры сам: у него знак размером строки, и до 2026-12-25 он сжимался и наклонялся вместе с ней.
    */
   function markSizes(arF, pv) {
     const em = (family, dflt) => D.arFonts.find((f) => f.family === family)?.em || dflt;
-    // Мусхаф Медины обводит цифры сам: номер — часть строки, её размером и с её растяжением (`ownMark` в ass.ts).
     const MUSHAF = "KFGQPC Uthmanic Script HAFS", own = arF.family === MUSHAF;
-    const line = arF.em || 0.603, fx = pv.ar.fx || {}, sx = (fx.sx || 100) / 100, sy = (fx.sy || 100) / 100;
-    const back = sx !== 1 || sy !== 1 || fx.skewY || fx.slant
-      ? `display:inline-block;transform:scale(${(1 / sx).toFixed(4)},${(1 / sy).toFixed(4)})${fx.skewY ? ` skewY(${-fx.skewY}deg)` : ""}${fx.slant ? ` skewX(${fx.slant}deg)` : ""} scale(${sy});` : "";
-    return { ring: (0.85 * em("Noto Naskh Arabic", 0.629)) / line, rose: em("Scheherazade New", 0.606) / line, mushaf: own ? 1 : (0.9 * em(MUSHAF, 0.603)) / line, back, own };
+    const line = arF.em || 0.603, fx = pv.ar.fx || {};
+    // Поля кольца и узора — те же, что в screen.css (`.anum`, `.anum-r`).
+    const back = { ring: signKeep(fx, 1.338, 0.11), rose: signKeep(fx, SIGN_ADV.rosette + 0.2, 0.1), mushaf: signKeep(fx, SIGN_ADV.mushaf) };
+    return { ring: (0.85 * em("Noto Naskh Arabic", 0.629)) / line, rose: em("Scheherazade New", 0.606) / line, mushaf: own ? 1 : (0.9 * em(MUSHAF, 0.603)) / line, back, wide: signStretch(fx).x };
   }
   function numMark(p, smp, mk) {
     const n = smp.a;
     // Узор и кольцо видны на карточке всегда (Mi 2026-12-21): раньше узор прятало правило списка аятов `.anum-r { display:none }`
     // (quran.css), а цифры кольца шрифт мусхафа обводил своим маленьким узором. Кольцо — свой вид, как в ролике (screen.css).
-    if (p.numMark === "rosette" && n >= 1 && n <= 286) return ` <span class="anum-r" data-k="num" style="font-size:${mk.rose.toFixed(3)}em;${mk.back}">${String.fromCodePoint(0xE000 + n)}</span>`;
-    if (p.numMark === "ring") return ` <span class="anum" data-k="num" style="font-size:${mk.ring.toFixed(3)}em;${mk.back}"><span class="anum-d">${[...smp.num].map((d) => `<i>${d}</i>`).join("")}</span></span>`;
-    return ` <span class="pk-pnum" data-k="num" style="font-size:${mk.mushaf.toFixed(3)}em;${mk.own ? "" : mk.back}">${smp.num}</span>`;
+    if (p.numMark === "rosette" && n >= 1 && n <= 286) return ` <span class="anum-r" data-k="num" style="font-size:${mk.rose.toFixed(3)}em;${mk.back.rose}">${String.fromCodePoint(0xE000 + n)}</span>`;
+    if (p.numMark === "ring") return ` <span class="anum" data-k="num" style="font-size:${mk.ring.toFixed(3)}em;${mk.back.ring}"><span class="anum-d">${[...smp.num].map((d) => `<i>${d}</i>`).join("")}</span></span>`;
+    return ` <span class="pk-pnum" data-k="num" style="font-size:${mk.mushaf.toFixed(3)}em;${mk.back.mushaf}">${smp.num}</span>`;
   }
   /** Внутренний номер блока связанных аятов («۝٣» в тексте) — тем же знаком, что номер в конце, как в ролике. */
   function innerNum(p, w, mk) {
@@ -492,10 +493,10 @@ export function initFrame(H) {
   }
   const NUM_FACE = { ring: null, rosette: ["Firdaws Ayah Rosette", 700], mushaf: ["KFGQPC Uthmanic Script HAFS", 400] };
   /** Ширина знака номера аята, пиксели кадра: он своим шрифтом и растяжению строки не поддаётся (`back` в markSizes). */
-  function numWidth(p, digits, n, mk, em, fx) {
+  function numWidth(p, digits, n, mk, em) {
     const kind = p.numMark === "ring" ? "ring" : p.numMark === "rosette" && n >= 1 && n <= 286 ? "rosette" : "mushaf";
     const face = NUM_FACE[kind], w = face ? emWidth(face[0], face[1], kind === "rosette" ? String.fromCodePoint(0xE000 + n) : digits) : 1.338;
-    return w * em * (kind === "ring" ? mk.ring : kind === "rosette" ? mk.rose : mk.mushaf) * ((kind === "mushaf" && mk.own ? fx?.sx : fx?.sy) || 100) / 100;
+    return w * em * (kind === "ring" ? mk.ring : kind === "rosette" ? mk.rose : mk.mushaf) * mk.wide;
   }
   /** Строка текста с её эффектами: обёртка внутри блока строки держит сдвиг базовой линии и подложку букв. `flat` — без
    *  сдвига: в сцене редактора эту строку рисует рамка слоя, базовую линию она ставит сама (fitPlate). */
@@ -673,7 +674,7 @@ export function initFrame(H) {
     const avail = Math.max(200, W - room.l - room.r - 40);
     let place = t.place;
     const trAvail = () => (place === "free" ? Math.max(200, W - own.l - own.r - 40) : avail);
-    const A1 = { px: Math.round(arBase), em: arF.em || 0.603, k: arF.k || 1, adv: arF.adv, sx: arX.sx || 100, sy: arX.sy || 100, sp: arX.sp || 0, box: !!arX.box, upper: false };
+    const A1 = { px: Math.round(arBase), em: arF.em || 0.603, k: arF.k || 1, adv: arF.adv, sx: arX.sx || 100, sy: arX.sy || 100, sp: arX.sp || 0, box: !!arX.box, upper: false, num: signStretch(arX).x / ((arX.sx || 100) / 100) };
     const T1 = { px: t.size || 40, em: trF.em || 1, k: trF.k || 1, adv: trF.adv, sx: trX.sx || 100, sy: trX.sy || 100, sp: trX.sp || 0, box: !!trX.box, upper: t.upper };
     // Строка аята, как она стоит в ролике: со знаком номера, если он включён.
     const now = smp.words.join(" ") + (smp.words.length && smp.last && p.num ? ` \u06DD${smp.num}` : "");
@@ -837,9 +838,9 @@ export function initFrame(H) {
     // Переносы ставит тот же счёт, что у libass (`wrapAt`): строки карточки, редактора и ролика кончаются одним словом.
     const numOn = p.num && smp.last, arEm = Y.ar * (arF.em || 1);
     const arBr = arOn && !Y.arOne ? breaksOf(arF, Y.ar, arX, numOn ? [...smp.words, "\u06DD"] : smp.words, W - Y.room.l - Y.room.r, (i) => {
-      if (i === smp.words.length) return numWidth(p, smp.num, smp.a, mk, arEm, arX);
+      if (i === smp.words.length) return numWidth(p, smp.num, smp.a, mk, arEm);
       const m = /^\u06DD([\u0660-\u0669]+)$/.exec(smp.words[i]);
-      return m ? numWidth(p, m[1], Number(m[1].replace(/./g, (d) => String(d.charCodeAt(0) - 0x0660))), mk, arEm, arX) : null;
+      return m ? numWidth(p, m[1], Number(m[1].replace(/./g, (d) => String(d.charCodeAt(0) - 0x0660))), mk, arEm) : null;
     }) : null;
     const trW = trOn ? smp.tr.split(/\s+/).filter(Boolean) : [], trRoom = Y.place === "free" ? W - Y.own.l - Y.own.r : W - Y.room.l - Y.room.r;
     const trBr = trOn && !Y.trOne ? breaksOf(trF, Y.tr, trX, Y.upper ? trW.map((x) => x.toUpperCase()) : trW, trRoom) : null;

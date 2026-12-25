@@ -43,3 +43,31 @@ test("размеры знаков как в ролике: кольцо — Noto 
   assert.match(frame, /innerNum\(p, w, mk\)/);
   assert.match(frame, /numMark\(p, smp, mk\)/);
 });
+
+test("наклон, растяжение и поворот строки не мнут знак: на карточке и в редакторе он ровный, как в ролике (Mi 2026-12-25)", async () => {
+  const { SIGN_ADV, signKeep, signStretch } = await import("../apps/worker/public/app/ayahsign.js");
+  const { cameraFx, signStretch: inReel } = await import("../media-engine/src/ass.ts");
+  const m = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3]];
+  const rad = (d) => (d * Math.PI) / 180;
+  const one = { scale: ([x, y]) => [x, 0, 0, y], skewX: ([a]) => [1, 0, Math.tan(rad(a)), 1], skewY: ([a]) => [1, Math.tan(rad(a)), 0, 1], rotate: ([a]) => [Math.cos(rad(a)), Math.sin(rad(a)), -Math.sin(rad(a)), Math.cos(rad(a))] };
+  const matrix = (css) => [...css.matchAll(/(\w+)\(([^)]*)\)/g)].reduce((acc, [, fn, v]) => m(acc, one[fn](v.split(",").map(parseFloat))), [1, 0, 0, 1]);
+  for (const fx of [{ sx: 85, sy: 130, slant: -10 }, { sx: 125, sy: 150 }, { slant: 20 }, { skewY: 10 }, { sy: 140, skewY: -8, slant: 12 }]) {
+    // Строка: наклон ↕, наклон и растяжение, как их пишут карточка (`shapeCss`) и редактор (`lineTransform`).
+    const line = `skewX(${-(fx.slant || 0)}deg) skewY(${fx.skewY || 0}deg) scale(${(fx.sx ?? 100) / 100},${(fx.sy ?? 100) / 100})`;
+    const css = signKeep(fx, SIGN_ADV.mushaf), seen = m(matrix(line), matrix(/transform:([^;]*);/.exec(css)[1]));
+    const k = (fx.sy ?? 100) / 100, a = rad(fx.skewY || 0), want = [k * Math.cos(a), k * Math.sin(a), -k * Math.sin(a), k * Math.cos(a)];
+    seen.forEach((v, i) => assert.ok(Math.abs(v - want[i]) < 2e-3, `${JSON.stringify(fx)}: ${seen} ≠ ${want}`));
+  }
+  assert.equal(signKeep({ sx: 100, sy: 100, slant: 0, skewY: 0 }, SIGN_ADV.mushaf), "", "ровной строке ничего не добавляем");
+  // На глаз знак в ролике той же ширины и высоты: поворот в 3D ролик пишет своими углами (`cameraFx`), сжатое возвращено.
+  for (const [sy, turn, tilt] of [[100, 0, 0], [130, 0, 0], [140, 30, 0], [100, 0, 40], [120, 25, 35]]) {
+    const fx = { scaleX: 90, scaleY: sy, turn, tilt, slant: 0, skewY: 0, rotate: 0, spacing: 0 }, cam = cameraFx(fx);
+    const page = signStretch({ sx: 90, sy, turn, tilt }), reel = inReel(fx), cos = (d) => Math.cos(rad(d));
+    assert.ok(Math.abs(page.x * 100 * cos(turn) - reel.x * cos(cam.turn)) < 1, `ширина ${sy} ${turn} ${tilt}`);
+    assert.ok(Math.abs(page.y * 100 * cos(tilt) - reel.y * cos(cam.tilt)) < 1, `высота ${sy} ${turn} ${tilt}`);
+  }
+  // Все три знака и собственный знак мусхафа проходят через него и на карточке, и в редакторе.
+  const editor = readFileSync(new URL("../subsettings.js", dir), "utf8");
+  for (const s of ["keep(SIGN_ADV.rosette)", "keep(SIGN_ADV.mushaf)", "keep(1.19, 0.1)"]) assert.ok(editor.includes(s), s);
+  assert.match(frame, /signKeep\(/);
+});

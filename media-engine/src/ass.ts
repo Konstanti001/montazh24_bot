@@ -86,6 +86,8 @@ interface Layer {
   fx: TextFx;
   /** How the ayah number «۝N» is drawn (only the ayah line has one): the mushaf's ornament, our ring or the «узор». */
   numMark?: "mushaf" | "ring" | "rosette";
+  /** The stretch of that sign, %: its own, see `signStretch`. */
+  sign?: { x: number; y: number };
 }
 
 /**
@@ -131,6 +133,18 @@ export function slantShift(l: { font: string; sizePx: number; fx: TextFx }, line
   return Math.round(Math.tan((l.fx.slant * Math.PI) / 180) * f * (0.53 + (Math.max(1, lines) - 1) * 0.5));
 }
 
+/**
+ * The ayah number's sign keeps its shape whatever the line looks like (Mi 2026-12-25: «все кружки… не сгибались под
+ * текстом, если текст наклоняется, то кружки должны держать форму»): stretched evenly by the height of the letters, so it
+ * stands level with them, and what a turn or a tilt in 3D would squeeze is given back. The page counts it the same way
+ * (`signKeep` in app/ayahsign.js, for the card and the style editor).
+ */
+export function signStretch(fx: TextFx): { x: number; y: number } {
+  const cos = (deg: number) => Math.cos((deg * Math.PI) / 180), cam = cameraFx({ ...fx, scaleX: 100, scaleY: 100 });
+  const y = (fx.scaleY * cam.scaleY) / 100;
+  return { x: Math.round((y * cos(cam.tilt)) / cos(cam.turn)), y: Math.round(y) };
+}
+
 /** ASS size for a font: sizes look alike whatever the font. */
 function fontSize(font: string, sizePx: number): number {
   return Math.round(sizePx * fontInfo(font).k);
@@ -139,7 +153,7 @@ function fontSize(font: string, sizePx: number): number {
 /** A layer as the count of its lines needs it (packages/shared/src/textfit.ts). */
 function fitLine(l: Layer, upper: boolean): FitLine {
   const f = fontInfo(l.font);
-  return { px: l.sizePx, em: f.k * f.css, k: f.k, adv: FONT_ADV[f.id], sx: l.fx.scaleX, sy: l.fx.scaleY, sp: l.fx.spacing, box: l.fx.box, upper };
+  return { px: l.sizePx, em: f.k * f.css, k: f.k, adv: FONT_ADV[f.id], sx: l.fx.scaleX, sy: l.fx.scaleY, sp: l.fx.spacing, box: l.fx.box, upper, ...(l.sign ? { num: l.sign.x / l.fx.scaleX } : {}) };
 }
 
 /** Style line of a layer: font, colours, outline or plate, plain shadow, spacing and width. */
@@ -185,6 +199,22 @@ function fxTags(l: Layer, org: { x: number; y: number }): string {
 /** Where a line stands in the life of its group of words: ms since the group came, and the fade-out window (ms from the line start). */
 type AnimAt = { off: number; out?: [number, number] };
 
+/** The part of the entrance that changes the size of the letters, from a stretch of `size`; nothing when it does not or is over. */
+function growTags(s: { anim: TextAnim; animMs?: number }, size: { x: number; y: number }, at: AnimAt): string {
+  const ms = animMsOf(s), off = Math.round(at.off);
+  if (off >= ms) return "";
+  const sc = (k: number) => `\\fscx${Math.round(size.x * k)}\\fscy${Math.round(size.y * k)}`;
+  const T = (a: number, b: number, tags: string) => `\\t(${Math.round(a) - off},${Math.round(b) - off},${tags})`;
+  if (s.anim === "zoom") return `${sc(0.6)}${T(0, ms, sc(1))}`;
+  if (s.anim === "bounce") return `${sc(0.5)}${T(0, ms * 0.54, sc(1.15))}${T(ms * 0.54, ms, sc(1))}`;
+  // «Шихаб» (a falling star, from the Style Builder reference): the text drops from the sky, lands, bounces, lands again.
+  if (s.anim === "shihab") return `${sc(4)}${T(0, ms * 0.38, sc(0.95))}${T(ms * 0.38, ms * 0.64, sc(1.05))}${T(ms * 0.64, ms, sc(1))}`;
+  // «Вдаль» (the Star Wars title): the text starts close to the viewer and flies away to its place, slowing down.
+  if (s.anim === "away") return `${sc(1.9)}\\t(${-off},${Math.round(ms) - off},0.55,${sc(1)})`;
+  if (s.anim === "cinema") return `${sc(1.12)}${T(0, ms, sc(1))}`;
+  return "";
+}
+
 /**
  * Entrance and fade-out of a group of words, as tags for one of its lines. A group is several lines (one per
  * active word), so a long entrance goes on from line to line: the times are counted from the group's start and
@@ -193,21 +223,14 @@ type AnimAt = { off: number; out?: [number, number] };
  */
 function animTags(s: { anim: TextAnim; animMs?: number }, l: Layer, at: AnimAt, glow = false): string {
   const ms = animMsOf(s), off = Math.round(at.off);
-  const sx = l.fx.scaleX, sy = l.fx.scaleY;
-  const sc = (k: number) => `\\fscx${Math.round(sx * k)}\\fscy${Math.round(sy * k)}`;
   const T = (a: number, b: number, tags: string) => `\\t(${Math.round(a) - off},${Math.round(b) - off},${tags})`;
   const blur = (from: number) => (glow ? "" : `\\blur${from}${T(0, ms, `\\blur${r1(l.fx.shadowBlur)}`)}`);
-  let t = "", fadeIn = 0;
+  let t = growTags(s, { x: l.fx.scaleX, y: l.fx.scaleY }, at), fadeIn = 0;
   if (off < ms) {
     if (s.anim === "fade") fadeIn = ms;
-    if (s.anim === "zoom") t = `${sc(0.6)}${T(0, ms, sc(1))}`;
-    if (s.anim === "bounce") t = `${sc(0.5)}${T(0, ms * 0.54, sc(1.15))}${T(ms * 0.54, ms, sc(1))}`;
     if (s.anim === "blur") { t = blur(10); fadeIn = Math.round((ms * 6) / 11); }
-    // «Шихаб» (a falling star, from the Style Builder reference): the text drops from the sky, lands, bounces, lands again.
-    if (s.anim === "shihab") t = `${sc(4)}${T(0, ms * 0.38, sc(0.95))}${T(ms * 0.38, ms * 0.64, sc(1.05))}${T(ms * 0.64, ms, sc(1))}`;
-    // «Вдаль» (the Star Wars title): the text starts close to the viewer and flies away to its place, slowing down.
-    if (s.anim === "away") { t = `${sc(1.9)}\\t(${-off},${Math.round(ms) - off},0.55,${sc(1)})`; fadeIn = Math.round(ms * 0.2); }
-    if (s.anim === "cinema") { t = `${sc(1.12)}${T(0, ms, sc(1))}${blur(4)}`; fadeIn = Math.round(ms * 0.6); }
+    if (s.anim === "away") fadeIn = Math.round(ms * 0.2);
+    if (s.anim === "cinema") { t += blur(4); fadeIn = Math.round(ms * 0.6); }
   }
   if (!fadeIn && !at.out) return t;
   if (!at.out && off === 0) return `${t}\\fad(${fadeIn},0)`;
@@ -244,17 +267,17 @@ const ROSETTE_FONT = "Firdaws Ayah Rosette Bold", ROSETTE_METRICS = "Scheherazad
 /** The mushaf of Medina's font: digits typed after an ayah come out inside its own ornament (Mi 2026-12-13 default). */
 const MUSHAF_FONT = "KFGQPC Uthmanic Script HAFS";
 /** Tags of the ayah number sign's own look; also in the glow copy, so the sign never glows. */
-function markLook(fs: number, even: number): string {
+function markLook(fs: number, tall: number): string {
   // The dark edge: 2.2% of the sign's size outside the paper (the editor's SVG stroke 52 of 1327 units, half outside).
-  return `\\c${assColor(AYAH_MARK_PAPER)}&\\3c${assColor(AYAH_MARK_INK)}&\\1a&H00&\\3a&H00&\\bord${r1(Math.max(1.5, fs * even / 100 * 0.022))}\\shad0\\blur0\\be0`;
+  return `\\c${assColor(AYAH_MARK_PAPER)}&\\3c${assColor(AYAH_MARK_INK)}&\\1a&H00&\\3a&H00&\\bord${r1(Math.max(1.5, fs * tall / 100 * 0.022))}\\shad0\\blur0\\be0`;
 }
-function markWords(words: string[], l: Layer, arabicFont: string, after: string, active?: { i: number; color: string; pop: boolean }): string {
+function markWords(words: string[], l: Layer, arabicFont: string, after: string, active?: { i: number; color: string; pop: boolean }, signGrow = ""): string {
   const own = fontInfo(l.font);
   // Amiri's thin strokes and stacked vowel marks turn into a smudge among bold Cyrillic letters on a phone:
   // inside Russian or English text Arabic words take the bolder Noto Naskh instead.
   const arFont = !own.scripts.includes("ar") && /^Amiri/.test(arabicFont) ? "Noto Naskh Arabic Bold" : arabicFont;
   // Neighbouring words with the same markup share one run: «(رضي الله عنهم)» keeps its right-to-left order.
-  const runs: { open: string; text: string; solo: boolean }[] = [];
+  const runs: { open: string; text: string; solo: boolean; sign?: boolean }[] = [];
   // Ayahs the reciter joined are one line with a number inside it too («… ۝٣ …», Mi 2026-12-16): each piece up to a
   // number is a word of its own here, so every number gets the sign's own look, not only the last one.
   const pieces = words.flatMap((w, i) => w.split(/(?<=\u06DD[\u0660-\u0669]+)\s+/).filter(Boolean).map((p) => [p, i] as const));
@@ -290,21 +313,35 @@ function markWords(words: string[], l: Layer, arabicFont: string, after: string,
       if (last && !solo && !last.solo && last.open === open) last.text += ` ${w}`;
       else runs.push({ open, text: w, solo });
     }
-    // The sign stays round (Mi 2026-12-12): scaled evenly by the line's height stretch, so it stands level with the
-    // stretched letters, and without the slant; the editor undoes the same on it (`wordHtml`).
-    const even = Math.round(l.fx.scaleY);
+    // Every sign stays round (Mi 2026-12-12 and 2026-12-25): scaled evenly by the line's height stretch, so it stands level
+    // with the stretched letters, and without the slant; it grows with them when they come in (`signGrow`). The editor and
+    // the card undo the same on it (`signKeep`).
+    const even = l.sign ?? signStretch(l.fx), level = `\\fsp0${signGrow || `\\fscx${even.x}\\fscy${even.y}`}\\fax0`;
     const nfs = fontSize(NUMBER_METRICS, l.sizePx * 0.85);
     // «Узор» (Mi 2026-12-16): Scheherazade New's ornament with the number inside, one ready glyph of our font (its rule
     // turns «۝» and the digits into it), in the line's colours like the mushaf's sign, round and level as below.
-    if (num && l.numMark === "rosette") runs.push({ open: `\\fn${ROSETTE_FONT}\\fs${fontSize(ROSETTE_METRICS, l.sizePx * ROSETTE_SIZE)}\\fsp0\\fscx${even}\\fscy${even}\\fax0`, text: num[1]!, solo: true });
+    const at = runs.length;
+    if (num && l.numMark === "rosette") runs.push({ open: `\\fn${ROSETTE_FONT}\\fs${fontSize(ROSETTE_METRICS, l.sizePx * ROSETTE_SIZE)}${level}`, text: num[1]!, solo: true });
     // A mushaf font that frames the digits itself (KFGQPC Uthmanic HAFS) draws the number in its own ornament, in the line's
-    // look, unless the ring was chosen (the editor and the page show the ring then too).
-    else if (num && own.ownMark && l.numMark !== "ring") runs.push({ open: "", text: num[1]!.slice(1), solo: false });
+    // colours and at its size, unless the ring was chosen (the editor and the page show the ring then too). Until 2026-12-25
+    // it was a part of the line and was squeezed and slanted with it; a line with no stretch and no slant needs no tags.
+    else if (num && own.ownMark && l.numMark !== "ring") {
+      const plain = !l.fx.slant && !l.fx.spacing && even.x === Math.round(l.fx.scaleX) && even.y === Math.round(l.fx.scaleY);
+      runs.push(plain ? { open: "", text: num[1]!.slice(1), solo: false } : { open: level, text: num[1]!.slice(1), solo: true });
+    }
     // The mushaf's sign in any other ayah font: the digits alone in its font, in the line's colours, round as above.
-    else if (num && l.numMark === "mushaf") runs.push({ open: `\\fn${MUSHAF_FONT}\\fs${fontSize(MUSHAF_FONT, l.sizePx * 0.9)}\\fsp0\\fscx${even}\\fscy${even}\\fax0`, text: num[1]!.slice(1), solo: true });
-    else if (num) runs.push({ open: `\\fn${NUMBER_FONT}\\fs${nfs}\\fsp0\\fscx${even}\\fscy${even}\\fax0${markLook(nfs, even)}`, text: num[1]!, solo: true });
+    else if (num && l.numMark === "mushaf") runs.push({ open: `\\fn${MUSHAF_FONT}\\fs${fontSize(MUSHAF_FONT, l.sizePx * 0.9)}${level}`, text: num[1]!.slice(1), solo: true });
+    else if (num) runs.push({ open: `\\fn${NUMBER_FONT}\\fs${nfs}${level}${markLook(nfs, even.y)}`, text: num[1]!, solo: true });
+    if (runs.length > at) runs[at]!.sign = true;
   });
-  return holdStops(runs.map((r) => (r.open ? `{${r.open}}${r.text}{\\r${after}}` : r.text)).join(" "));
+  // libass moves slanted letters aside (`slantShift`), and the level sign stays: the space before it grows by as much and
+  // the space after it gets smaller, so the sign keeps its distance to its word instead of running into it.
+  const aside = l.fx.slant ? (slantShift(l) * 100) / l.fx.scaleX : 0, base = l.fx.spacing;
+  const space = (r: (typeof runs)[number], prev?: (typeof runs)[number]) => {
+    const by = (r.sign ? aside : 0) - (prev?.sign ? aside : 0);
+    return !prev ? "" : by ? `{\\fsp${r1(base + by)}} {\\fsp${r1(base)}}` : " ";
+  };
+  return holdStops(runs.map((r, i) => space(r, runs[i - 1]) + (r.open ? `{${r.open}}${r.text}{\\r${after}}` : r.text)).join(""));
 }
 
 /**
@@ -336,7 +373,7 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
   // Across the frame: the text is centred between the side margins, so uneven margins move its middle.
   const { cx, ml, mr } = lineBox(s.positionX, s.lineW, W);
   const active = assColor(s.activeWordColor);
-  let main: Layer = { font: s.font, sizePx: s.sizePx, color: s.color, outlineColor: s.outlineColor, outlinePx: s.outlinePx, shadow: s.shadow, fx: shearFx(cameraFx(s.fx)), numMark: s.numMark };
+  let main: Layer = { font: s.font, sizePx: s.sizePx, color: s.color, outlineColor: s.outlineColor, outlinePx: s.outlinePx, shadow: s.shadow, fx: shearFx(cameraFx(s.fx)), numMark: s.numMark, sign: signStretch(s.fx) };
   const t = s.translation;
   const toAr = translation?.to === "ar";
   let tr: Layer = {
@@ -856,8 +893,17 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
     const from = groupEnd * 1000 - outMs;
     return end * 1000 > from ? [from - start * 1000, (groupEnd - start) * 1000] : undefined;
   };
+  /**
+   * Side margins of an ayah's line that ends with its number, when the letters are slanted: the space before the sign has
+   * grown by the shift (`markWords`), and a line in the middle has already moved by half of it.
+   */
+  const signSide = (shown: string[]): string => {
+    if (!subShift || mainLines > 1 || (s.align ?? "center") !== "center" || !AYAH_NUMBER_RE.test(shown.at(-1) ?? "")) return "0,0";
+    const by = subShift - Math.round(subShift / 2);
+    return `${Math.max(1, ml + by)},${Math.max(1, mr - by)}`;
+  };
   /** A line on layer 1, with its glow copy on layer 0 when the layer glows. */
-  const push = (start: number, end: number, style: string, l: Layer, text: (after: string) => string, extra = "", at?: AnimAt, a: AnimSet = s) => {
+  const push = (start: number, end: number, style: string, l: Layer, text: (after: string, signGrow: string) => string, extra = "", at?: AnimAt, a: AnimSet = s, side = "0,0") => {
     const glow = glowTags(l);
     const gm = centered ? geomAt(start, end) : null;
     const mv = gm ? (style === "Sub" ? gm.subMV : gm.trMV) : 0;
@@ -869,12 +915,12 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
     const org = style === "Sub" ? { x: cx, y: H - (mv || subMarginV) - l.sizePx * 0.5 } : { x: trCx, y: H - (mv || trMarginV) - l.sizePx * 0.5 };
     const base0 = fxTags(l, org);
     const fx = base0 + (at ? animTags(a, l, at) : "");
-    const gfx = base0 + (at ? animTags(a, l, at, true) : "");
+    const gfx = base0 + (at ? animTags(a, l, at, true) : ""), signGrow = l.sign && at ? growTags(a, l.sign, at) : "";
     // Each line kind has its own layers: libass moves lines that overlap on one layer out of each other's way,
     // and a glow copy would push the translation off its place.
     const base = style === "Tr" ? 2 : 0;
-    if (glow) lines.push(`Dialogue: ${base},${assTime(start)},${assTime(end)},${style},,0,0,${mv},,{${extra}${gfx}${glow}}${text(gfx + glow)}`);
-    lines.push(`Dialogue: ${base + (glow ? 1 : 0)},${assTime(start)},${assTime(end)},${style},,0,0,${mv},,${extra || fx ? `{${extra}${fx}}` : ""}${text(fx)}`);
+    if (glow) lines.push(`Dialogue: ${base},${assTime(start)},${assTime(end)},${style},,${side},${mv},,{${extra}${gfx}${glow}}${text(gfx + glow, signGrow)}`);
+    lines.push(`Dialogue: ${base + (glow ? 1 : 0)},${assTime(start)},${assTime(end)},${style},,${side},${mv},,${extra || fx ? `{${extra}${fx}}` : ""}${text(fx, signGrow)}`);
   };
 
   /** The title's own entrance tags, for the text and for its glow copy; without one it keeps the usual soft fade. */
@@ -970,7 +1016,7 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
         const at = live || out ? { off, out } : undefined;
         const pop = s.popActiveWord && !(live && (s.anim === "zoom" || s.anim === "bounce" || s.anim === "cinema" || s.anim === "shihab" || s.anim === "away"));
         // A held part (or one shown again): the same words, none of them lit, while its translation is read.
-        push(start, end, "Sub", main, (after) => markWords(shownWords, main, s.arabicFont, after, { i: w.hold || w.again ? -1 : i, color: active, pop }), "", at);
+        push(start, end, "Sub", main, (after, signGrow) => markWords(shownWords, main, s.arabicFont, after, { i: w.hold || w.again ? -1 : i, color: active, pop }, signGrow), "", at, s, signSide(shownWords));
       });
     });
   }
