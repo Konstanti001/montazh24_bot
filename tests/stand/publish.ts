@@ -1,8 +1,8 @@
 // Стенд страницы «Публикации» (/app/publish/): настоящая страница и настоящий API на подставной базе. Соцсети подделаны:
 // загрузка через 4 секунды «выходит», одна площадка отвечает ошибкой. Нужен, чтобы посмотреть экран до выпуска.
-//   node tests/stand/publish.ts [порт] [пусто|имя]
+//   node tests/stand/publish.ts [порт] [пусто|имя|пин]
 // Страница: http://localhost:8767/app/publish/ . «пусто» — ни одного аккаунта и ролика; «имя» — неизвестный чтец получил
-// имя, когда его ролики уже вышли. Нужен ffmpeg (кадры роликов).
+// имя, когда его ролики уже вышли; «пин» — подключён Pinterest в пробном режиме. Нужен ffmpeg (кадры роликов).
 import http from "node:http";
 import fs from "node:fs";
 import os from "node:os";
@@ -35,8 +35,8 @@ function upload(id: string) {
   const p = db.prepare(`SELECT platform FROM publications WHERE id = ?`).get(id) as { platform: string };
   db.prepare(`UPDATE publications SET status = 'uploading' WHERE id = ?`).run(id);
   setTimeout(() => {
-    if (p.platform === "pinterest") db.prepare(`UPDATE publications SET status = 'error', error = 'Pinterest не принял файл (500).', updated_at = ? WHERE id = ?`).run(Date.now(), id);
-    else db.prepare(`UPDATE publications SET status = 'done', url = ?, remote_id = 'x', updated_at = ? WHERE id = ?`).run(p.platform === "telegram" ? "https://t.me/BASAIR_tafsir/12" : "https://youtube.com/shorts/x", Date.now(), id);
+    if (p.platform === "pinterest" && mode !== "пин") db.prepare(`UPDATE publications SET status = 'error', error = 'Pinterest не принял файл (500).', updated_at = ? WHERE id = ?`).run(Date.now(), id);
+    else db.prepare(`UPDATE publications SET status = 'done', url = ?, remote_id = 'x', updated_at = ? WHERE id = ?`).run(p.platform === "telegram" ? "https://t.me/BASAIR_tafsir/12" : p.platform === "pinterest" ? "https://www.pinterest.com/pin/1/" : "https://youtube.com/shorts/x", Date.now(), id);
   }, 4000);
 }
 /** Новое имя: Telegram принимает (один пост — нет), YouTube ждёт разрешения, Instagram только руками. */
@@ -70,6 +70,7 @@ if (mode !== "пусто") {
   const who = { name: "Басаир", handle: "@basair_tafsir", remoteId: "UC1" };
   await saveAccount(env, USER, "youtube", { access: "a", refresh: "r", expiresIn: 3600 }, who);
   await saveAccount(env, USER, "telegram", null, { name: "Басаир | بصائر", handle: "@BASAIR_tafsir", remoteId: "-1001" });
+  if (mode === "пин") await saveAccount(env, USER, "pinterest", { access: "a", refresh: "r", expiresIn: 3600 }, { name: "basair_tafsir", handle: "basair_tafsir" });
   await putLane(env, USER, "cy", { name: "Джуз Амма: слова и грамматика", times: ["12:00", "20:00"], tz: 180 });
   const post = (k: number) => { db.prepare(`INSERT INTO factory_posts (id, cycle_id, user_id, n, surah, ayah_from, ayah_to, state, created_at, updated_at) VALUES (?, 'cy', ?, ?, 78, 1, 5, 'ready', ?, ?)`).run(`po${k}`, USER, k, now, now); return `po${k}`; };
   await enqueue(env, USER, reel("x"), { lane: "cy", ord: 4, postId: post(4), title: "О чём они расспрашивают друг друга · Ан-Наба 1–5" });

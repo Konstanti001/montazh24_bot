@@ -276,6 +276,16 @@ const playWire = (box, r) => on(box, "[data-play]", () => openViewer({ list: () 
 /** Попадёт ли ролик в Shorts — словами (Mi 2026-12-22: «как понять, что будет публиковаться именно в Shorts?»). */
 const shortsWords = (r) => (!r.sec ? "" : r.short ? `<span class="tag">Shorts</span> вертикальный, ${dur(r.sec)}: YouTube сам покажет его в Shorts` : `<span class="tag no">Не Shorts</span> ${r.sec > 180 ? "длиннее 3 минут" : "горизонтальный"}: YouTube покажет его обычным видео`);
 
+/**
+ * Пока у Pinterest пробный режим, пин видит только владелец: ролик из очереди можно выложить туда сразу и посмотреть, как он
+ * встал. Очередь и остальные площадки при этом не меняются, спрашивать «точно?» не о чем.
+ */
+function trialPin(jobId) {
+  const x = D.out.find((o) => o.jobId === jobId)?.posts.find((o) => o.platform === "pinterest" && o.status !== "error");
+  if (!x) return '<button type="button" class="pill gold" data-pin>Пробный пин</button>';
+  return x.status === "done" && x.url ? `<a class="go" href="${esc(x.url)}" target="_blank" rel="noopener">Открыть пин</a>` : '<span class="val">Загружаю…</span>';
+}
+
 function openReel(first, kind) {
   if (!first) return;
   // У ролика вне очереди выбор живёт в шторке и уходит на сервер вместе с кнопкой.
@@ -294,8 +304,9 @@ function openReel(first, kind) {
     const to = toOf(r);
     const rows = D.platforms.map((p) => {
       const live = p.connected && !p.reauth, bad = r.issues?.[p.id];
-      return `<div class="li acc">${icon(p.id, live ? "" : "off")}<span class="nm">${NAMES[p.id]}<small>${bad && live ? `<span class="warn" style="white-space:normal">${esc(bad)}</span>` : accLine(p)}</small></span>`
-        + (live ? sw(to.includes(p.id), `Публиковать этот ролик в ${NAMES[p.id]}`, `data-to="${p.id}"`) : `<button type="button" class="pill" data-acc="${p.id}">${p.reauth ? "Войти" : "Подключить"}</button>`) + `</div>`;
+      const pin = kind === "queue" && r.ready && live && p.trial && !bad ? trialPin(r.jobId) : "";
+      return `<div class="li acc">${icon(p.id, live ? "" : "off")}<span class="nm">${NAMES[p.id]}<small>${bad && live ? `<span class="warn" style="white-space:normal">${esc(bad)}</span>` : pin ? "только вам" : accLine(p)}</small></span>`
+        + pin + (live ? sw(to.includes(p.id), `Публиковать этот ролик в ${NAMES[p.id]}`, `data-to="${p.id}"`) : `<button type="button" class="pill" data-acc="${p.id}">${p.reauth ? "Войти" : "Подключить"}</button>`) + `</div>`;
     }).join("");
     const at = kind === "queue" ? r.at : local.at;
     return topHtml(r, [dots([r.from, r.reciter, dur(r.sec)]), shortsWords(r), kind === "queue" && !r.ready ? '<span class="warn" style="font-size:inherit">Ролик ещё собирается</span>' : ""])
@@ -316,7 +327,9 @@ function openReel(first, kind) {
   const wire = (box) => {
     const r = now();
     playWire(box, r);
+    outLinks(box);
     on(box, "[data-acc]", (b) => openAccount(b.dataset.acc));
+    on(box, "[data-pin]", (b) => { b.disabled = true; run(api("/more", { method: "POST", body: { jobId: first.jobId, platform: "pinterest" } }), "Отправляю пробный пин: его увидите только вы").catch(quiet); });
     on(box, "[data-to]", (b) => { flip(b); const p = b.dataset.to, to = toOf(now()); setTo(to.includes(p) ? to.filter((x) => x !== p) : [...to, p]); });
     const at = box.querySelector("[data-at]");
     at.onchange = () => {
