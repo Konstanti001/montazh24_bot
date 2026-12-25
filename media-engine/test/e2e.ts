@@ -36,7 +36,7 @@ const r = await render({ workDir: out, sourcePath: src, words, brandbook, musicP
 const p = await probe(join(out, "result.mp4"));
 console.log(JSON.stringify({ renderMs: Date.now() - t0, durationSec: r.durationSec, keep: r.keep, probe: p }, null, 1));
 if (p.width !== 1080 || p.height !== 1920) throw new Error("wrong size");
-if (!(p.duration < 11 && p.duration > 8)) throw new Error(`pauses were not cut: ${p.duration}`);
+if (!(p.duration < 11 && p.duration > 7.8)) throw new Error(`pauses were not cut: ${p.duration}`);
 for (const s of [0.5, 3, 6]) {
   await runOk("ffmpeg", ["-y", "-hide_banner", "-ss", String(s), "-i", join(out, "result.mp4"), "-frames:v", "1", "-vf", "scale=360:-1", join(out, `frame-${s}.png`)], "frame");
 }

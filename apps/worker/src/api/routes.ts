@@ -435,7 +435,7 @@ api.get("/jobs/:id", async (c) => {
   const sourceUrl = project && (await c.env.BUCKET.head(project.source_key)) ? await presign(c.env, project.source_key, "GET", 24 * 3600) : null;
   // Отменённая сборка («Отменить сборку») — не ошибка: у неё свой статус.
   const cancelled = job.status === "error" && job.error === JOB_CANCELLED;
-  return c.json({ id: job.id, status: cancelled ? "cancelled" : job.status, error: job.status === "error" && !cancelled ? "render_failed" : null,
+  return c.json({ id: job.id, status: cancelled ? "cancelled" : job.status, progress: job.progress ?? null, error: job.status === "error" && !cancelled ? "render_failed" : null,
     // Why it failed: only admins see it on the page (Mi 2026-12-12, «Ошибка 😔» without a reason).
     errorDetail: job.status === "error" && !cancelled && isAdmin(c.env, c.get("user").id) ? job.error ?? null : null, durationSec: job.duration_sec, downloadUrl, sourceUrl,
     file: await jobFileInfo(c.env, job), brandbook: JSON.parse(job.brandbook),

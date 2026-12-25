@@ -113,3 +113,18 @@
 .ps-colors input { display: block; width: 100%; height: 42px; margin-top: 4px; padding: 2px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); }
 .bfoot #bar, .bfoot #bar.st-uploaded { background: var(--accent); }
 .bfoot #bar.st-work { background-image: linear-gradient(90deg, var(--accent), var(--accent-light), var(--accent)); background-size: 200% 100%; }
+
+/* Линия сборки «Видео → Reels»: растёт сдвигом (transform), ширину и фон на каждом кадре не трогаем (speed.md). */
+@property --bar-p { syntax: "<number>"; inherits: false; initial-value: 0; }
+#progress.line #bar { width: 100%; transform: scaleX(var(--bar-p, 0)); transform-origin: 0 50%; transition: transform .8s linear, background .4s; animation: none; }
+#progress.line #bar.st-work { background: var(--accent); }
+#progress.line #bar.st-done { background: #34C759; }
+#progress.line #bar.st-error { background: #FF6961; }
+#progress.line #status { margin-top: 8px; font-variant-numeric: tabular-nums; }
+.bcancel { width: 100%; margin-top: 14px; min-height: 50px; border-radius: 14px; background: rgba(255,105,97,.12); color: #FF6961; font-size: 17px; font-weight: 600; }
+.bcancel:active { background: rgba(255,105,97,.2); }
+.bcancel:disabled { opacity: .5; }
+/* Готовый ролик: кадр 9:16 по высоте не больше 56% экрана, по центру. */
+.bplayer { position: relative; margin: 14px auto 4px; height: min(56vh, 480px); aspect-ratio: 9 / 16; max-width: 100%; border-radius: 18px; overflow: hidden; background: #000; border: 1px solid var(--line); }
+.bplayer video { width: 100%; height: 100%; object-fit: contain; display: block; }
+@media (prefers-reduced-motion: reduce) { #progress.line #bar { transition: none; } }

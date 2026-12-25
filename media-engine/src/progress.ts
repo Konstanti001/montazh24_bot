@@ -43,3 +43,16 @@ export function reelShares(narrated: boolean): { voice: number; media: number; p
   const voice = narrated ? 0.25 : 0.04, at = (x: number) => voice + (1 - voice) * x;
   return { voice, media: at(0.04), picture: at(0.68), final: at(0.97) };
 }
+
+/**
+ * Где кончаются этапы монтажа видео («Видео → Reels», `processJob`) на линии сборки, по тому, что включено в стиле.
+ * Веса по замерам 2026-12-25 на 40 секундах видео с телефона: рабочая копия и распознавание речи идут одновременно,
+ * маска человека для фона и моушн-графика рисуются долго, финальный монтаж занимает основное время.
+ */
+export function videoShares(on: { download: boolean; copy: boolean; speech: boolean; mask: boolean; motion: boolean }): { get: number; speech: number; prep: number; motion: number; render: number } {
+  const w = [on.download ? 1 : 0, Math.max(on.copy ? 3 : 0, on.speech ? 2 : 0), 1 + (on.mask ? 4 : 0), on.motion ? 6 : 0, 8, 1];
+  const total = w.reduce((a, x) => a + x, 0);
+  let sum = 0;
+  const [get, speech, prep, motion, render] = w.slice(0, 5).map((x) => Math.round(((sum += x) / total) * 1000) / 1000) as [number, number, number, number, number];
+  return { get, speech, prep, motion, render };
+}

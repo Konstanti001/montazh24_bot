@@ -2,7 +2,7 @@
 // настоящей работе сборщика, поэтому вести идут только вперёд и не чаще положенного.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Progress, reelShares } from "../src/progress.ts";
+import { Progress, reelShares, videoShares } from "../src/progress.ts";
 import { run } from "../src/ffmpeg.ts";
 
 test("этапы делят линию на доли; внутри этапа доля заполняется работой, назад линия не идёт", () => {
@@ -40,4 +40,15 @@ test("FFmpeg сам говорит, сколько секунд ролика у�
   const r = await run("echo", ["out_time_us=1500000\nframe=3\nout_time_us=N/A\nout_time_us=2000000"], { onTime: (sec) => got.push(sec) });
   assert.deepEqual([got.at(-1), r.code, r.stdout], [2, 0, ""], "сами вести в памяти не копятся");
   assert.equal((await run("echo", ["а"])).stdout.trim(), "а");
+});
+
+test("монтаж видео: доли этапов идут по порядку, выключенный этап места не занимает, на отправку место остаётся", () => {
+  const all = videoShares({ download: true, copy: true, speech: true, mask: true, motion: true });
+  assert.ok(0 < all.get && all.get < all.speech && all.speech < all.prep && all.prep < all.motion && all.motion < all.render && all.render < 1);
+  const plain = videoShares({ download: true, copy: false, speech: false, mask: false, motion: false });
+  assert.equal(plain.get, plain.speech); // ни копии, ни распознавания
+  assert.equal(plain.prep, plain.motion); // графики нет
+  assert.ok(plain.render > 0.85 && plain.render < 1);
+  // Пересборка из своего файла («Текст в Reels» отдаёт готовый исходник): скачивать нечего.
+  assert.equal(videoShares({ download: false, copy: false, speech: false, mask: false, motion: false }).get, 0);
 });

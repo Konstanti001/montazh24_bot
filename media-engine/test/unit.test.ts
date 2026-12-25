@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fontForWord, parseBrandbook } from "@montazher/shared";
 import { assColor, assText, assTime, buildAss, cameraFx, groupWords, shearFx, slantShift } from "../src/ass.ts";
-import { keepSegments, parseSilences, remapWords, selectExpr, wordGaps } from "../src/cuts.ts";
+import { keepSegments, parseSilences, remapWords, selectExpr, snapSpans, totalLength, wordGaps } from "../src/cuts.ts";
 import { needsWords, logoPos, logoWidth, dubFilter, DUB_MAX_TEMPO, phraseTimes, emojiTimes, sfxFilters, backgroundFilter, COLOR_FILTERS, cutTimes, lookFilters, musicFades, musicInputArgs, musicDuckVolume, zoomExpr } from "../src/pipeline.ts";
 import { spawnSync } from "node:child_process";
 
@@ -33,11 +33,25 @@ test("silences become keep segments with padding", () => {
   assert.deepEqual(s, [{ start: 2, end: 3 }, { start: 8.5, end: 10 }]);
   const keep = keepSegments(s, 10, 0.1);
   assert.deepEqual(keep, [{ start: 0, end: 2.1 }, { start: 2.9, end: 8.6 }]);
-  assert.equal(selectExpr(keep), "between(t,0.000,2.100)+between(t,2.900,8.600)");
+  // Кадры 0…62 и 87…257: граница сдвинута на полкадра назад, чтобы кадр со временем n/30 попадал в свой кусок наверняка.
+  assert.equal(selectExpr(keep), "between(t,-0.0167,2.0833)+between(t,2.8833,8.5833)");
   const words = remapWords([{ w: "a", start: 1, end: 1.5 }, { w: "cut", start: 2.3, end: 2.6 }, { w: "b", start: 3, end: 3.4 }], keep);
   assert.deepEqual(words, [{ w: "a", start: 1, end: 1.5 }, { w: "b", start: 2.2, end: 2.6 }]);
   // The start of a Quran part (`brk`) survives the cut timeline: without it the reel showed one word at a time.
   assert.deepEqual(remapWords([{ w: "a", start: 1, end: 1.5, brk: true }], keep), [{ w: "a", start: 1, end: 1.5, brk: true }]);
+});
+
+test("края кусков встают на сетку кадров: звук режется на ту же длину, что картинка", () => {
+  // Края не по кадрам, как у настоящей речи. После сетки у каждого куска целое число кадров.
+  const keep = snapSpans([{ start: 0.313, end: 1.207 }, { start: 2.049, end: 2.951 }, { start: 5, end: 5.01 }, { start: 7.0001, end: 9.9999 }]);
+  assert.deepEqual(keep.map((k) => [Math.round(k.start * 30), Math.round(k.end * 30)]), [[9, 36], [61, 89], [210, 300]]); // кусок короче кадра пропал
+  for (const k of keep) assert.ok(Math.abs(k.start * 30 - Math.round(k.start * 30)) < 1e-9 && Math.abs(k.end * 30 - Math.round(k.end * 30)) < 1e-9);
+  assert.ok(Math.abs(totalLength(keep) - (27 + 28 + 90) / 30) < 1e-9);
+  // Куски, которые после сетки сошлись краями, склеиваются в один: лишнего стыка нет.
+  assert.deepEqual(snapSpans([{ start: 0, end: 1.005 }, { start: 1.012, end: 2 }]), [{ start: 0, end: 2 }]);
+  // Повторная постановка ничего не меняет (монтаж ставит на сетку и сам, и то, что ему передали).
+  assert.deepEqual(snapSpans(keep), keep);
+  assert.deepEqual(snapSpans([{ start: 0, end: 12.5 }]), [{ start: 0, end: 12.5 }]);
 });
 
 test("pauses between words are cut even when the background is noisy", () => {
@@ -95,6 +109,10 @@ test("every colour grade is a valid FFmpeg filter", { skip: spawnSync("ffmpeg", 
     const r = spawnSync("ffmpeg", ["-hide_banner", "-f", "lavfi", "-i", "testsrc2=s=64x64:d=0.2", "-vf", f, "-f", "null", "-"]);
     assert.equal(r.status, 0, `${name}: ${r.stderr}`);
   }
+});
+
+test("цвет «Тёплый», «Холодный», «Кино» считается без перевода кадра в RGB (иначе сборка вдвое дольше)", () => {
+  for (const name of ["warm", "cool", "cinema", "vivid", "bw"] as const) assert.doesNotMatch(COLOR_FILTERS[name]!, /colorbalance|lut3d|curves|normalize/, name);
 });
 
 test("background: blur or a solid colour from the brandbook", () => {

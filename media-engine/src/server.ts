@@ -1,5 +1,8 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { createWriteStream } from "node:fs";
+import { Readable, Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cleanTimeline, isEmojiKey, isStockUrl, parseBrandbook, type MotionTimeline, type BrollClip, type EmojiPick, type Phrase, type RenderCallback, type RenderRequest, type Word } from "@montazher/shared";
@@ -10,7 +13,7 @@ import { sttFromEnv } from "./stt.ts";
 import { synthesizeLines } from "./tts.ts";
 import { processTextJob } from "./textreel.ts";
 import { wasInterrupted } from "./ffmpeg.ts";
-import type { Progress } from "./progress.ts";
+import { Progress, videoShares } from "./progress.ts";
 import { Steps } from "./steps.ts";
 import { processAlign, validateAlignJob, type AlignJob } from "./align.ts";
 import { processRecording, validateRecJob, type RecJob } from "./recording.ts";
@@ -123,21 +126,39 @@ async function processJob(job: RenderRequest, opts: { localSource?: string; save
   // «Текст в Reels» and «Коран» hand over their own stopwatch, so one build has one list of stages.
   const steps = opts.steps ?? new Steps();
   const cb = (c: Omit<RenderCallback, "jobId">) => callback(job, { jobId: job.jobId, ...c, ...(c.status === "done" || c.status === "error" ? { steps: steps.list } : {}) });
+  // Линия сборки на странице «Видео → Reels»: у «Текста в Reels» и Корана линия своя (`opts.progress`), здесь только монтаж.
+  const needStt = !job.words && needsWords(job.brandbook);
+  const own = opts.progress ? undefined : new Progress((done) => void cb({ status: "rendering", progress: done }));
+  const share = videoShares({ download: !opts.localSource, copy: !!job.sourceUploadUrl, speech: needStt, mask: job.brandbook.look.background !== "none", motion: job.brandbook.motion.enabled });
   try {
     let src = join(dir, "source");
     if (opts.localSource) src = opts.localSource;
     else {
       await cb({ status: "starting" });
-      await download(job.sourceUrl, src, MAX_SOURCE_BYTES);
+      own?.stage(share.get);
+      await download(job.sourceUrl, src, MAX_SOURCE_BYTES, (x) => own?.part(x));
       steps.mark("Скачать видео");
     }
+
+    // Речь распознаётся с исходника, пока делается рабочая копия: сервис распознавания отвечает по сети, процессор свободен.
+    own?.stage(share.speech);
+    if (needStt) await cb({ status: "transcribing" });
+    const original = src;
+    const speech = needStt
+      ? steps.timed("Распознать речь", async () => {
+        const audio = join(dir, "speech.m4a");
+        await extractSpeechAudio(original, audio);
+        return sttFromEnv().transcribe(audio, job.language);
+      })()
+      : undefined;
+    speech?.catch(() => {}); // ошибку поднимет `await speech` ниже, а не «необработанный отказ» посреди рабочей копии
 
     // First render of a project: keep a smaller working copy instead of the big upload, for re-renders.
     let keepCopy: Promise<number | undefined> = Promise.resolve(undefined);
     if (job.sourceUploadUrl) {
       try {
         const srcBytes = (await stat(src)).size;
-        const copy = await makeWorkingCopy(src, join(dir, "working.mp4"), srcBytes);
+        const copy = await makeWorkingCopy(src, join(dir, "working.mp4"), srcBytes, (x) => own?.part(x));
         if (copy) {
           src = copy;
           const url = job.sourceUploadUrl;
@@ -148,7 +169,6 @@ async function processJob(job: RenderRequest, opts: { localSource?: string; save
             return b.length;
           })().catch((e) => { console.error(`working copy not kept for ${job.jobId}:`, e); return undefined; });
         } else keepCopy = Promise.resolve(srcBytes);
-        steps.mark("Рабочая копия видео");
       } catch (e) {
         console.error(`working copy skipped for ${job.jobId}:`, e); // the render still uses the original
       }
@@ -156,91 +176,111 @@ async function processJob(job: RenderRequest, opts: { localSource?: string; save
 
     let words: Word[] = job.words ?? [];
     let freshWords: Word[] | undefined = opts.saveWords && job.words?.length ? job.words : undefined;
-    if (!job.words && needsWords(job.brandbook)) {
-      await cb({ status: "transcribing" });
-      const audio = join(dir, "speech.m4a");
-      await extractSpeechAudio(src, audio);
-      words = await sttFromEnv().transcribe(audio, job.language);
+    if (speech) {
+      words = await speech;
       freshWords = words;
-      steps.mark("Распознать речь");
     }
+    steps.mark(job.sourceUploadUrl ? "Рабочая копия видео" : "Подготовить видео");
 
     await cb({ status: "rendering" });
+    own?.stage(share.prep);
+    // Музыка, логотип, маска фона, эмодзи, перевод с озвучкой, вставки и план графики друг от друга не зависят и идут
+    // одновременно: раньше шли по очереди, и каждый ответ нейросети ждал предыдущего. Без чего ролик обойдётся, то при
+    // сбое пропускается, как раньше; сбой музыки, логотипа или маски останавливает сборку, но только когда остальные закончили.
     let musicPath: string | undefined;
-    if (job.musicUrl) {
-      musicPath = join(dir, "music");
-      await download(job.musicUrl, musicPath, 100 * 1024 * 1024);
-    }
     let logoPath: string | undefined;
-    if (job.logoUrl) {
-      logoPath = join(dir, "logo");
-      await download(job.logoUrl, logoPath, 10 * 1024 * 1024);
-    }
-    // «Паспорт ролика», QR-код «Стекло»: a QR code that can't be drawn leaves the reel without it, never without the reel.
-    // The logo of «Настройки → Логотип» stands small in the code's middle (Mi 2026-12-21: «наш логотип поставить»).
     let qr: DrawnQr | undefined;
-    if (job.qr?.text && job.qr.text.length <= 46) {
-      const { w, h } = frameSize(job.brandbook);
-      qr = await drawQr(dir, job.qr, w, FONTS_DIR, qrLayoutFor(job.brandbook, w, h, job.qr.style), logoPath && job.brandbook.overlay.logo.enabled ? logoPath : undefined)
-        .catch((e) => { console.error(`qr skipped for ${job.jobId}:`, e); return undefined; });
-    }
     let maskPath: string | undefined;
-    if (job.brandbook.look.background !== "none") {
-      maskPath = join(dir, "mask.mkv");
-      await segment(src, maskPath);
-    }
     let emoji: { key: string; start: number; path: string }[] | undefined;
-    if (job.brandbook.extras.emoji && words.length) {
-      try {
-        const picks = job.emoji ?? (await askWorker<EmojiPick>(job, "emoji", words, isEmojiPick));
-        const paths = await drawEmoji(dir, picks.map((p) => p.key));
-        emoji = picks.filter((p) => paths[p.key]).map((p) => ({ key: p.key, start: p.start, path: paths[p.key]! }));
-      } catch (e) {
-        console.error(`emoji skipped for ${job.jobId}:`, e); // the video is still made, just without emoji
-      }
-    }
     let translation: { to: string; phrases: Phrase[] } | undefined = job.translation?.phrases.length ? job.translation : undefined;
-    if (!translation && job.brandbook.speech.translate && words.length) {
-      try {
-        translation = await askTranslation(job, words);
-      } catch (e) {
-        console.error(`translation skipped for ${job.jobId}:`, e); // the video is still made with one line
-      }
-    }
     let dubPaths: (string | undefined)[] | undefined;
-    if (translation && job.brandbook.speech.voice !== "none") {
-      try {
-        const cache = await loadDubCache(job.dubCacheGetUrl);
-        const before = cache.size;
-        dubPaths = await synthesizeLines(dir, translation.phrases.map((p) => p.text), job.brandbook.speech.voice, undefined, cache);
-        if (cache.size > before && job.dubCachePutUrl) await saveDubCache(job.dubCachePutUrl, cache);
-      } catch (e) {
-        console.error(`voice-over skipped for ${job.jobId}:`, e); // the video keeps the speaker's own voice
-      }
-    }
     let broll: { start: number; path: string }[] | undefined;
-    if (job.brandbook.extras.broll && words.length) {
-      try {
-        const clips = job.broll ?? (await askWorker<BrollClip>(job, "broll", words, isBrollClip));
-        broll = [];
-        for (const [i, c] of clips.slice(0, 4).entries()) {
-          const path = join(dir, `broll-${i}.mp4`);
-          await download(c.url, path, 40 * 1024 * 1024);
-          broll.push({ start: c.start, path });
+    let timeline: MotionTimeline | undefined;
+    const prep = await Promise.allSettled([
+      (async () => {
+        if (!job.musicUrl) return;
+        musicPath = join(dir, "music");
+        await download(job.musicUrl, musicPath, 100 * 1024 * 1024);
+      })(),
+      (async () => {
+        if (job.logoUrl) {
+          logoPath = join(dir, "logo");
+          await download(job.logoUrl, logoPath, 10 * 1024 * 1024);
         }
-      } catch (e) {
-        console.error(`broll skipped for ${job.jobId}:`, e); // the video is still made, just without inserts
-        broll = undefined;
-      }
-    }
-    // Motion graphics (trial): planned by the Worker, drawn here. Any failure leaves the video without graphics.
+        // «Паспорт ролика», QR-код «Стекло»: a QR code that can't be drawn leaves the reel without it, never without the reel.
+        // The logo of «Настройки → Логотип» stands small in the code's middle (Mi 2026-12-21: «наш логотип поставить»).
+        if (job.qr?.text && job.qr.text.length <= 46) {
+          const { w, h } = frameSize(job.brandbook);
+          qr = await drawQr(dir, job.qr, w, FONTS_DIR, qrLayoutFor(job.brandbook, w, h, job.qr.style), logoPath && job.brandbook.overlay.logo.enabled ? logoPath : undefined)
+            .catch((e) => { console.error(`qr skipped for ${job.jobId}:`, e); return undefined; });
+        }
+      })(),
+      job.brandbook.look.background === "none" ? undefined : steps.timed("Маска человека для фона", async () => {
+        maskPath = join(dir, "mask.mkv");
+        await segment(src, maskPath);
+      })(),
+      (async () => {
+        if (!job.brandbook.extras.emoji || !words.length) return;
+        try {
+          const picks = job.emoji ?? (await askWorker<EmojiPick>(job, "emoji", words, isEmojiPick));
+          const paths = await drawEmoji(dir, picks.map((p) => p.key));
+          emoji = picks.filter((p) => paths[p.key]).map((p) => ({ key: p.key, start: p.start, path: paths[p.key]! }));
+        } catch (e) {
+          console.error(`emoji skipped for ${job.jobId}:`, e); // the video is still made, just without emoji
+        }
+      })(),
+      (async () => {
+        if (!translation && job.brandbook.speech.translate && words.length) {
+          try {
+            translation = await askTranslation(job, words);
+          } catch (e) {
+            console.error(`translation skipped for ${job.jobId}:`, e); // the video is still made with one line
+          }
+        }
+        if (!translation || job.brandbook.speech.voice === "none") return;
+        try {
+          const cache = await loadDubCache(job.dubCacheGetUrl);
+          const before = cache.size;
+          dubPaths = await synthesizeLines(dir, translation.phrases.map((p) => p.text), job.brandbook.speech.voice, undefined, cache);
+          if (cache.size > before && job.dubCachePutUrl) await saveDubCache(job.dubCachePutUrl, cache);
+        } catch (e) {
+          console.error(`voice-over skipped for ${job.jobId}:`, e); // the video keeps the speaker's own voice
+        }
+      })(),
+      (async () => {
+        if (!job.brandbook.extras.broll || !words.length) return;
+        try {
+          const clips = job.broll ?? (await askWorker<BrollClip>(job, "broll", words, isBrollClip));
+          const got = await Promise.all(clips.slice(0, 4).map(async (c, i) => {
+            const path = join(dir, `broll-${i}.mp4`);
+            await download(c.url, path, 40 * 1024 * 1024);
+            return { start: c.start, path };
+          }));
+          broll = got;
+        } catch (e) {
+          console.error(`broll skipped for ${job.jobId}:`, e); // the video is still made, just without inserts
+          broll = undefined;
+        }
+      })(),
+      // Motion graphics (trial): planned by the Worker, drawn here. Any failure leaves the video without graphics.
+      (async () => {
+        if (!job.brandbook.motion.enabled || !words.length) return;
+        try {
+          timeline = job.motion ?? (await askMotion(job, words));
+        } catch (e) {
+          console.error(`motion plan skipped for ${job.jobId}:`, e);
+        }
+      })(),
+    ]);
+    const failed = prep.find((x): x is PromiseRejectedResult => x.status === "rejected");
+    if (failed) throw failed.reason;
     steps.mark("Музыка, логотип, фон, эмодзи, перевод, вставки");
     const keep = await computeKeep(src, job.brandbook, words);
     steps.mark("Найти паузы");
+    own?.stage(share.motion);
     let motion: MotionClip[] | undefined;
-    if (job.brandbook.motion.enabled && words.length) {
+    if (timeline) {
       try {
-        const timeline = job.motion ?? (await askMotion(job, words));
         const placed = placeScenes(timeline, keep, totalLength(keep));
         const t0 = Date.now();
         motion = await renderMotion(dir, placed, job.brandbook);
@@ -252,10 +292,11 @@ async function processJob(job: RenderRequest, opts: { localSource?: string; save
     }
     const out = join(dir, "out.mp4");
     if (motion) steps.mark("Моушн-графика");
-    const r = await render({ workDir: dir, sourcePath: src, words, brandbook: job.brandbook, musicPath, logoPath, qr, maskPath, emoji, broll, translation, fitText: job.fitText, labels: job.labels, dubPaths, keep, motion, fontsDir: FONTS_DIR, outputPath: out, onPart: (x) => opts.progress?.part(x) });
+    own?.stage(share.render);
+    const r = await render({ workDir: dir, sourcePath: src, words, brandbook: job.brandbook, musicPath, logoPath, qr, maskPath, emoji, broll, translation, fitText: job.fitText, labels: job.labels, dubPaths, keep, motion, fontsDir: FONTS_DIR, outputPath: out, onPart: (x) => (opts.progress ?? own)?.part(x) });
 
     steps.mark("Финальный монтаж (субтитры, звук)");
-    opts.progress?.stage(1);
+    (opts.progress ?? own)?.stage(1);
     await cb({ status: "uploading" });
     const bytes = (await stat(out)).size;
     const up = await fetch(job.outputUploadUrl, { method: "PUT", headers: { "Content-Type": "video/mp4", "Content-Length": String(bytes) }, body: await readFile(out) });
@@ -274,14 +315,22 @@ async function processJob(job: RenderRequest, opts: { localSource?: string; save
   }
 }
 
-async function download(url: string, path: string, maxBytes: number): Promise<void> {
+/** Скачивает файл сразу на диск, не держа его целиком в памяти (видео бывает до 1 ГБ). `onPart`: какая доля уже скачана. */
+async function download(url: string, path: string, maxBytes: number, onPart?: (done: number) => void): Promise<void> {
   const res = await fetch(url);
-  if (!res.ok) throw new Error(`download failed ${res.status}`);
+  if (!res.ok || !res.body) throw new Error(`download failed ${res.status}`);
   const len = Number(res.headers.get("content-length") ?? 0);
   if (len > maxBytes) throw new Error("file too large");
-  const buf = Buffer.from(await res.arrayBuffer());
-  if (buf.length > maxBytes) throw new Error("file too large");
-  await writeFile(path, buf);
+  let got = 0;
+  const count = new Transform({
+    transform(chunk: Buffer, _enc, done) {
+      got += chunk.length;
+      if (got > maxBytes) return done(new Error("file too large"));
+      if (len) onPart?.(got / len);
+      done(null, chunk);
+    },
+  });
+  await pipeline(Readable.fromWeb(res.body as never), count, createWriteStream(path));
 }
 
 const isEmojiPick = (p: unknown): p is EmojiPick => isEmojiKey((p as EmojiPick)?.key) && Number.isFinite((p as EmojiPick)?.start);
