@@ -114,8 +114,8 @@ export const booksOn = (s: TafsirSettings): TopicBookId[] => s.books.filter((id)
 /** What a text was written by: another one means the settings have changed since. `step`: the owner asked for this very step. */
 export const tafsirSig = (s: TafsirSettings, step?: TafsirStep | null): string => [stepsOn(s).join(), booksOn(s).join(), s.style, step ?? "", s.wish].join("|");
 
-/** A place the text stands on: the Russian and the Arabic it was made from. `k`: the ayah it explains, «78:2»; `book`: a tafsir or a proof (`proofInfo`). */
-export interface TopicSource { k: string; book: string; ru: string; ar: string }
+/** A place the text stands on: the Russian and the Arabic it was made from. `k`: the ayah it explains, «78:2»; `book`: a tafsir or a proof (`proofInfo`); `id`: a comment the owner picked (`topic-comments.ts`). */
+export interface TopicSource { k: string; book: string; ru: string; ar: string; id?: string }
 export interface TopicPlace { surah: number; from: number; to: number }
 /** Paragraphs parted by a blank line; the first one is clear by itself: Telegram and Pinterest have room for little more. */
 export interface TopicText extends TopicPlace { step: TafsirStep; text: string; sources: TopicSource[] }

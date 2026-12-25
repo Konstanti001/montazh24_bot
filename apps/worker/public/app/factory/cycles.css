@@ -355,6 +355,11 @@ body { background: #08080A; padding-bottom: var(--tg-bottom); }
 /* Выбор одного из двух: строка с галочкой справа, как в «Настройках» iPhone. */
 .fzp .li .tick { flex: none; width: 7px; height: 13px; margin-right: 6px; border-right: 2px solid var(--accent-light); border-bottom: 2px solid var(--accent-light); transform: rotate(45deg); opacity: 0; }
 .fzp .li[aria-checked="true"] .tick { opacity: 1; }
+/* Комментарий книги: заголовок, сам текст и чей он; размеры — «Body», «Subheadline» и «Footnote» iOS. */
+.fzp button.cm { padding-top: 10px; padding-bottom: 10px; }
+.fzp .li.cm .nm small { margin-top: 4px; font-size: 15px; line-height: 1.4; color: rgba(235, 235, 245, .78); white-space: pre-line; text-wrap: wrap; }
+.fzp .li.cm .nm .who { font-size: 13px; color: var(--hint); }
+.fzp .fold.has > .fold-h .val { color: var(--accent-light); }
 /* Главное действие треда у нижнего края (Mi 2026-12-24: «самой кнопки „Отправить“ или „Запустить“ нету»): у незапущенного
    видно всегда, у идущего «Сохранить» появляется, когда что-то поменяли. Кнопок две — золотая справа, как в Telegram и по
    HIG; ширину они делят по длине слов. */
