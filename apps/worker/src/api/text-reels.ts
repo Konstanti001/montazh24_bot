@@ -41,7 +41,7 @@ textReels.onError((e, c) => {
 textReels.get("/config", async (c) => {
   const user = c.get("user");
   await refreshTraining(c.env, user.id).catch(() => undefined);
-  let [catalog, [music], prefs] = await Promise.all([voiceCatalog(c.env, user.id), listMusic(c.env, user.id), getVoicePrefs(c.env, user.id)]);
+  let [catalog, [music], prefs] = await Promise.all([voiceCatalog(c.env, user.id), listMusic(c.env, user.id), loadVoicePrefs(c.env, user.id)]);
   // The chosen voice was added a moment ago and this Worker still remembers the older list: ask ElevenLabs again.
   const chosen = [prefs.voice, prefs.arabicVoice].filter((v) => v?.provider === "elevenlabs");
   if (catalog.providers.elevenlabs && !catalog.elevenError && chosen.some((v) => !catalog.voices.some((x) => x.provider === "elevenlabs" && x.id === v!.id))) {
@@ -67,7 +67,7 @@ textReels.get("/config", async (c) => {
 });
 
 /** «Настройки → Голос»: the voice settings the user set once. */
-async function getVoicePrefs(env: Env, userId: number): Promise<VoicePrefs & { saved: boolean }> {
+export async function loadVoicePrefs(env: Env, userId: number): Promise<VoicePrefs & { saved: boolean }> {
   const row = await env.DB.prepare(`SELECT voice_prefs FROM users WHERE id = ?`).bind(userId).first<{ voice_prefs: string | null }>();
   // Never set: the standard narrator, as if chosen (when the bot has that voice).
   if (!row?.voice_prefs) {
@@ -77,7 +77,7 @@ async function getVoicePrefs(env: Env, userId: number): Promise<VoicePrefs & { s
   try { return { ...parseVoicePrefs(JSON.parse(row.voice_prefs)), saved: true }; } catch { return { ...parseVoicePrefs(null), saved: false }; }
 }
 
-textReels.get("/voice-prefs", async (c) => c.json(await getVoicePrefs(c.env, c.get("user").id)));
+textReels.get("/voice-prefs", async (c) => c.json(await loadVoicePrefs(c.env, c.get("user").id)));
 
 textReels.put("/voice-prefs", async (c) => {
   const user = c.get("user");

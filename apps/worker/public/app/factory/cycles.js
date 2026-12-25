@@ -11,8 +11,9 @@ import { DAY_TIMES, dayTimes, listTimes, ownTimes, perDay } from "./daytimes.js?
 import { fillForm, loadForm, readForm, saveForm } from "./draft.js?v=20261224draft";
 import { postTexts } from "./posttexts.js?v=20261224name";
 import { tafsirBlock, tafsirSum } from "./tafsir.js?v=20261225comment";
-import { buildRun, paintRun, reelStep, wireReel } from "./trialreel.js?v=20261224auto";
+import { buildRun, paintRun, reelStep, wireReel } from "./trialreel.js?v=20261225voice";
 import { openSend, outNames, publicTrials, trialPosts } from "./trialsend.js?v=20261224auto";
+import { hush, voicePart } from "./voice.js?v=20261225voice";
 import { NAMES as PLATFORM } from "../platforms.js?v=20261224trial";
 
 const tg = window.Telegram?.WebApp;
@@ -162,7 +163,7 @@ const topicsWait = (c, pipe) => c.counts.check + c.counts.failed + (pipe?.lanes?
  * запущен, собирает один ролик на первую тему. Где он сейчас: отметка шага, слова на странице треда, коротко в списке.
  */
 const TRIAL_STEP = {
-  new: ["", () => "соберётся, когда одобрите вид", "ждёт вида"],
+  new: ["", (why, t, c) => (c.hasTemplate ? "нажмите внизу «Собрать пробный ролик»" : "соберётся, когда одобрите вид"), "ещё не собран"],
   build: ["now", () => "собирается: через несколько минут появится здесь и придёт в чат бота", "собирается"],
   failed: ["warn", (why) => (why ? `не собрался. ${why}` : "не собрался, соберите его ещё раз"), "не собрался"],
   ready: ["now", () => "готов: посмотрите его здесь", "готов"],
@@ -561,7 +562,7 @@ function showLibrary() {
         + `<a class="li" href="${feedUrl(c)}"><span class="nm">${c.hasTemplate ? "Лента постов" : "Выбрать вид"}<small>${esc(countsLine(c) || "постов на проверке нет")}</small></span>${bdg(c.counts.check)}${chev}</a>`
         + (c.hasTemplate ? `<a class="li" href="/app/quran/?cycle=${esc(c.id)}&tpl=1"><span class="nm">Вид роликов<small>один на всю ленту</small></span>${chev}</a>` : "") + `</div>`
         + `<div class="note">Каждый пост — одно место книги: его аяты читает чтец, текст стоит слово в слово. ИИ здесь ничего не пишет.</div>`
-        + `<div class="sec"></div><div class="grp"><button type="button" class="li red" id="del"><span class="nm">Удалить ленту</span></button></div>` : "");
+    + `<div class="sec"></div><div class="grp"><button type="button" class="li red" id="del"><span class="nm">Удалить ленту</span></button></div>` : "");
     if (c) wireDelete(c, () => "Удалить ленту «Из библиотеки» со всеми постами на проверке? Сами места останутся в библиотеке.", "?s=library");
   });
 }
@@ -601,18 +602,19 @@ function lookStep(c, M) {
  * вместе с ним). Собранный ролик открывается тут же, под своей строкой (Mi 2026-12-24; `trialreel.js`), его ссылки на
  * площадках — сразу под путём (`trialsend.js`), а кнопки «Отправить пробный» и «Запустить тред» — у нижнего края страницы.
  */
-function trialRoad(c, M) {
-  const t = c.trial, [mk, text] = TRIAL_STEP[t.step], words = esc(text(t.error, t));
+function trialRoad(c, M, V) {
+  const t = c.trial, [mk, text] = TRIAL_STEP[t.step], words = esc(text(t.error, t, c));
   // Вид, чтец или кадры поменяли после сборки (Mi 2026-12-24: «внутри сохранённые, но в дальнейшем показываются старые»).
   const old = !!t.reel?.old && t.step !== "sending", was = '<span class="warn">собран до смены вида</span>';
   const now = !old || t.step === "error" ? words : t.step === "out" ? `${words} · ${was}` : was;
-  return `<div class="road">${lookStep(c, M)}${buildRun}`
+  return `<div class="road">${lookStep(c, M)}${V?.steps(c) ?? ""}${buildRun}`
     + (t.reel ? reelStep(esc(t.reel.job), stepHead(old && t.step === "ready" ? "warn" : mk, "Пробный ролик", now), old) : step(mk, "Пробный ролик", words))
     + step(t.step === "out" ? "now" : "", "Запуск", `<span data-plan>${planLine(c.settings.times)}</span>`)
     + `</div>`;
 }
-function roadHtml(c, pipe, M) {
-  if (c.trial) return trialRoad(c, M);
+/** `V` — «Перевод голосом» и «Тафсир голосом» треда, где они есть (`voice.js`): шаги между видом и роликом. */
+function roadHtml(c, pipe, M, V) {
+  if (c.trial) return trialRoad(c, M, V);
   const k = c.counts, fresh = c.status === "draft", read = !!c.settings.read;
   const lane = pipe?.lanes?.[c.id] || { queued: 0, hold: 0, nextAt: null };
   const times = listTimes(c.settings.times);
@@ -637,7 +639,7 @@ function roadHtml(c, pipe, M) {
     : !pipe.platforms.length ? ["warn", "площадки не подключены"]
       : !pipe.auto ? ["warn", "расписание выключено: ролики сами не выходят"]
         : ["done", `сам, каждый день в ${esc(times)} · ${pipe.platforms.map((p) => PLATFORM[p]).join(", ")}${k.out ? ` · вышло ${k.out}` : ""}`];
-  return `<div class="road">${lookStep(c, M)}`
+  return `<div class="road">${lookStep(c, M)}${V?.steps(c) ?? ""}`
     + step(fresh ? (c.hasTemplate ? "now" : "") : "done", "Настройки", fresh ? "проверьте ниже и запустите тред" : `${STATUS[c.status][1].toLowerCase()}${c.topics?.next[0]?.name ? ` · дальше тема «${esc(c.topics.next[0].name)}»` : c.next ? ` · следующий пост с аята ${esc(c.next)}` : ""}`, "",
       c.status === "active" ? `<button type="button" class="pill" id="pauseTop">Пауза</button>` : c.status === "paused" ? `<button type="button" class="pill gold" id="resumeTop">Продолжить</button>` : "")
     + (auto ? step(auto[0], "Автомонтаж", auto[1], fresh ? "" : `/app/quran/?cycle=${esc(c.id)}`) : step(posts[0], read ? "Монтаж" : "Проверка, озвучка, монтаж", posts[1], fresh ? "" : `/app/quran/?cycle=${esc(c.id)}`))
@@ -653,6 +655,8 @@ function paintRoad(road, html) {
   next.forEach((el, i) => {
     const was = now[i];
     if (el.matches(".run")) return;
+    // Раскрытый шаг голоса остаётся раскрытым, меняются только его слова.
+    if (el.dataset.voice && was.dataset.voice) { if (was.children[0].innerHTML !== el.children[0].innerHTML) was.children[0].innerHTML = el.children[0].innerHTML; return; }
     if (!el.dataset.reel || el.dataset.reel !== was.dataset.reel) { if (el.outerHTML !== was.outerHTML) was.replaceWith(el); return; }
     was.children[0].innerHTML = el.children[0].innerHTML;
     was.children[1].hidden = el.children[1].hidden;
@@ -701,7 +705,7 @@ function wireWords(c, renamed) {
 async function showCycle(id) {
   const my = ++turn; live = false;
   setPageBack(() => nav("?s=threads"));
-  keepWords?.(); keepWords = null;
+  keepWords?.(); keepWords = null; hush();
   await saving;
   const [M, c, home] = await Promise.all([meta(), api(`/factory/cycles/${id}`), HOME ? Promise.resolve(HOME) : loadHome().catch(() => null)]);
   if (my !== turn) return;
@@ -719,7 +723,10 @@ async function showCycle(id) {
   const stepVal = s.step === "ayahs" ? String(s.stepN) : s.step;
   const books = new Set(c.books);
   const started = !trial && c.counts.check + c.counts.preparing + c.counts.failed + c.counts.ready + c.counts.out + c.counts.skipped > 0;
-  let road = roadHtml(c, home?.pipe ?? null, M), posts = trialPosts(c.trial);
+  // «Перевод голосом» и «Тафсир голосом» (Mi 2026-12-25): есть у копии с переводом, у треда с одним чтением путь прежний.
+  let last = c, pipeNow = home?.pipe ?? null;
+  const voice = s.voice ? voicePart(id, { api, toast, head: stepHead, changed: (c2) => update(c2, pipeNow), repaint: () => { if (my === turn) repaint(); } }) : null;
+  let road = roadHtml(c, pipeNow, M, voice), posts = trialPosts(c.trial);
   root.innerHTML = head(c.name)
     + road + `<div id="trialOut">${posts}</div>`
     + `<div class="sec">Настройки</div>`
@@ -776,7 +783,8 @@ async function showCycle(id) {
         ? `<button type="button" class="li" id="restart"><span class="nm">Собрать ролики заново<small>те, что ждут вашего «да» или ещё не собраны, выйдут с нынешним видом и чтецом</small></span></button>`
         : `<button type="button" class="li" id="restart"><span class="nm">Пересобрать посты заново<small>посты на проверке удалятся, и тред подготовит их снова по нынешним настройкам</small></span></button>`)
       + `</div>`)
-    + `<div class="sec"></div><div class="grp"><button type="button" class="li red" id="del"><span class="nm">Удалить тред</span></button></div>`
+    // «Его копируешь… и на основании его делаешь уже с переводом» (Mi 2026-12-25).
+    + `<div class="sec"></div><div class="grp">${topics ? `<button type="button" class="li" id="copy"><span class="nm">${voice ? "Сделать копию" : "Сделать копию с переводом"}<small>${voice ? "те же вид, чтец, голос и настройки" : "те же вид, чтец и настройки, перевод читает диктор"}; этот тред не изменится</small></span></button>` : ""}<button type="button" class="li red" id="del"><span class="nm">Удалить тред</span></button></div>`
     // Главное действие всегда на виду, у нижнего края (Mi 2026-12-24: «самой кнопки „Отправить“ или „Запустить“ нету»): у
     // незапущенного треда стоит всё время, у идущего появляется, когда поменяли настройки. Золотая справа, как в Telegram.
     + `<div class="savebar${idle ? " show" : ""}" id="savebar"><div><button type="button" id="save" class="make"></button><button type="button" id="send" class="make" hidden></button></div></div>`;
@@ -858,7 +866,7 @@ async function showCycle(id) {
   const placePost = () => {
     const f = root.querySelector('[data-fold="post"]');
     if (!f) return;
-    const reel = root.querySelector(".rsx");
+    const reel = root.querySelector(".rsx[data-reel]");
     if (!reel && f.classList.contains("open")) $("postSlot").append(post().el);
     // Пробный собрался, пока здесь правили: блок стоит на месте, под ролик он переходит, когда ролик откроют.
     f.hidden = !!reel && !$("postSlot").firstChild;
@@ -868,7 +876,7 @@ async function showCycle(id) {
     f.querySelector(".fold-h").setAttribute("aria-expanded", String(open));
     f.querySelector(".fold-b").toggleAttribute("inert", !open);
     if (f.dataset.fold === "post") placePost();
-    if (f.dataset.fold === "tafsir" && !tafsir) f.querySelector(".fold-in").append((tafsir = tafsirBlock(id, { api, toast, ask, changed: (t) => { c.tafsir = t; paint(); texts?.renamed(); } })).el);
+    if (f.dataset.fold === "tafsir" && !tafsir) f.querySelector(".fold-in").append((tafsir = tafsirBlock(id, { api, toast, ask, changed: (t) => { c.tafsir = t; paint(); texts?.renamed(); voice?.refresh(); } })).el);
   };
   $("tags").onclick = (e) => {
     const b = e.target.closest("[data-tag]"); if (!b) return;
@@ -920,7 +928,7 @@ async function showCycle(id) {
     const bad = ayahsError(M, st) || planError(on); if (bad) return toast(bad);
     // Пробный ещё стоит там, где его видят люди: серия начнётся с той же темы, и роликов на неё станет два.
     const still = made && !on ? publicTrials(c.trial) : [];
-    if (made && !on && !(await ask(`Запустить тред? ${planLine(st.times)}. ${st.check ? "Каждый ролик ждёт вашего «да» в «Публикациях»." : "Ролики выходят сами, без вашего «да»."}${still.length ? ` Пробный ещё стоит в ${still.join(" и ")}: серия начнётся с той же темы.` : ""}`))) return;
+    if (made && !on && !(await ask(`Запустить тред? ${planLine(st.times)}. ${st.check ? "Каждый ролик ждёт вашего «да» в «Публикациях»." : "Ролики выходят сами, без вашего «да»."}${voice?.launch() ?? ""}${still.length ? ` Пробный ещё стоит в ${still.join(" и ")}: серия начнётся с той же темы.` : ""}`))) return;
     if (made && on && c.trial.reel && !sure && !(await ask("Собрать пробный ролик ещё раз? На этой странице новый встанет вместо нынешнего."))) return;
     if (st.trial && !idle && !(await ask("Вернуть тред к пробному ролику? Ролики серии, которые ждут вашего «да» или ещё собираются, уйдут. Понравится пробный — запустите тред снова, он пойдёт с первой темы."))) return;
     if (!c.hasTemplate && fresh) toast(`Настройки сохранены. Теперь выберите вид: ${st.trial ? "пробный ролик соберётся" : "тред запустится"} после этого`);
@@ -985,22 +993,25 @@ async function showCycle(id) {
   const again = () => { HOME = null; return showCycle(id); };
   const wireRoad = (reel) => {
     // Готовый пробный раскрывается под своей строкой; уже раскрытый не трогаем.
-    const x = root.querySelector(".rsx");
+    const x = root.querySelector(".rsx[data-reel]");
     if (x && reel && !x.dataset.on) { x.dataset.on = "1"; x.querySelector("[data-rebuild]").onclick = () => commit(true, true); wireReel(x, reel, { api, when, post }); x.addEventListener("click", placePost, { once: true }); }
-    placePost();
+    placePost(); voice?.wire(root.querySelector(".road"));
     // Mi 2026-12-20: пауза сразу под рукой, в строке состояния.
     act("pauseTop", async () => { await api(`/factory/cycles/${id}`, { method: "PUT", body: JSON.stringify({ status: "paused" }) }); toast("Тред на паузе: новые посты не готовятся, готовые остались в ленте"); await again(); });
     act("resumeTop", async () => { await api(`/factory/cycles/${id}`, { method: "PUT", body: JSON.stringify({ status: "active" }) }); await again(); });
   };
   wireRoad(c.trial?.reel);
   if (trial) paintRun(root.querySelector(".road"), c.trial);
+  function repaint() {
+    const html = roadHtml(last, pipeNow, M, voice);
+    if (html !== road) { paintRoad(root.querySelector(".road"), road = html); wireRoad(c.trial?.reel); }
+  }
   /** Новое с сервера: путь, текущая тема и кнопки внизу; настройки не трогаются. */
   function update(c2, pipe) {
     c.trial = c2.trial; c.meaning = c2.meaning; c.tafsir = c2.tafsir;
     if (auto && !sending) auto.checked = c.meaning;
-    if (topics && JSON.stringify(c2.topics) !== JSON.stringify(c.topics)) { c.topics = c2.topics; $("topicNow").innerHTML = topicNow(c); $("topicsNext").innerHTML = topicsNext(c); }
-    const html = roadHtml(c2, pipe, M);
-    if (html !== road) { paintRoad(root.querySelector(".road"), road = html); wireRoad(c.trial?.reel); }
+    if (topics && JSON.stringify(c2.topics) !== JSON.stringify(c.topics)) { c.topics = c2.topics; $("topicNow").innerHTML = topicNow(c); $("topicsNext").innerHTML = topicsNext(c); voice?.refresh(); }
+    last = c2; pipeNow = pipe; repaint();
     if (trial) paintRun(root.querySelector(".road"), c.trial);
     const out = trialPosts(c.trial);
     if (out !== posts) { $("trialOut").innerHTML = posts = out; wirePosts(); }
@@ -1050,6 +1061,14 @@ async function showCycle(id) {
     api(`/factory/cycles/${id}/restart`, { method: "POST", body: "{}" }).then((r) => { toast(c.auto ? (c.status === "paused" ? "Нажмите «Продолжить», и ролики соберутся заново" : "Ролики собираются заново. Первый придёт в чат бота через несколько минут") : `Удалено постов: ${r.dropped}. ${c.status === "paused" ? "Нажмите «Продолжить», и посты начнут собираться заново" : "Новые посты появятся в ленте через несколько минут"}`); return again(); }, (e) => { restart.disabled = false; toast(e.message); });
   };
   act("more", async () => { await api(`/factory/cycles/${id}/more`, { method: "POST", body: "{}" }); toast(topics ? "Собираю ещё один ролик. Через несколько минут он придёт в чат бота" : "Готовлю ещё один пост. Он появится в ленте через несколько минут"); await again(); });
+  act("copy", async () => {
+    const b = $("copy"); b.disabled = true;
+    try {
+      const n = await api(`/factory/cycles/${id}/copy`, { method: "POST", body: "{}" });
+      HOME = null; nav(`?cycle=${encodeURIComponent(n.id)}`);
+      toast(`Готово: это новый тред «${n.name}». Прежний остался как был`);
+    } finally { b.disabled = false; }
+  });
   wireDelete(c, () => `Удалить тред «${c.name}» и все его посты? Вернуть будет нельзя.`, list);
 }
 
@@ -1059,7 +1078,7 @@ function route() {
   const q = new URLSearchParams(location.search), s = q.get("s");
   // Уходят со страницы треда: недописанное название сохраняется, списки ждут его ответа (`loadHome`).
   keepWords?.(); keepWords = null;
-  root.oninput = root.onchange = null; root.classList.remove("barred");
+  root.oninput = root.onchange = null; root.classList.remove("barred"); hush();
   if (q.get("cycle")) return showCycle(q.get("cycle"));
   if (s === "topics") return q.get("new") ? showNewTopics() : showTopics();
   if (s === "threads") return q.get("new") ? showNewThread() : showThreads();

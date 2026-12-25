@@ -20,15 +20,17 @@ export const reelStep = (job, head, old) => `<div class="rsx" data-reel="${job}"
  * собран — нить золотая целиком; сборка упала — линия стоит там, где остановилась, оранжевая.
  */
 export const buildRun = '<i class="run" aria-hidden="true"><b></b></i>';
-/** Место линии: от нижнего края первой отметки до верхнего края второй. */
+/** Шаги до линии: «Чтец и вид», а у треда с переводом ещё «Перевод голосом» и «Тафсир голосом» (voice.js). */
+const before = (road, run) => [...road.children].slice(0, [...road.children].indexOf(run));
+/** Место линии: от нижнего края отметки последнего шага перед ней до верхнего края отметки пробного ролика. */
 function placeRun(road, run) {
-  const [a, b] = [...road.querySelectorAll(".mk")].map((x) => x.getBoundingClientRect()), from = a.bottom - road.getBoundingClientRect().top;
+  const [a, b] = [before(road, run).at(-1), run.nextElementSibling].map((x) => x.querySelector(".mk").getBoundingClientRect()), from = a.bottom - road.getBoundingClientRect().top;
   run.style.top = `${from}px`; run.style.height = `${b.top - a.bottom}px`;
 }
 export function paintRun(road, { step, progress }) {
   const run = road.querySelector(".run"), first = !run.style.height;
   placeRun(road, run);
-  if (first) new ResizeObserver(() => { if (run.isConnected) placeRun(road, run); }).observe(road.firstElementChild);
+  if (first) { const o = new ResizeObserver(() => { if (run.isConnected) placeRun(road, run); }); before(road, run).forEach((x) => o.observe(x)); }
   run.className = `run${step === "build" ? " live" : step === "failed" ? " bad" : ""}`;
   // Страницу открыли посреди сборки: линия сразу на своём месте, ползёт она с него. Её конец виден с самого начала (8 px).
   run.firstChild.style.transition = first ? "none" : "";
