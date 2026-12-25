@@ -5,7 +5,8 @@ import { QUOTE_BOOKS, type QuoteBookId } from "./tafsir-quotes.ts";
 /**
  * Proofs of a post that come from no tafsir (Mi 2026-12-22: «привести сразу достоверный хадис, если есть… постараться
  * один аят растолковать другим»): an authentic hadith and another ayah of the Quran. Such a piece is known by its id
- * («hadith:bukhari:1145», «quran:39:22»); its name is always made here from the id, never taken from a page or the AI.
+ * («hadith:bukhari:1145», «quran:39:22», several ayahs in a row «quran:38:67-68»); its name is always made here from the id,
+ * never taken from a page or the AI.
  */
 export const HADITH_SETS = {
   bukhari: { title: "аль-Бухари", book: "ас-Сахих", author: "Мухаммад аль-Бухари (ум. 256 г. х.)", arBook: "صحيح البخاري", arAuthor: "محمد بن إسماعيل البخاري (ت ٢٥٦هـ)" },
@@ -40,11 +41,15 @@ export function proofInfo(id: unknown): ProofInfo | null {
     const b = HADITH_SETS[h[1]];
     return { kind: "hadith", title: `${b.title}, № ${h[2]}`, book: `${b.book}, № ${h[2]}`, author: b.author, arBook: `${b.arBook}، رقم ${arDigits(h[2]!)}`, arAuthor: b.arAuthor, label: `Достоверный хадис, ${b.title}, № ${h[2]}` };
   }
-  const q = /^quran:(\d{1,3}):(\d{1,3})$/.exec(id);
-  const s = Number(q?.[1]), a = Number(q?.[2]);
-  if (q && a >= 1 && a <= (SURAH_AYAHS[s - 1] ?? 0)) {
-    const name = SURAH_NAMES[s - 1]!;
-    return { kind: "quran", title: `Коран ${s}:${a}`, book: `${name}, ${s}:${a}`, author: "Коран", arBook: `سورة ${SURAH_NAMES_AR[s - 1]}، الآية ${arDigits(String(a))}`, arAuthor: "القرآن الكريم", label: `Другой аят Корана, сура «${name}», аят ${a} (перевод дословно)` };
+  const q = /^quran:(\d{1,3}):(\d{1,3})(?:-(\d{1,3}))?$/.exec(id);
+  const s = Number(q?.[1]), a = Number(q?.[2]), b = Number(q?.[3] ?? a);
+  if (q && a >= 1 && b <= (SURAH_AYAHS[s - 1] ?? 0) && (q[3] === undefined || b > a)) {
+    const name = SURAH_NAMES[s - 1]!, at = b > a ? `${a}–${b}` : `${a}`;
+    return {
+      kind: "quran", title: `Коран ${s}:${at}`, book: `${name}, ${s}:${at}`, author: "Коран", arAuthor: "القرآن الكريم",
+      arBook: `سورة ${SURAH_NAMES_AR[s - 1]}، ${b > a ? "الآيات" : "الآية"} ${arDigits(at)}`,
+      label: b > a ? `Другие аяты Корана, сура «${name}», аяты ${at} (перевод дословно)` : `Другой аят Корана, сура «${name}», аят ${a} (перевод дословно)`,
+    };
   }
   return null;
 }

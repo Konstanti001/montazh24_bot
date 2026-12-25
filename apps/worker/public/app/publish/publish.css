@@ -11,10 +11,6 @@
 .pb button.pb-sw[aria-checked="true"]::after { transform: translateX(20px); }
 .pb button.pb-sw::before { content: ""; position: absolute; inset: -7px -4px; }
 .pb button.pb-sw:disabled { opacity: .4; }
-/* Сегменты iOS, как на экране Корана (.sg). */
-.pb .seg { display: flex; margin-top: 24px; padding: 2px; border-radius: 9px; background: rgba(118, 118, 128, .26); }
-.pb .seg button { flex: 1; min-height: 40px; padding: 0 6px; border-radius: 7px; font-size: 15px; font-weight: 500; text-align: center; white-space: nowrap; color: rgba(255, 255, 255, .85); transition: background .15s; }
-.pb .seg button.on { background: rgba(255, 255, 255, .2); box-shadow: 0 1px 3px rgba(0, 0, 0, .25); font-weight: 600; color: #fff; }
 .pb .day { padding: 20px 4px 6px; font-size: 17px; font-weight: 600; }
 /* Ролик: кадр 9:16, название, откуда, куда. */
 .pb button.reel { position: relative; display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 12px 14px 12px 12px; }
@@ -71,16 +67,7 @@
 .pb #okAll { width: 100%; height: 44px; margin-top: 8px; border-radius: 12px; }
 .pb .reelrow .pill:disabled { opacity: .4; }
 
-/* «Шаблон описания» (Mi 2026-12-24): пример поста на карточке, как «пузырь» текста; отступы 12/14 px и 15 px текста, как у
-   строк групп. Высота держится, чтобы шторка не прыгала, пока пример меняется. */
-.pb .seg .pb-ic { margin: 0 auto; }
-.pb .seg button:not(.on) .pb-ic { opacity: .5; }
-.pb-scroll .seg { margin-top: 0; }
-.pb .pv { min-height: 160px; margin-top: 8px; padding: 12px 14px; border-radius: 12px; background: var(--bg); font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
-.pb .pv b { display: block; font-weight: 600; }
-.pb .pv p { margin: 10px 0 0; white-space: pre-line; }
-.pb .pv p.warn { margin: 0 0 10px; }
-.pb .pv .lnk { color: #6AB3F3; }
+/* «Шаблон описания» (Mi 2026-12-24): под примером поста (.seg и .pv в cycles.css) сам шаблон и его вставки. */
 .pb-scroll .chips { margin-top: 10px; }
 .pb-scroll textarea { resize: none; }
 

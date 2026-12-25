@@ -782,7 +782,7 @@ test("миграция 0050: из прежних названий тредов �
   add("1", "Коран по темам: суры 78–114", "topics", { title: "Коран по темам: {тема} · {аяты}", text: null });
   add("2", "Коран по темам: Ан-Наба", "topics", { title: "Моё: {тема}", text: "Коран по темам: {тема}" });
   add("3", "Коран по темам тест", "topics"); add("4", "Коран по темам: суры 78–114", "ruku"); add("5", "Коран по темам: суры 78–114, проба", "topics");
-  for (const f of files.filter((x) => x >= "0050")) db.exec(readFileSync(new URL(f, dir), "utf8"));
+  for (const f of files.filter((x) => x >= "0050" && x < "0053")) db.exec(readFileSync(new URL(f, dir), "utf8"));
   assert.deepEqual(db.prepare(`SELECT c.name, l.name AS lane, json_extract(c.settings, '$.post.title') AS title, json_extract(c.settings, '$.post.text') AS text, json_extract(c.settings, '$.trial') AS trial FROM factory_cycles c JOIN publish_lanes l ON l.id = c.id ORDER BY c.id`).all().map((r: any) => Object.values(r)), [
     ["Коран по темам", "Коран по темам", "{название треда}: {тема} · {аяты}", null, 1],
     ["Коран по темам: Ан-Наба", "Коран по темам: Ан-Наба", "Моё: {тема}", "Коран по темам: {тема}", 1],
@@ -790,6 +790,20 @@ test("миграция 0050: из прежних названий тредов �
     ["Коран по темам: суры 78–114", "Коран по темам: суры 78–114", null, null, 1],
     ["Коран по темам: суры 78–114, проба", "Коран по темам: суры 78–114, проба", null, null, 1],
   ]);
+});
+
+test("миграция 0053: в своих шаблонах «По тафсирам» становится {книги}, а тафсир встаёт после мысли ролика (Mi 2026-12-25)", () => {
+  const db = new DatabaseSync(":memory:"), dir = new URL("../migrations/", import.meta.url), files = readdirSync(dir).sort();
+  for (const f of files.filter((x) => x < "0053")) db.exec(readFileSync(new URL(f, dir), "utf8"));
+  const texts = [null, "{сура}\n{мысль}\n\nЧтец: {чтец}\n{тафсир}", "Мой текст\n{тафсир}", "а".repeat(890)];
+  texts.forEach((t, i) => {
+    db.prepare(`INSERT INTO publish_settings (user_id, template, updated_at) VALUES (?, ?, 1)`).run(i + 1, t);
+    db.prepare(`INSERT INTO factory_cycles (id, user_id, name, settings, created_at, updated_at) VALUES (?, 1, 'x', ?, 1, 1)`).run(String(i + 1), JSON.stringify({ read: true, cut: "topics", post: { title: "«Мой»", text: t } }));
+  });
+  for (const f of files.filter((x) => x >= "0053")) db.exec(readFileSync(new URL(f, dir), "utf8"));
+  const want = [null, "{сура}\n{мысль}\n\n{тафсир}\n\nЧтец: {чтец}\n{книги}", "{тафсир}\n\nМой текст\n{книги}", "а".repeat(890)];
+  assert.deepEqual(db.prepare(`SELECT template FROM publish_settings ORDER BY user_id`).all().map((r: any) => r.template), want);
+  assert.deepEqual(db.prepare(`SELECT settings FROM factory_cycles ORDER BY id`).all().map((r: any) => JSON.parse(r.settings).post), want.map((text) => ({ title: "«Мой»", text })));
 });
 
 test("образцы LIKE и GLOB в миграциях не длиннее 50 байт: длиннее D1 не берёт, и выпуск останавливается (2026-12-24)", () => {

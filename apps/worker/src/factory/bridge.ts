@@ -11,14 +11,16 @@ import { qfConfigured } from "../lib/quran.ts";
 export type { Env, RenderMessage } from "../env.ts";
 export { getUser, isAdmin, isOwner, lastReciter, type UserRow } from "../lib/db.ts";
 export { findQuotes } from "../lib/tafsir-quotes.ts";
-export { fetchAyahs, QuranError, sha16 } from "../lib/quran.ts";
+export { fetchAyahs, fetchTafsir, QuranError, sha16 } from "../lib/quran.ts";
 /** «Автомонтаж»: тред собирает ролик тем же кодом, что страница «Reels Коран» по кнопке «Смонтировать». */
 export { renderQuran } from "../api/quran.ts";
-export { namedHadiths, sahihHadiths } from "../lib/hadith.ts";
+export { arHadith, namedHadiths, sahihHadiths } from "../lib/hadith.ts";
 export { hmacSha256, safeEqual, toHex } from "../lib/crypto.ts";
 export { webLinkTo, webOwner, webPassFromLink, webPassUser } from "../lib/webpass.ts";
 export { Telegram } from "../lib/telegram.ts";
 export { addSubtopic, subtopicEdits, themeNames } from "../lib/themes.ts";
+/** «Паспорт ролика» follows the tafsir under a reel of «Коран по темам» until the reel is out. */
+export { syncTopicDalil } from "../lib/topic-dalil.ts";
 /** «Библиотека тафсиров»: место, которое владелец отправил в ролик, и соседние места к тем же аятам. */
 export { countUses, libraryPlace, placeNo, searchLibrary, type LibraryCard } from "../lib/tafsir-library.ts";
 export { meaningMedia } from "../lib/stock-meaning.ts";
@@ -29,12 +31,12 @@ export { photoViews, saveStockPhoto, stockLinkExpires } from "../lib/photos.ts";
 export { enqueue as queueReel, laneChanged, putLane, queueSummary, refuseHeld } from "../lib/publish-queue.ts";
 /** «Отменить сборку» ролика, который тред собирает заново. */
 export const stopJob = async (env: Env, jobId: string): Promise<void> => { const j = await getJob(env, jobId); if (j) await cancelJob(env, j); };
-export { JOB_POST, postValues, quranPost, reciterNow, reelTitle, type PostText, type ReelJob } from "../lib/publish-caption.ts";
+export { JOB_POST, postValues, quranPost, reciterNow, reelTafsir, reelTitle, type PostText, type ReelJob } from "../lib/publish-caption.ts";
 /** «Название и описание роликов» треда: вставки те же, что в «Шаблоне описания» «Публикаций». */
 export { cleanTemplate, cleanTitle, TEMPLATE_MAX, templateOf, THREAD_TEXT_FIELDS, TITLE_FIELDS, TITLE_MAX, TOPICS_TITLE } from "../lib/publish-template.ts";
 export { PublishError } from "../lib/publish-types.ts";
 /** Канал YouTube, куда уходят ролики: имя и картинка для показа «Как в YouTube». */
-export { channelCard, postTexts } from "../lib/publish.ts";
+export { channelCard, postPreviews, postTexts } from "../lib/publish.ts";
 /** «Пробный ролик»: куда его можно отправить, отправка на выбранные площадки, ссылки и «Удалить» на странице треда. */
 export { PLATFORMS, type Platform } from "../lib/publish.ts";
 export { addTrial, deleteTrial, lookTrial, sendTrialTo, trialOut, type TrialJob, type TrialNo, type TrialPlace, type TrialPost } from "../lib/publish-trial.ts";

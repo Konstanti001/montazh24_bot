@@ -10,6 +10,7 @@ import { authHeader, webLogin, webReady } from "../webpass.js";
 import { DAY_TIMES, dayTimes, listTimes, ownTimes, perDay } from "./daytimes.js?v=20261224perday";
 import { fillForm, loadForm, readForm, saveForm } from "./draft.js?v=20261224draft";
 import { postTexts } from "./posttexts.js?v=20261224name";
+import { tafsirBlock, tafsirSum } from "./tafsir.js?v=20261225tafsir";
 import { buildRun, paintRun, reelStep, wireReel } from "./trialreel.js?v=20261224auto";
 import { openSend, outNames, publicTrials, trialPosts } from "./trialsend.js?v=20261224auto";
 import { NAMES as PLATFORM } from "../platforms.js?v=20261224trial";
@@ -726,7 +727,7 @@ async function showCycle(id) {
       `<div class="li"><label class="nm" for="name" style="flex:none">Название</label><input id="name" type="text" maxlength="60" value="${esc(c.name)}" autocomplete="off" enterkeyhint="done" /><button type="button" id="nameOk" class="ok" aria-label="Сохранить название" disabled>${CHECK}</button></div>`
       + `<div class="note">Описание для себя: о чём тред.${topics ? "" : " По нему ИИ пишет наказ."}</div><textarea id="about" maxlength="600" placeholder="Например: разбор трудных слов последнего джуза, что о них сказали муфассиры">${esc(c.about)}</textarea>`)
     // Как ролики называются в соцсетях (Mi 2026-12-24): пока на странице есть пробный, это стоит прямо под ним.
-    + (topics ? fold("post", "Название и описание роликов", '<div id="postSlot"></div>', false, true) : "")
+    + (topics ? fold("post", "Название и описание роликов", '<div id="postSlot"></div>', false, true) + fold("tafsir", "Тафсир", "") : "")
     // «Чтение по руку» (Mi 2026-12-20): ролик — только чтение Корана по руку, короткая сура одним роликом.
     + fold("kind", "Что в роликах",
       `<label class="li"><span class="nm">Ролик</span><select id="kind">${opt([["tafsir", "Чтение и разъяснение"], ["read", "Только чтение"]], s.read ? "read" : "tafsir")}</select></label>`
@@ -815,6 +816,7 @@ async function showCycle(id) {
     $("sum-kind").textContent = read ? "Только чтение" : mode?.title || "";
     $("sum-ayahs").textContent = trial ? `${c.topics.total} ${plural(c.topics.total, "тема", "темы", "тем")}` : topics ? `вышло ${c.counts.out} из ${c.topics?.total ?? 0}` : `${M_NAME(Number($("sSurah").value))} ${$("sAyah").value || 1} – ${eS ? `${M_NAME(eS)} ${$("eAyah").value || M.surahs[eS - 1].ayahs}` : "конец Корана"}`;
     $("sum-books").textContent = `${n} ${plural(n, "книга", "книги", "книг")}`;
+    if (topics) $("sum-tafsir").textContent = tafsirSum(c.tafsir);
     $("sum-plan").textContent = tryOut ? "пробный ролик" : `${many > 2 ? `${many} в день` : listTimes(planOf().times)} · запас ${$("ahead").value || 7} дн.${read && !topics && $("auto").checked ? " · автомонтаж" : ""}`;
   };
   let tags = new Set(s.tags || []);
@@ -851,7 +853,7 @@ async function showCycle(id) {
   root.oninput = () => { paint(); dirty(); };
   root.onchange = () => { paint(); dirty(); };
   // Тексты роликов — один блок на страницу: он стоит под роликом или в настройках и запрашивается, когда его открыли.
-  let texts = null;
+  let texts = null, tafsir = null;
   const post = () => (texts ||= postTexts(id, { api, toast, ask }));
   const placePost = () => {
     const f = root.querySelector('[data-fold="post"]');
@@ -866,6 +868,7 @@ async function showCycle(id) {
     f.querySelector(".fold-h").setAttribute("aria-expanded", String(open));
     f.querySelector(".fold-b").toggleAttribute("inert", !open);
     if (f.dataset.fold === "post") placePost();
+    if (f.dataset.fold === "tafsir" && !tafsir) f.querySelector(".fold-in").append((tafsir = tafsirBlock(id, { api, toast, ask, changed: (t) => { c.tafsir = t; paint(); texts?.renamed(); } })).el);
   };
   $("tags").onclick = (e) => {
     const b = e.target.closest("[data-tag]"); if (!b) return;
@@ -938,8 +941,8 @@ async function showCycle(id) {
   /** «Опубликовать» в шторке и «Повторить» у площадки. */
   const publish = async (to) => {
     try {
-      // Название и описание, которые только что набрали, уходят вместе с роликом.
-      await Promise.all([saving, texts?.save()]);
+      // Название, описание и тафсир, которые только что набрали, уходят вместе с роликом.
+      await Promise.all([saving, texts?.save(), tafsir?.save()]);
       update(await api(`/factory/cycles/${id}/trial/send`, { method: "POST", body: JSON.stringify({ to }) }), HOME?.pipe ?? null);
       toast("Публикую. Ссылки появятся здесь и придут в чат бота");
       return true;
@@ -993,7 +996,7 @@ async function showCycle(id) {
   if (trial) paintRun(root.querySelector(".road"), c.trial);
   /** Новое с сервера: путь, текущая тема и кнопки внизу; настройки не трогаются. */
   function update(c2, pipe) {
-    c.trial = c2.trial; c.meaning = c2.meaning;
+    c.trial = c2.trial; c.meaning = c2.meaning; c.tafsir = c2.tafsir;
     if (auto && !sending) auto.checked = c.meaning;
     if (topics && JSON.stringify(c2.topics) !== JSON.stringify(c.topics)) { c.topics = c2.topics; $("topicNow").innerHTML = topicNow(c); $("topicsNext").innerHTML = topicsNext(c); }
     const html = roadHtml(c2, pipe, M);

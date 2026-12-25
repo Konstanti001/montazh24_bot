@@ -42,6 +42,7 @@ test("the reel's spec keeps the passport id and refuses anything else", () => {
 test("the QR code of a reel: sources when there is a page, the bot («Создай свой ролик») when only the capsule is on", () => {
   assert.deepEqual(reelQr({ dalil: "ab12cd34", qr: "bot" }), { text: dalilLink("ab12cd34"), kind: "sources", when: "all", style: QR_STYLE_DEFAULT });
   assert.deepEqual(reelQr({ qr: "bot" }), { text: REELS_QR_LINK, kind: "bot", when: "all", style: QR_STYLE_DEFAULT });
+  assert.equal(reelQr({ dalil: "ab12cd34", qr: "off" }), undefined, "страница есть, а код в кадре в виде треда выключен");
   assert.equal(reelQr({}), undefined);
   assert.equal(reelQr(undefined), undefined);
   // The facts of the reel's first ayah (a basmala put before another surah does not count), when and where.

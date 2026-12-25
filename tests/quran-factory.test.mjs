@@ -555,3 +555,21 @@ test("просмотр ролика (Mi 2026-12-24): свои кнопки вм�
   assert.match(mv, /\.mv-ctl button \{[^}]*width: 44px; height: 44px;/, "кнопки под палец: 44 px");
   assert.match(mv, /fill\.style\.transform = `scaleX\(\$\{k\}\)`/, "полоска двигается только transform");
 });
+
+test("«Тафсир» треда (Mi 2026-12-25): строка настроек говорит, что встанет под ролик, ИИ не берётся за текст без названной цены", () => {
+  const tf = read("factory/tafsir.js"), css = read("factory/cycles.css");
+  const { tafsirSum, price } = new Function(`${tf.slice(tf.indexOf("const plural"), tf.indexOf("const SAVE_MS"))}${tf.slice(tf.indexOf("export const tafsirSum"), tf.indexOf("/** Правки уходят")).replace("export ", "")} return { tafsirSum, price };`)();
+  assert.deepEqual([{ on: false, step: "Сунна" }, { on: true, busy: true, step: "Сунна" }, { on: true, own: true, step: "Сунна" }, { on: true, step: "Сунна" }, { on: true, step: null }].map(tafsirSum),
+    ["выключен", "ИИ пишет", "ваш текст", "Сунна", "нет текста"]);
+  assert.deepEqual([0.002, 0.35, 0.41, 0.994, 0.995, 32.9].map(price), ["~1 цент", "~35 центов", "~41 цент", "~99 центов", "~$1", "~$33"]);
+  // Раздел спрашивает бота, только когда его раскрыли: страница треда от него не медленнее.
+  assert.match(cyc, /if \(f\.dataset\.fold === "tafsir" && !tafsir\) f\.querySelector\("\.fold-in"\)\.append\(\(tafsir = tafsirBlock\(/);
+  assert.match(cyc, /Promise\.all\(\[saving, texts\?\.save\(\), tafsir\?\.save\(\)\]\)/, "набранный тафсир уходит вместе с пробным роликом");
+  // Деньги: на кнопке, в вопросе перед ступенью и перед «ИИ пишет сам» стоит цена.
+  assert.match(tf, /paid\(\) \? `Попробовать · \$\{price\(w\.price\)\}` : "Попробовать"/);
+  assert.match(tf, /if \(on && !\(await ask\(`ИИ напишет тафсир к каждому ролику[^`]*\$\{price\(w\.price\)\} за ролик/);
+  assert.match(tf, /ИИ возьмёт \$\{price\(v\.writer\.price\)\}/);
+  // Арабское место: аят шрифтом мусхафа, строки книги обычным арабским; список переставляют за ручку, страница при этом стоит.
+  assert.match(css, /\.fzp \.tb-s \.qa \{[^}]*KFGQPC/);
+  assert.match(css, /\.grip \{[^}]*touch-action: none/);
+});

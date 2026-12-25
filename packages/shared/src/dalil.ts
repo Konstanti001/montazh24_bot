@@ -44,8 +44,8 @@ export interface ReelQr { text: string; kind: QrKind; info?: QrInfo; when: QrWhe
  * The QR code of a Quran reel: the passport's when the reel has a page of sources, the bot's when asked, else none.
  * The facts are those of the reel's first ayah (a basmala put before another surah is not the reel's first ayah).
  */
-export function reelQr(q: { dalil?: string; qr?: "bot"; ayahs?: readonly { key: string }[]; qrX?: number; qrY?: number; qrWhen?: string; qrStyle?: unknown } | undefined): ReelQr | undefined {
-  const base = q?.dalil ? { text: dalilLink(q.dalil), kind: "sources" as const } : q?.qr === "bot" ? { text: REELS_QR_LINK, kind: "bot" as const } : null;
+export function reelQr(q: { dalil?: string; qr?: "bot" | "off"; ayahs?: readonly { key: string }[]; qrX?: number; qrY?: number; qrWhen?: string; qrStyle?: unknown } | undefined): ReelQr | undefined {
+  const base = q?.dalil && q.qr !== "off" ? { text: dalilLink(q.dalil), kind: "sources" as const } : q?.qr === "bot" ? { text: REELS_QR_LINK, kind: "bot" as const } : null;
   if (!base) return undefined;
   const a = q!.ayahs ?? [];
   const first = a[0]?.key === "1:1" && a.length > 1 && a[1]!.key !== "1:2" ? a[1] : a[0];
@@ -142,6 +142,8 @@ export interface DalilDoc {
   /** The translation of meanings shown under the ayahs, its name («Эльмир Кулиев»), or "". */
   translation: string;
   ayahs: { key: string; ar: string; tr: string }[];
+  /** «Тафсир» under a reel of «Коран по темам», as it stands in the description: the passages below are the places it was made from. */
+  text?: string;
   sources: DalilSource[];
 }
 

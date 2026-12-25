@@ -1,55 +1,13 @@
 // «Контент-завод» (Mi 2026-12-19): циклы Коран-рилсов, посты про запас, вход с компьютера. Только владельцу.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
-import { Hono } from "hono";
+import { readFileSync } from "node:fs";
 import { globalAyah, SURAH_AYAHS } from "@montazher/shared";
-import { factory } from "../src/factory/api.ts";
 import { factoryTick, runFactoryMessage } from "../src/factory/engine.ts";
 import { approve, itemTexts, syncQueue } from "../src/lib/publish-queue.ts";
 import { bookStats, runLibraryMessage, searchLibrary } from "../src/lib/tafsir-library.ts";
 import { webLink, webOwner, webPassFromLink, webPassUser, ZAVOD_WEB, zavodMessage, zavodWebMessage } from "../src/factory/web.ts";
-
-const OWNER = 100, USER = 300;
-
-function memBucket(stored = new Map<string, string>()) {
-  return {
-    stored,
-    head: async (k: string) => (stored.has(k) ? {} : null),
-    get: async (k: string) => (stored.has(k) ? { text: async () => stored.get(k)!, json: async () => JSON.parse(stored.get(k)!) } : null),
-    put: async (k: string, v: string) => void stored.set(k, v),
-  };
-}
-function setup(extra: Record<string, unknown> = {}) {
-  const db = new DatabaseSync(":memory:");
-  const dir = new URL("../migrations/", import.meta.url);
-  for (const f of readdirSync(dir).sort()) db.exec(readFileSync(new URL(f, dir), "utf8"));
-  const stmt = (sql: string, args: unknown[] = []) => ({
-    bind: (...a: unknown[]) => stmt(sql, a),
-    async all() { return { results: db.prepare(sql).all(...(args as never[])) }; },
-    async first() { return db.prepare(sql).get(...(args as never[])) ?? null; },
-    async run() { const p = db.prepare(sql); if (/^\s*SELECT/i.test(sql)) return { results: p.all(...(args as never[])), meta: { changes: 0 } }; return { meta: { changes: Number(p.run(...(args as never[])).changes) } }; },
-  });
-  const now = Date.now();
-  for (const id of [OWNER, USER]) db.prepare(`INSERT INTO users (id, period_start, credits, created_at) VALUES (?, ?, 3, ?)`).run(id, now, now);
-  const sent: { factory?: string }[] = [];
-  // «start:<id>» и «more:<id>» (первые посты цикла) очередь делает сразу — как настоящая, только без ожидания.
-  const jobs: string[] = [];
-  const env: any = {
-    DB: { prepare: (sql: string) => stmt(sql), async batch(list: { run(): Promise<unknown> }[]) { const out = []; for (const x of list) out.push(await x.run()); return out; } },
-    ADMIN_IDS: `${OWNER},${USER}`, OWNER_ID: String(OWNER), TELEGRAM_BOT_TOKEN: "1:x", ANTHROPIC_API_KEY: "sk", INTERNAL_SECRET: "secret", PUBLIC_URL: "https://bot.example",
-    BUCKET: memBucket(), RENDER_QUEUE: { send: async (m: { factory?: string }) => { if (/^(start|more):/.test(m.factory ?? "")) { jobs.push(m.factory!); await runFactoryMessage(env, m.factory!); } else sent.push(m); } },
-    ...extra,
-  };
-  const app = new Hono<any>();
-  app.use("*", async (c, next) => { c.set("user", { id: Number(c.req.header("X-User")) }); await next(); });
-  app.route("/factory", factory);
-  const call = (path: string, user: number, body?: unknown, method?: string) =>
-    app.request(path, { method: method ?? (body === undefined ? "GET" : "POST"), body: body === undefined ? undefined : JSON.stringify(body), headers: { "X-User": String(user), "Content-Type": "application/json" } }, env);
-  const json = async (path: string, body?: unknown, method?: string) => { const r = await call(path, OWNER, body, method); assert.equal(r.status, 200, `${path}: ${await r.clone().text()}`); return (await r.json()) as any; };
-  return { call, json, env, sent, db, jobs };
-}
+import { OWNER, setup, USER } from "./factory-kit.ts";
 
 const BOOK = "Слово «хвала» означает восхваление Аллаха за Его совершенные качества и за Его милости к рабам. Господь миров — это Тот, кто сотворил все миры и заботится о каждом из Своих творений. Третье предложение уже о другом.";
 function withFetch(asked: { quotes: number; pick: number; write?: number; system: string[]; user?: string[] }, ar = (i: number) => `آية ${i + 1}`) {
@@ -1204,13 +1162,14 @@ test("«Название и описание роликов» (Mi 2026-12-24: «
     assert.deepEqual([v.title.text, v.title.own, v.title.max, v.text.own], ["{название треда}: {тема} · {номер суры} {название суры}, {аяты}", false, 100, false]);
     assert.deepEqual(v.title.fields.map((f: any) => [f.id, f.value]), [["название треда", "Коран по темам"], ["тема", "Спор о великой вести"], ["номер суры", "Сура 78"], ["название суры", "Ан-Наба"], ["аяты", "аяты 1–5"], ["чтец", "Махмуд Халиль аль-Хусари"]]);
     assert.equal(v.youtube.title, "Коран по темам: Спор о великой вести · Сура 78 Ан-Наба, аяты 1–5");
-    assert.match(v.youtube.description, /^Сура Ан-Наба, аяты 1–5\n[^]*#Коран #АнНаба #Ислам #Shorts$/);
-    assert.deepEqual(v.text.fields.filter((f: any) => !f.value).map((f: any) => f.id), ["мысль", "источники", "тафсир"], "чего у ролика нет, видно на странице");
+    // Перевод аятов, тафсир темы и ссылка на его источники стоят уже в примере (Mi 2026-12-25).
+    assert.match(v.youtube.description, /^Сура Ан-Наба, аяты 1–5\n«Аят 1 Аят 2 [^]*\n\nО какой вести они спорили\? [^]*\n\nИсточники и тафсир этого ролика: \S+\n[^]*#Коран #Тафсир #АнНаба #Ислам #Shorts$/);
+    assert.deepEqual(v.text.fields.filter((f: any) => !f.value).map((f: any) => f.id), [], "чего у ролика нет, было бы видно на странице");
 
     // Свои тексты: название приводится к одной строке, лишние пробелы уходят.
-    v = await json(url, { title: "  Тема: {тема}\n({Название  суры}) ", text: "{тема}\nЧтец: {чтец}\nПо тафсирам: {тафсир}" }, "PUT");
+    v = await json(url, { title: "  Тема: {тема}\n({Название  суры}) ", text: "{тема}\nЧтец: {чтец}\nСайт: {сайт}" }, "PUT");
     assert.deepEqual([v.title.text, v.title.own, v.text.own], ["Тема: {тема} ({Название суры})", true, true]);
-    assert.deepEqual(v.youtube, { title: "Тема: Спор о великой вести (Ан-Наба)", description: "Спор о великой вести\nЧтец: Махмуд Халиль аль-Хусари\n\n#Shorts" });
+    assert.deepEqual(v.youtube, { title: "Тема: Спор о великой вести (Ан-Наба)", description: "Спор о великой вести\nЧтец: Махмуд Халиль аль-Хусари\nСайт: lichnyi-brend.myrsaljat.workers.dev/primery/ii-montazher\n\n#Shorts" });
     // Опечатка во вставке ничего не меняет и называется по имени.
     const bad = await call(url, OWNER, { title: "{имя}" }, "PUT");
     assert.equal(bad.status, 400);

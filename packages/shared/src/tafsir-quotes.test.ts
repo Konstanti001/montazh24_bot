@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  QUOTE_BOOKS, QUOTE_BOOKS_DEFAULT, TAFSIR_BOOK_NOTES, tafsirBookLine, QUOTE_TAGS, QURAN_TAFSIRS, arabicSkeleton, ayahOfPassage, ayahOfRuMark, bookSentences,
+  LISTED_BOOKS, QUOTE_BOOKS, QUOTE_BOOKS_DEFAULT, TAFSIR_BOOK_NOTES, tafsirBookLine, QUOTE_TAGS, QURAN_TAFSIRS, arabicSkeleton, ayahOfPassage, ayahOfRuMark, bookSentences,
   cleanBookText, cleanQuotePicks, isQuoteBook, isQuoteMode, passageText, QUOTE_MODES, quoteBudget, withoutPageMarks, withoutRuMarks,
 } from "./index.ts";
 
@@ -127,4 +127,10 @@ test("у каждой книги понятная подпись: перевод
   }
   assert.equal(tafsirBookLine("nazam-al-durar-al-biqa-i"), "Назм ад-дурар — «Нанизывание жемчужин», XV\u00a0век");
   assert.equal(tafsirBookLine("нет-такой"), "");
+});
+
+test("арабский ас-Саади читается только для описания роликов: в списках книг его нет, рядом остаются русские издания", () => {
+  assert.equal(QUOTE_BOOKS["ar-tafseer-al-saddi"].lang, "ar");
+  assert.ok(!LISTED_BOOKS.some(([id]) => id === "ar-tafseer-al-saddi"));
+  assert.equal(LISTED_BOOKS.length, Object.values(QUOTE_BOOKS).filter((b) => b.group !== "post").length);
 });

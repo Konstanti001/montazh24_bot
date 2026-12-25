@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dalilBooks, SURAH_AYAHS, SURAH_NAMES } from "@montazher/shared";
-import { markLinks, phraseOf, placeName, plainLinks, quranPost, reelTitle, underTitle, wordLinks } from "../src/lib/publish-caption.ts";
+import { dalilBooks, readyTafsir, SURAH_AYAHS, SURAH_NAMES, tafsirParagraphs } from "@montazher/shared";
+import { fitPost, markLinks, phraseOf, placeName, plainLinks, quranPost, reelTitle, underTitle, wordLinks } from "../src/lib/publish-caption.ts";
 import { cleanSite, cleanTemplate, cleanTitle, defaultTemplate, fillTemplate, fillTitle, OWNER_TEMPLATE, TEMPLATE_FIELDS, TOPICS_TITLE } from "../src/lib/publish-template.ts";
 import { captionOf, PLATFORMS, postTexts } from "../src/lib/publish.ts";
 
@@ -58,13 +58,67 @@ test("ролик треда «Коран по темам» называется 
   const usual = quranPost(reel({}), "yt")!;
   assert.equal(usual.title, "Коран по темам: Спор о великой вести · Сура 78 Ан-Наба, аяты 1–5");
   assert.match(usual.description, /^Сура Ан-Наба, аяты 1–5\n/);
-  assert.match(underTitle(usual), /^Чтец: /, "в Telegram название и текст стоят рядом");
+  assert.match(underTitle(usual), /^О какой вести они спорили\?/, "в Telegram название и текст стоят рядом");
   // Mi 2026-12-24: «просто напишу „Коран“, то значит автоподстановка будет „Коран“» — и в названии, и в описании.
   assert.deepEqual(quranPost(reel({ name: "Коран", text: "{название треда}, {тема}\n{аяты}" }), "yt"), { title: "Коран: Спор о великой вести · Сура 78 Ан-Наба, аяты 1–5", description: "Коран, Спор о великой вести\nаяты 1–5" });
-  assert.deepEqual(quranPost(reel({ title: "{тема}", text: "{тема}\n{хэштеги}" }), "yt"), { title: "Спор о великой вести", description: "Спор о великой вести\n#Коран #АнНаба #Ислам" });
+  assert.deepEqual(quranPost(reel({ title: "{тема}", text: "{тема}\n{хэштеги}", tafsir: { on: false } }), "yt"), { title: "Спор о великой вести", description: "Спор о великой вести\n#Коран #АнНаба #Ислам" });
   assert.match(underTitle(quranPost(reel({ title: "{тема}" }), "yt")!), /^Сура Ан-Наба, аяты 1–5\n/);
   assert.equal(quranPost(reel({ title: "{чтец}", }), "yt")!.title, "Мишари Рашид аль-Афаси");
   assert.equal(quranPost(reel({ theme: null }), "yt")!.title, "Коран по темам: О суде и воскресении · Сура 78 Ан-Наба, аяты 1–5".replace("О суде и воскресении", quranPost(job({ ayahs: keys(78, 1, 2, 3, 4, 5) }), "yt")!.title.split(" · ")[0]!), "темы у поста нет — берётся наша разметка");
+});
+
+// Mi 2026-12-25: «нужно в описании добавить тафсир», «ролики идут по темам, значит, в эту тему нужно и сделать тафсир».
+const TR = ["О чём они расспрашивают друг друга?", "О великой вести,", "относительно которой они расходятся во мнениях.", "Но нет, они узнают!", "Ещё раз нет, они узнают!"];
+const topicReel = (thread: object = {}, q: object = {}) => ({
+  ...job({ ayahs: TR.map((tr, i) => ({ key: `78:${i + 1}`, n: 1, ar: "x", tr })), dalil: "ab12cd34", ...q }),
+  thread_now: JSON.stringify({ name: "Коран по темам", theme: "Спор о великой вести", title: null, text: null, ...thread }),
+});
+test("тафсир темы встаёт после перевода аятов, под ним чьи книги и страница источников", () => {
+  const ready = readyTafsir({ surah: 78, from: 1, to: 5 })!, d = quranPost(topicReel(), "yt", OWNER_TEMPLATE)!.description;
+  assert.ok(d.startsWith(`Сура Ан-Наба, аяты 1–5\n«${TR.join(" ")}»\n\n${ready.text}\n\nИсточники и тафсир этого ролика: https://t.me/montazh24_bot?start=d_ab12cd34-yt\n\n`), d);
+  assert.match(d, /\nПо тафсирам: ат-Табари, Ибн аль-Джаузи\n[^]*\n#Коран #Тафсир #АнНаба #Ислам$/);
+  assert.doesNotMatch(d, /Кулиев/);
+  // Без страницы источников ссылки на неё нет, а тафсир есть.
+  assert.doesNotMatch(quranPost(topicReel({}, { dalil: undefined }), "yt")!.description, /Источники/);
+  // Выключен, стёрт владельцем, у темы нет текста: ни тафсира, ни пустой страницы источников, ни хэштега.
+  for (const r of [topicReel({ tafsir: { on: false } }), topicReel({ topic: { own: "" } }), topicReel({}, { ayahs: keys(2, 1, 2).map((k) => ({ ...k, n: 1, ar: "x", tr: "Да." })) })]) {
+    const t = quranPost(r, "yt")!;
+    assert.doesNotMatch(t.description, /О какой вести|По тафсирам|Источники|#Тафсир/);
+    assert.equal(t.spare, undefined);
+  }
+  // Слова владельца важнее всего, места остаются от того текста, который он правил.
+  const own = quranPost(topicReel({ topic: { step: "sunna", text: "Текст ИИ.", own: "Мои слова.\n\nЕщё абзац.", sources: [{ k: "78:1", book: "ar-tafsir-ibn-kathir", ru: "x", ar: "x" }] } }), "yt")!.description;
+  assert.match(own, /\n\nМои слова\.\n\nЕщё абзац\.\n\nИсточники[^]*По тафсирам: Ибн Касир\n/);
+  assert.match(quranPost(topicReel({ topic: { text: "Текст ИИ.", own: null, sources: [] } }), "yt")!.description, /\n\nТекст ИИ\.\n\n(?!Источники)/, "мест нет — страницы источников тоже");
+  // Ступень выключили или подняли выше неё другую: готовый текст лесенке больше не отвечает.
+  assert.doesNotMatch(quranPost(topicReel({ tafsir: { stepsOff: ["quran"] } }), "yt")!.description, /О какой вести/);
+  assert.doesNotMatch(quranPost(topicReel({ tafsir: { steps: ["phrase"] } }), "yt")!.description, /О какой вести/);
+  assert.doesNotMatch(quranPost(topicReel({ tafsir: { booksOff: ["ar-tafsir-al-tabari"] } }), "yt")!.description, /О какой вести/, "книгу выключили");
+});
+
+test("каждой площадке столько тафсира, сколько у неё места: YouTube и Instagram целиком, Telegram и Pinterest первый абзац", () => {
+  const ready = readyTafsir({ surah: 78, from: 1, to: 5 })!, paras = tafsirParagraphs(ready.text);
+  for (const p of PLATFORMS) {
+    const t = postTexts(null, quranPost(topicReel(), "ch", OWNER_TEMPLATE), p, { channel: "@BASAIR_tafsir", short: true });
+    assert.match(t.description, /#Ислам( #Shorts)?$/, `${p}: хвост на месте`);
+    assert.ok(t.description.includes(paras[0]!), `${p}: первый абзац целиком`);
+    assert.equal(t.description.includes(paras[2]!), p === "youtube" || p === "instagram", p);
+    assert.ok(captionOf(t).length <= (p === "youtube" || p === "instagram" ? 2200 : 1024), p);
+  }
+  // Длинный перевод уступает первому абзацу, а длинный абзац сокращается по предложениям.
+  const long = quranPost(topicReel({}, { ayahs: TR.map((_, i) => ({ key: `78:${i + 1}`, n: 1, ar: "x", tr: "слово ".repeat(13).trim() })) }), "pin", OWNER_TEMPLATE)!;
+  const pin = postTexts(null, long, "pinterest").description;
+  assert.ok(pin.length <= 800 && pin.includes(paras[0]!) && !pin.includes("слово") && /#Ислам$/.test(pin), pin);
+  const wall = postTexts(null, quranPost(topicReel({ topic: { own: `${"Очень длинное предложение владельца о смысле. ".repeat(20)}Конец.`, text: null } }), "pin", OWNER_TEMPLATE), "pinterest").description;
+  assert.ok(wall.length <= 800 && /о смысле\.\n/.test(wall) && /#Ислам$/.test(wall), wall);
+  // Панель показывает всё; правка одного слова во втором абзаце не мешает ему уступить место в Telegram.
+  const shown = postTexts(null, quranPost(topicReel(), "ch", OWNER_TEMPLATE), "telegram", { whole: true }).description;
+  assert.ok(paras.every((x) => shown.includes(x)));
+  const mine = shown.replace("пишет Ибн аль-Джаузи", "объясняет Ибн аль-Джаузи"), tg = postTexts(null, quranPost(topicReel(), "ch", OWNER_TEMPLATE), "telegram", { description: mine }).description;
+  assert.notEqual(mine, shown);
+  assert.ok(tg.length <= 900 && tg.includes(paras[0]!) && !tg.includes("объясняет Ибн аль-Джаузи, когда") && /#Ислам$/.test(tg), tg);
+  assert.equal(postTexts(null, quranPost(topicReel(), "ch", OWNER_TEMPLATE), "youtube", { description: mine, short: false }).description.includes("объясняет Ибн аль-Джаузи, когда"), true);
+  assert.equal(fitPost("Коротко", [["x", ""]], 5), "Коротко", "нечему уступать — текст не трогаем");
 });
 
 test("описание по шаблону: сура и мысль, источники, чтец и тафсиры, блок о себе, хэштеги; переводчика нет", () => {

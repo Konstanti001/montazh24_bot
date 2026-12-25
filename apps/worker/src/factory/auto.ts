@@ -2,6 +2,7 @@ import { isTopicsThread, SURAH_NAMES, unitLabel, type CycleSettings } from "@mon
 import { addTrial, getUser, putLane, queueReel, QuranError, reelTitle, renderQuran, stopJob, type Env } from "./bridge.ts";
 import { AUTO_FAILED, getCycle, getPost, listPosts, updatePost, type Cycle, type Post } from "./db.ts";
 import { lookSig, reelFrames, threadVisuals } from "./frames.ts";
+import { tafsirForReel } from "./tafsir.ts";
 
 /**
  * «Автомонтаж» (Mi 2026-12-23: «запустить тред, который будет публиковать ролики на автомате… надо сделать автомонтаж
@@ -92,6 +93,9 @@ export async function autoBuild(env: Env, cy: Cycle, post: Post): Promise<boolea
   if (!render || await building(env, cy.id)) return false;
   const user = await getUser(env, cy.userId);
   if (!user) return false;
+  // «Тафсир» of the topic comes first: the code in the frame leads to the page of its sources (Mi 2026-12-25).
+  const tafsir = isTopicsThread(cy.settings) ? await tafsirForReel(env, cy, post) : undefined;
+  if (tafsir === "wait") return false;
   // Two turns of the engine may come at once: only the one that takes the post builds it.
   const took = await env.DB.prepare(`UPDATE factory_posts SET state = 'rendering', updated_at = ? WHERE id = ? AND state = 'review'`).bind(Date.now(), post.id).run();
   if (!took.meta.changes) return false;
@@ -100,7 +104,7 @@ export async function autoBuild(env: Env, cy: Cycle, post: Post): Promise<boolea
     // Свои кадры треда и кадры со стоков по его теме идут по очереди: ролик продолжает с того места, где закончил прошлый.
     // Включён «Автоподбор фото» — под каждый аят свой кадр по смыслу, а где владелец поставил кадр сам, там он и стоит.
     const visuals = { ...threadVisuals(cy), ...await reelFrames(env, cy, post) };
-    const r = await renderQuran(env, user, { ...render, visuals, ...topicFrame(cy, render), ranges: [{ surah: post.surah, from: post.from, to: post.to }], title: reelName(cy, post), output: "reel" });
+    const r = await renderQuran(env, user, { ...render, visuals, ...topicFrame(cy, render), ranges: [{ surah: post.surah, from: post.from, to: post.to }], title: reelName(cy, post), output: "reel" }, undefined, tafsir);
     const jobId = r.json.jobId;
     if (r.status !== 200 || typeof jobId !== "string") { await fail(String(r.json.detail ?? DETAIL[String(r.json.error)] ?? r.json.error ?? "не получилось")); return false; }
     // While the build was being set up the owner may have started the thread or asked for another trial: this one is nobody's.

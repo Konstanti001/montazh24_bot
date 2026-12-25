@@ -69,7 +69,7 @@ body { background: #08080A; padding-bottom: var(--tg-bottom); }
 .fzp .make.quiet { font-weight: 400; color: inherit; background: rgba(255, 255, 255, .08); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .14); }
 .fzp .gl { display: block; width: 100%; height: 50px; margin-top: 12px; border-radius: 14px; font-size: 17px; text-align: center; background: rgba(255, 255, 255, .08); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .14); }
 .fzp .empty { margin: 48px 8px; text-align: center; color: var(--hint); font-size: 15px; line-height: 1.45; }
-.fz-toast { position: fixed; left: 50%; bottom: calc(var(--tg-bottom) + 24px); z-index: 99; max-width: min(88vw, 420px); padding: 10px 16px; border-radius: 14px; background: rgba(40, 40, 46, .96); color: #fff; font: 15px/1.35 -apple-system, system-ui, sans-serif; text-align: center; opacity: 0; pointer-events: none; transform: translate(-50%, 8px); transition: opacity .2s ease, transform .2s ease; }
+.fz-toast { position: fixed; left: 50%; bottom: calc(var(--tg-bottom) + 24px); z-index: 99; width: max-content; max-width: min(88vw, 420px); padding: 10px 16px; border-radius: 14px; background: rgba(40, 40, 46, .96); color: #fff; font: 15px/1.35 -apple-system, system-ui, sans-serif; text-align: center; opacity: 0; pointer-events: none; transform: translate(-50%, 8px); transition: opacity .2s ease, transform .2s ease; }
 .fz-toast.in { opacity: 1; transform: translate(-50%, 0); }
 /* Пауза в строке состояния цикла: капсула как кнопки-капсулы iOS (высота 32 px, поле касания 44 px за счёт отступов строки). */
 .fzp .li .pill, .fzp .rs .pill { flex: none; min-height: 32px; padding: 0 14px; border-radius: 16px; background: rgba(118, 118, 128, .24); color: var(--text); font-size: 15px; font-weight: 600; }
@@ -238,6 +238,60 @@ body { background: #08080A; padding-bottom: var(--tg-bottom); }
 @media (max-width: 359px) { .fzp .po .fold-h .val { display: none; } }
 .fzp #postSlot { padding: 0 14px 14px; }
 
+/* «Тафсир» треда (tafsir.js, Mi 2026-12-25: «должен быть блок тафсир»). Темы листают стрелками 44×44 px, ступень —
+   капсула 36 px того же золота, что вставки в описании. Поле 16 px (меньше — iPhone приближает страницу) со строкой 24 px,
+   это связный рассказ; оно растёт вместе с текстом: под ним невидимая копия набранного. */
+.fzp .tb-load { height: 420px; }
+.fzp .tb [data-body] { transition: opacity .15s; }
+.fzp .tb [data-body].wait { opacity: .4; pointer-events: none; }
+.fzp .tb-t { display: flex; align-items: center; padding: 10px 6px 4px; }
+.fzp .tb-t span { flex: 1; min-width: 0; text-align: center; }
+.fzp .tb-t b { display: block; font-weight: 600; text-wrap: balance; overflow-wrap: anywhere; }
+.fzp .tb-t small { display: block; margin-top: 2px; font-size: 13px; color: var(--hint); }
+.fzp .tb-t button { flex: none; display: grid; place-items: center; width: 44px; height: 44px; color: var(--accent-light); }
+.fzp .tb-t button:disabled { opacity: .25; }
+.fzp .tb-t svg, .fzp .tb-step svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.fzp .tb .tb-step { position: relative; display: flex; align-items: center; gap: 4px; min-height: 36px; margin: 4px auto 0; padding: 0 10px 0 14px; border-radius: 18px; background: rgba(197, 160, 89, .18); color: var(--accent-light); font-size: 15px; font-weight: 500; }
+.fzp .tb-step::before { content: ""; position: absolute; inset: -4px 0; }
+.fzp .tb-step svg { width: 16px; height: 16px; }
+.fzp .tb-x { display: grid; margin: 12px 14px 0; border-radius: 10px; background: rgba(255, 255, 255, .06); transition: box-shadow .15s; }
+.fzp .tb-x:focus-within { box-shadow: inset 0 0 0 1px rgba(197, 160, 89, .55); }
+.fzp .tb-x::after, .fzp .tb .tb-x textarea { grid-area: 1 / 1; box-sizing: border-box; width: 100%; min-width: 0; min-height: 68px; margin: 0; padding: 10px 12px; font: 16px/24px -apple-system, system-ui, sans-serif; white-space: pre-wrap; overflow-wrap: break-word; }
+.fzp .tb-x::after { content: attr(data-v) "\200b"; visibility: hidden; }
+.fzp .tb .tb-x textarea { height: 100%; overflow: hidden; resize: none; background: none; }
+@supports (-webkit-touch-callout: none) { .fzp .tb-x::after { padding: 10px 15px; } }
+.fzp .tb .note { padding: 8px 14px 0; }
+.fzp .tb .po-own { min-height: 44px; margin: 0 14px; font-size: 15px; color: var(--accent-light); }
+.fzp .tb .fold { margin: 12px 14px 0; background: rgba(255, 255, 255, .05); }
+/* Место из книги: русский и под ним арабский, с которого он сделан, — тем же письмом, что на странице источников. */
+.fzp .tb-s { padding: 12px 14px; font-size: 15px; line-height: 1.45; }
+.fzp .tb-s + .tb-s { box-shadow: inset 0 .5px 0 rgba(255, 255, 255, .1); }
+.fzp .tb-s b { font-weight: 600; }
+.fzp .tb-s small { display: block; font-size: 13px; color: var(--hint); }
+.fzp .tb-s p { margin: 8px 0 0; -webkit-user-select: text; user-select: text; }
+.fzp .tb-s .ar { font: 19px/1.75 "Noto Naskh Arabic", "Geeza Pro", "Amiri", serif; text-align: right; color: #E6E0D0; }
+.fzp .tb-s .qa { font: 26px/1.9 "KFGQPC Uthmanic Script HAFS", "Amiri Quran", serif; }
+@font-face { font-family: "KFGQPC Uthmanic Script HAFS"; src: url("/app/fonts/KFGQPC-Uthmanic-Script-HAFS.otf"); font-display: swap; }
+.fzp .tb .gl { margin: 12px 14px 14px; }
+.fzp .tb .gl.live { opacity: 1; color: var(--accent-light); animation: tb-live 1.2s ease-in-out infinite alternate; }
+@keyframes tb-live { to { color: rgba(226, 194, 122, .45); } }
+.fzp .tb-set { box-shadow: inset 0 .5px 0 rgba(255, 255, 255, .1); }
+.fzp .tb-set + .sub { box-shadow: inset 0 .5px 0 rgba(255, 255, 255, .1); }
+.fzp .tb .sub + .tb-x { margin: 4px 14px 14px; }
+/* Лесенка и книги: номер в кружке — что идёт в ход и каким по счёту, как у отмеченных фото в Telegram; ручка справа, как в
+   «Пункте управления» iOS, ловит палец на 44×44 px. Поднятая строка светлее остальных. */
+.fzp .sr { padding: 0 2px 0 14px; background: var(--bg); }
+.fzp .sr + .sr::before { left: 50px; }
+.fzp .sr .acc-b { min-height: 52px; padding: 6px 0; }
+.fzp .sr .n { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .3); color: var(--accent-text); font-size: 13px; font-style: normal; font-weight: 700; font-variant-numeric: tabular-nums; }
+.fzp .sr.on .n { background: var(--accent); box-shadow: none; }
+.fzp .sr:not(.on) .nm { opacity: .5; }
+.fzp .sr .grip { flex: none; width: 44px; height: 44px; touch-action: none; cursor: grab; background: linear-gradient(rgba(235, 235, 245, .4) 0 0) 50% 16px / 18px 2px no-repeat, linear-gradient(rgba(235, 235, 245, .4) 0 0) 50% 21px / 18px 2px no-repeat, linear-gradient(rgba(235, 235, 245, .4) 0 0) 50% 26px / 18px 2px no-repeat; }
+.fzp .sorting .sr { transition: transform .2s cubic-bezier(.2, 0, 0, 1); }
+.fzp .sorting .sr.up { z-index: 1; background: #2C2C2E; box-shadow: 0 8px 24px rgba(0, 0, 0, .35); transition: none; }
+.fzp .sorting .sr.down { transition: transform .16s cubic-bezier(.2, 0, 0, 1); }
+.fzp .li .plus { flex: none; width: 24px; height: 24px; border-radius: 50%; background: linear-gradient(var(--accent-light) 0 0) 50% / 12px 2px no-repeat, linear-gradient(var(--accent-light) 0 0) 50% / 2px 12px no-repeat, rgba(197, 160, 89, .18); }
+
 /* Площадка строкой, здесь и в «Публикациях»: значок — плитка 32 px со скруглением 8 px (как в «Настройках» iPhone), в
    карточке ролика 20 px со скруглением 5 px (то же отношение), строка 60 px. */
 .fzp .li.acc { min-height: 60px; }
@@ -276,8 +330,24 @@ body { background: #08080A; padding-bottom: var(--tg-bottom); }
 .fzp button.pb-done { position: absolute; right: 8px; top: -4px; min-height: 44px; padding: 0 12px; color: var(--accent-light); font-size: 17px; font-weight: 600; }
 .fzp button.pb-done.no { right: auto; left: 8px; font-weight: 400; }
 .pb-scroll { overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 0 16px 20px; }
+/* Содержимое меняется под сегментами: высота одна, сегменты стоят на месте. */
+.pb-sheet.tall .pb-box { height: 90%; }
 .pb-scroll .grp { background: var(--bg); }
 .pb-scroll > .to-l { margin-top: 4px; }
+/* Сегменты iOS, как на экране Корана (.sg); с иконками площадок — над примером поста. */
+.fzp .seg { display: flex; margin-top: 24px; padding: 2px; border-radius: 9px; background: rgba(118, 118, 128, .26); }
+.fzp .seg button { flex: 1; min-height: 40px; padding: 0 6px; border-radius: 7px; font-size: 15px; font-weight: 500; text-align: center; white-space: nowrap; color: rgba(255, 255, 255, .85); transition: background .15s; }
+.fzp .seg button.on { background: rgba(255, 255, 255, .2); box-shadow: 0 1px 3px rgba(0, 0, 0, .25); font-weight: 600; color: #fff; }
+.fzp .seg .pb-ic { margin: 0 auto; }
+.fzp .seg button:not(.on) .pb-ic { opacity: .5; }
+.pb-scroll .seg { margin-top: 0; }
+/* Пример поста, каким он выйдет (Mi 2026-12-24), как «пузырь» текста: отступы 12/14 px и 15 px текста, как у строк групп.
+   Высота держится, чтобы шторка не прыгала, пока пример меняется. */
+.fzp .pv { min-height: 160px; margin-top: 8px; padding: 12px 14px; border-radius: 12px; background: var(--bg); font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
+.fzp .pv b { display: block; font-weight: 600; }
+.fzp .pv p { margin: 10px 0 0; white-space: pre-line; }
+.fzp .pv p.warn { margin: 0 0 10px; }
+.fzp .pv .lnk { color: #6AB3F3; }
 
 /* «Аяты: с 1 по 5» одной строкой: два числа в полях 56×36 px. */
 .fzp .li .rng { flex: none; display: flex; align-items: center; gap: 8px; color: var(--hint); font-size: 16px; }
@@ -298,4 +368,4 @@ body { background: #08080A; padding-bottom: var(--tg-bottom); }
 @media (max-width: 399px) { .fzp .savebar .make { font-size: 16px; } }
 @media (max-width: 359px) { .fzp .savebar .make { padding: 0 4px; font-size: 15px; } .fzp .li.acc .pill { padding: 0 10px; font-size: 14px; } }
 @media (max-width: 359px) { .fzp a.cell { padding-left: 12px; } .fzp .cell b { font-size: 24px; } }
-@media (prefers-reduced-motion: reduce) { .fzp .run.live b::after { animation: none; } .fz-toast, .fzp .run b, .fzp .run.live b, .fzp .make, .fzp .fold-b, .fzp .fold-h .chev, .fzp .rsx > .rs .chev, .fzp .savebar, .pb-box, .pb-veil { transition: none; } .fzp.go { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .fzp .run.live b::after { animation: none; } .fz-toast, .fzp .run b, .fzp .run.live b, .fzp .make, .fzp .fold-b, .fzp .fold-h .chev, .fzp .rsx > .rs .chev, .fzp .savebar, .pb-box, .pb-veil, .fzp .sorting .sr, .fzp .sorting .sr.down { transition: none; } .fzp.go, .fzp .tb .gl.live { animation: none; } }

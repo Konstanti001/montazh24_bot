@@ -224,6 +224,23 @@ const voiced: { text: string; model: string }[] = [];
         + ev("content_block_start", { index: 0, content_block: { type: "text", text: "" } }) + ev("content_block_delta", { index: 0, delta: { type: "text_delta", text } }) + ev("content_block_stop", { index: 0 })
         + ev("message_delta", { delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 1 } }) + ev("message_stop", {}), { headers: { "content-type": "text/event-stream" } });
     }
+    // «Тафсир» треда «Коран по темам»: писатель стоит на первых строках первых двух книг, хадиса к этим аятам у него нет;
+    // второе чтение ошибок не находит.
+    if (String(req.system).startsWith("You write the tafsir that stands in the description")) {
+      await new Promise((r) => setTimeout(r, 2500));
+      const [material, task] = (req.messages[0].content as { text: string }[]).map((b) => b.text) as [string, string];
+      const asked = /asks for a text of this very step:\n(\w+)/.exec(task)?.[1], ladder = [...task.matchAll(/^\d+\. (\w+) \(/gm)].map((m) => m[1]!);
+      const passed = (list: string[]) => list.map((step) => ({ step, why: "[стенд] К этим аятам в книгах ничего нет" }));
+      if (asked === "sunna") return reply(JSON.stringify({ passed: passed(["sunna"]), step: "none", text: [], sources: [] }));
+      const step = asked ?? ladder[Math.min(2, ladder.length - 1)]!, at = Number(/^AYAHS OF THE TOPIC: .*?, \d+:(\d+)/m.exec(material)![1]);
+      const books = [...material.matchAll(/^=== (B\d+) · (.+?), «[^\n]*\n(\d+): (.*)$/gm)].slice(0, 2);
+      return reply(JSON.stringify({
+        passed: passed(asked ? [] : ladder.slice(0, ladder.indexOf(step))), step,
+        text: [`[Текст стенда, ступень ${step}] Что стоит за этими словами, если читать их вместе? Первым на это отвечает ${books[0]![2]}: связка держится на одной мысли, и каждый её аят ведёт к следующему.`, `Вторым о том же говорит ${books[1]?.[2] ?? books[0]![2]}: начало связки задаёт вопрос, середина готовит к ответу, а последние слова его дают.`, "Так вся связка становится одним рассказом, и последний аят в ней стоит не случайно."],
+        sources: books.map((b) => ({ id: b[1], from: Number(b[3]), to: Number(b[3]), ayah: at, ru: `[Перевод стенда] ${"слово за словом, как в книге, ".repeat(Math.ceil(b[4]!.length / 24))}и так до конца места.` })),
+      }));
+    }
+    if (String(req.system).startsWith("You are the last reader of a short Russian tafsir")) { await new Promise((r) => setTimeout(r, 1500)); return reply('{"problems":[]}'); }
     // «Контент-завод»: наказ цикла и выбор кусочков для поста (первое предложение каждого третьего места, у первого — слово аята).
     if (String(req.system).startsWith("You write a short instruction")) return reply("[наказ стенда] Выбирай места, где автор объясняет трудное слово аята. Не бери цепочки передатчиков и пересказ. Иди по порядку аятов.");
     // «Руку по темам»: руку делится пополам на две темы.

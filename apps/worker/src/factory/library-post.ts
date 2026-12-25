@@ -1,7 +1,8 @@
 import { CycleSettingsSchema, FACTORY_MAX_AYAHS, MAX_TAFSIR_CHARS, paragraphs, poolFromParts, questionTheme, reciteSec, sayOfMarks, sayOfRead, SURAH_AYAHS, type FactoryPart, type QuoteBookId } from "@montazher/shared";
 import { lastReciter, libraryPlace, meaningMedia, placeNo, QuranError, searchLibrary, type Env, type LibraryCard } from "./bridge.ts";
 import { addPost, createCycle, getCycle, listCycles, openLibraryPost, updateCycle, updatePost, type Cycle } from "./db.ts";
-import { keepInNotebook, postAyahs } from "./engine.ts";
+import { postAyahs } from "./ayahs.ts";
+import { keepInNotebook } from "./engine.ts";
 import { lookOnly } from "./frames.ts";
 import { poolKey } from "./pool.ts";
 
