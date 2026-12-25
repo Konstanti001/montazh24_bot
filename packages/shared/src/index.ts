@@ -45,6 +45,7 @@ export * from "./tafsir-scripts.ts";
 export * from "./tafsir-library.ts";
 export * from "./tafsir-read.ts";
 export * from "./topic-tafsir.ts";
+export * from "./topic-comments.ts";
 export * from "./topic-write.ts";
 export * from "./source-caption.ts";
 export * from "./say.ts";

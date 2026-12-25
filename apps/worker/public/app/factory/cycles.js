@@ -10,7 +10,7 @@ import { authHeader, webLogin, webReady } from "../webpass.js";
 import { DAY_TIMES, dayTimes, listTimes, ownTimes, perDay } from "./daytimes.js?v=20261224perday";
 import { fillForm, loadForm, readForm, saveForm } from "./draft.js?v=20261224draft";
 import { postTexts } from "./posttexts.js?v=20261224name";
-import { tafsirBlock, tafsirSum } from "./tafsir.js?v=20261225tafsir";
+import { tafsirBlock, tafsirSum } from "./tafsir.js?v=20261225comment";
 import { buildRun, paintRun, reelStep, wireReel } from "./trialreel.js?v=20261224auto";
 import { openSend, outNames, publicTrials, trialPosts } from "./trialsend.js?v=20261224auto";
 import { NAMES as PLATFORM } from "../platforms.js?v=20261224trial";

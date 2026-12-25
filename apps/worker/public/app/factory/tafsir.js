@@ -1,6 +1,6 @@
 // «Тафсир» треда «Коран по темам» (Mi 2026-12-25: «должен быть блок тафсир… какие книги, какие темы… какой ты хочешь стиль.
 // Либо по промпту… гибкость какая-то должна быть»). Сверху текст, который встанет в описание ролика этой темы: его читают,
-// правят и меняют ему ступень ещё до сборки. Ниже — как такие тексты искать: лесенка, книги по порядку, стиль, свой наказ.
+// правят и меняют на другой комментарий ещё до сборки. Ниже — как такие тексты искать: лесенка, книги по порядку, стиль, свой наказ.
 // Кнопки «Сохранить» нет, всё сохраняется само; где пишет ИИ, цена стоит на кнопке или в вопросе перед ним.
 import { icon, NAMES } from "../platforms.js?v=20261224trial";
 import { openSheet, sheet } from "../sheet.js?v=20261224trial";
@@ -84,6 +84,8 @@ export function tafsirBlock(id, { api, toast, ask, changed }) {
   /** `v` — всё, что сказал бот; `next` — итог о ближайшем ролике, его тема `home`; `turn` — ответ о теме, с которой ушли, не нужен. */
   let v = null, home = "", next = null, told = "", turn = 0, poll = 0, flying = 0, show = false, tab = "youtube";
   const busy = () => STAGE[v.topic.state], stepName = (s) => v.steps.find((x) => x.id === s)?.title || "";
+  /** Что стоит под роликом, одним словом: чьи комментарии выбраны или ступень рассказа. */
+  const kind = (t) => (t.who === "picked" ? t.authors.join(", ") : stepName(t.step));
   const bad = (text) => { const w = $("[data-bad]"); w.textContent = text || ""; w.hidden = !text; };
 
   /** Ответ бота. Он о теме, с которой уже ушли, — берутся только настройки. */
@@ -145,7 +147,7 @@ export function tafsirBlock(id, { api, toast, ask, changed }) {
     h.onclick = () => { const open = f.classList.toggle("open"); h.setAttribute("aria-expanded", String(open)); h.nextElementSibling.toggleAttribute("inert", !open); places(); };
     for (const b of el.querySelectorAll("[data-go]")) b.onclick = () => go(v.topic[b.dataset.go]);
     for (const b of el.querySelectorAll("[data-order]")) b.onclick = () => order(b.dataset.order);
-    $(".tb-step").onclick = chooseStep; $("[data-undo]").onclick = undo; $("[data-try]").onclick = tryIt;
+    $(".tb-step").onclick = choose; $("[data-undo]").onclick = undo; $("[data-try]").onclick = tryIt;
     $("[data-on]").onchange = (e) => { $("[data-body]").hidden = !e.target.checked; set({ on: e.target.checked }); };
     $("[data-style]").onchange = (e) => set({ style: e.target.value });
     if ($("[data-ai]")) $("[data-ai]").onchange = async (e) => {
@@ -166,7 +168,7 @@ export function tafsirBlock(id, { api, toast, ask, changed }) {
     $("[data-on]").checked = v.on; $("[data-body]").hidden = !v.on;
     $("[data-name]").textContent = t.name; $("[data-place]").textContent = t.place;
     for (const b of el.querySelectorAll("[data-go]")) b.disabled = !t[b.dataset.go];
-    $(".tb-step").hidden = !t.step && !w.ready; $(".tb-step span").textContent = stepName(t.step) || "По лесенке";
+    $(".tb-step").hidden = !t.step && !t.comments && !w.ready; $(".tb-step span").textContent = kind(t) || (t.comments ? "Выбрать комментарий" : "По лесенке");
     text.put(t.text); wish.put(v.wish); bad(t.error);
     $("[data-text]").placeholder = t.undo ? "Под этим роликом тафсира не будет" : "Текста к этой теме ещё нет";
     $("[data-undo]").hidden = !t.undo;
@@ -176,7 +178,7 @@ export function tafsirBlock(id, { api, toast, ask, changed }) {
     $('[data-order="books"] .val').textContent = plural(on(v.books), "книга", "книги", "книг");
     $("[data-style]").value = v.style;
     if ($("[data-ai]")) { $("[data-ai]").checked = v.ai; $("[data-left]").textContent = w.left ? `${plural(w.left, "тема", "темы", "тем")} ещё без текста, ${price(w.price)} за каждую` : "у всех тем текст уже есть"; }
-    if (t.at === home) next = { step: stepName(t.step), own: t.who === "own", busy: !!busy(), text: t.text };
+    if (t.at === home) next = { step: kind(t), own: t.who === "own", busy: !!busy(), text: t.text };
     const now = JSON.stringify([v.on, next]);
     if (now !== told) { told = now; changed({ on: v.on, ...next }); }
   }
@@ -219,7 +221,7 @@ export function tafsirBlock(id, { api, toast, ask, changed }) {
     if (paid()) begin({}, true); else posts();
   }
   async function undo() {
-    if (v.topic.who !== "ai" && !(await ask("Вернуть исходный текст? Ваш сотрётся."))) return;
+    if (v.topic.who === "own" && !(await ask("Вернуть исходный текст? Ваш сотрётся."))) return;
     act("/text", "PUT", { text: null });
   }
   /** Готовое описание этой темы на каждой площадке: видно сразу, ролик для этого не собирается. */
@@ -230,11 +232,44 @@ export function tafsirBlock(id, { api, toast, ask, changed }) {
       return `<div class="seg" role="tablist">${list.map((p) => `<button type="button" role="tab" aria-selected="${p === x}" aria-label="${NAMES[p.id]}" class="${p === x ? "on" : ""}" data-tab="${p.id}">${icon(p.id, "s")}</button>`).join("")}</div>`
         // Ссылки в примере только показаны: нажимать их здесь незачем.
         + `<div class="pv"><b>${esc(x.title)}</b><p>${x.html.replace(/<a href="[^"]*">/g, '<span class="lnk">').replace(/<\/a>/g, "</span>")}</p></div>`
-        + (v.writer.ready && v.topic.step && v.topic.who !== "own" ? `<button type="button" class="gl" data-anew>Написать заново · ${price(v.writer.price)}</button>` : "");
+        + (v.writer.ready && v.topic.step && !["own", "picked"].includes(v.topic.who) ? `<button type="button" class="gl" data-anew>Написать заново · ${price(v.writer.price)}</button>` : "");
     }, (box) => {
       for (const b of box.querySelectorAll("[data-tab]")) b.onclick = () => { tab = b.dataset.tab; buzz(); s.redraw(); };
       const anew = box.querySelector("[data-anew]");
       if (anew) anew.onclick = () => { s.close(); begin({ step: v.topic.step, fresh: true }, true); };
+    }, { cls: "tall" });
+  }
+  /**
+   * Комментарии книг к аятам темы по ступеням лесенки (Mi 2026-12-25: «у нас есть тема, к этой теме надо выбрать комментарий
+   * тафсира»). Они уже переведены: нажатый сразу встаёт в описание, можно взять несколько. Рассказ от ИИ — последней строкой.
+   */
+  async function choose() {
+    if (busy()) return toast("ИИ ещё пишет эту тему");
+    document.activeElement?.blur?.(); await text.save();
+    if (!text.saved()) return;
+    if (!v.topic.comments && !v.topic.ready) return chooseStep();
+    let d; try { d = await api(`${url}/comments?at=${encodeURIComponent(v.topic.at)}`); } catch (e) { return toast(e.message); }
+    let on = new Set(d.groups.flatMap((g) => g.list.filter((c) => c.on).map((c) => c.id)));
+    const first = Math.max(0, d.groups.findIndex((g) => g.list.some((c) => c.on)));
+    const line = (id, title, body, foot) => `<button type="button" class="li cm" role="checkbox" aria-checked="false" data-id="${esc(id)}"><span class="nm">${esc(title)}<small>${esc(body)}</small>${foot ? `<small class="who">${esc(foot)}</small>` : ""}</span><i class="tick"></i></button>`;
+    const s = openSheet("Комментарий", () => (d.ready ? `<div class="grp">${line("", "Готовый рассказ", d.ready.text.split("\n\n")[0], `${d.ready.step} · несколько книг`)}</div>` : "")
+      + d.groups.map((g, i) => `<div class="grp fold${i === first ? " open" : ""}"><button type="button" class="li fold-h" aria-expanded="${i === first}"><span class="nm">${esc(g.title)}</span><span class="val"></span><i class="chev"></i></button><div class="fold-b"${i === first ? "" : " inert"}><div class="fold-in">${g.list.map((c) => line(c.id, c.stamp, c.ru, [c.by, c.book, `аят ${c.ayah}`].filter((x, j, a) => x && a.indexOf(x) === j).join(" · "))).join("")}</div></div></div>`).join("")
+      + (v.writer.ready ? `<div class="grp"><button type="button" class="li" data-ai><span class="nm">Рассказ от ИИ</span><span class="val">${price(v.writer.price)}</span><i class="chev"></i></button></div>` : ""), (box) => {
+      const mark = () => {
+        for (const b of box.querySelectorAll("[data-id]")) b.setAttribute("aria-checked", String(b.dataset.id ? on.has(b.dataset.id) : !on.size && v.topic.who === "ready"));
+        for (const f of box.querySelectorAll(".fold")) { const n = f.querySelectorAll('[aria-checked="true"]').length, all = f.querySelectorAll("[data-id]").length; f.querySelector(".val").textContent = n ? `${n} из ${all}` : all; f.classList.toggle("has", !!n); }
+      };
+      for (const f of box.querySelectorAll(".fold")) f.firstElementChild.onclick = () => { const open = f.classList.toggle("open"); f.firstElementChild.setAttribute("aria-expanded", String(open)); f.lastElementChild.toggleAttribute("inert", !open); };
+      for (const b of box.querySelectorAll("[data-id]")) b.onclick = async () => {
+        if (v.topic.who === "own" && !(await ask("Поставить этот комментарий? Ваш текст сотрётся."))) return;
+        const was = on, id = b.dataset.id;
+        on = new Set(on); if (!id) on.clear(); else if (!on.delete(id)) on.add(id);
+        buzz(); mark();
+        if (!(await act("/comments", "PUT", { ids: [...on] }))) on = was;
+        mark();
+      };
+      if (box.querySelector("[data-ai]")) box.querySelector("[data-ai]").onclick = () => { s.close(); chooseStep(); };
+      mark();
     }, { cls: "tall" });
   }
   /** Ступени лесенки: у пройденных видно, почему они не подошли. */

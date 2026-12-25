@@ -328,3 +328,60 @@ test("«ИИ пишет сам»: ролик ждёт свой текст и с�
     assert.equal(reels(db).length, 1); assert.equal(quiet.asked.writer.length, 0);
   } finally { quiet.restore(); }
 });
+
+test("«Комментарий»: выбранные места книг встают в описание, их страница — под роликом; снял все — снова готовый рассказ", async () => {
+  const w = world();
+  try {
+    const { call, json, at, view, start, sent, env, db } = await thread(), url = `${at}/tafsir/comments`;
+    const pick = async (ids: string[], key = "78:1") => (await json(url, { at: key, ids }, "PUT")).topic, list = async (key = "78:1") => (await json(`${url}?at=${key}`)).groups.flatMap((g: any) => g.list) as any[];
+    await start(); await run(env, sent);
+    const { dalil } = reels(db)[0]!.q, ready = (await view("?at=78:1")).topic.text;
+    const v = await json(`${url}?at=78:1`), all = await list();
+    assert.deepEqual([v.ready.step, v.ready.text], ["Коран толкуется Кораном", ready]);
+    assert.equal((await view("?at=78:1")).topic.comments, all.length); assert.ok(all.every((c) => !c.on && c.stamp && c.ru && c.book && c.ayah <= 5));
+    let t = await pick([all[0].id]);
+    assert.deepEqual([t.who, t.authors, t.undo, t.stale, t.sources.length], ["picked", [all[0].book], true, false, 1]);
+    assert.ok(t.text.startsWith(all[0].stamp) && t.text.includes(all[0].ru));
+    assert.deepEqual([page(env, dalil).text, page(env, dalil).sources.length], [t.text, 1], "страница под кодом ролика идёт за выбором");
+    t = await pick([all[0].id, all.at(-1).id]);
+    assert.equal(t.sources.length, 2); assert.deepEqual((await list()).filter((c) => c.on).length, 2);
+        // Стиль — для ИИ: выбранного комментария он не касается.
+    assert.equal((await json(`${at}/tafsir`, { at: "78:1", style: "short" }, "PUT")).topic.stale, false); await json(`${at}/tafsir`, { style: "story" }, "PUT");
+    // Поправленный руками остаётся своим текстом с теми же местами; новый выбор ставит книгу вместо него.
+    const own = (await json(`${at}/tafsir/text`, { at: "78:1", text: `${t.text} Аминь.` }, "PUT")).topic;
+    assert.deepEqual([own.who, own.sources.length], ["own", 2]);
+    assert.equal((await pick([all[1].id])).who, "picked");
+    for (const ids of [["чужое"], all.slice(0, 7).map((c) => c.id)]) assert.equal((await call(url, OWNER, { at: "78:1", ids }, "PUT")).status, 409);
+    assert.equal((await view("?at=78:1")).topic.text.startsWith(all[1].stamp), true, "отказ ничего не меняет");
+    assert.equal((await call(url, USER)).status, 403); assert.equal((await call(url, OWNER, { at: "2:1", ids: [] }, "PUT")).status, 404);
+    t = await pick([]);
+    assert.deepEqual([t.who, t.text, t.undo], ["ready", ready, false]);
+    // «Вернуть исходный» снимает выбор так же.
+    await pick([all[0].id]);
+    assert.equal((await json(`${at}/tafsir/text`, { at: "78:1", text: null }, "PUT")).topic.who, "ready");
+    assert.equal(w.asked.writer.length, 0, "ИИ не звали");
+  } finally { w.restore(); }
+});
+
+test("темы сур 78 и 79: рассказ и любой первый комментарий ступени встают в описание каждой площадки; в суре без рассказов — из книг", async () => {
+  const w = world();
+  try {
+    const { json, at, view } = await thread({ ...THREAD, end: { surah: 80, ayah: 42 } });
+    let key: string | null = "78:1", ready = 0, tried = 0;
+    const plain = (t: string) => t.replace(/<[^>]+>/g, "").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+    const posts = async () => Object.fromEntries((await json(`${at}/tafsir/posts?at=${key}`)).posts.map((p: any) => [p.id, plain(p.html)])) as Record<string, string>;
+    while (key) {
+      const { topic } = await view(`?at=${key}`), [first] = topic.text.split("\n\n");
+      if (topic.who === "ready") { ready++; for (const [id, html] of Object.entries(await posts())) assert.ok(html.includes(first), `${key} ${id}: рассказ`); } else assert.deepEqual([topic.who, key.startsWith("80:")], [null, true]);
+      for (const g of (await json(`${at}/tafsir/comments?at=${key}`)).groups) {
+        const c = g.list[0], t = (await json(`${at}/tafsir/comments`, { at: key, ids: [c.id] }, "PUT")).topic, p = await posts(); tried++;
+        for (const id of ["youtube", "telegram", "instagram", "pinterest"]) assert.ok(p[id]!.includes(c.stamp), `${key} ${id}: ${c.stamp}`);
+        for (const id of ["youtube", "instagram"]) assert.ok(p[id]!.includes(t.text) && p[id]!.includes("Источники и тафсир"), `${key} ${id}: целиком и со ссылкой`);
+        assert.ok(p.youtube!.includes(`По тафсирам: ${c.book}`), key);
+        if (key === "78:1") assert.equal((await json(at)).tafsir.step, c.book, "итог в свёрнутой строке настроек");
+      }
+      key = topic.next;
+    }
+    assert.equal(ready, 13); assert.ok(tried > 50);
+  } finally { w.restore(); }
+});

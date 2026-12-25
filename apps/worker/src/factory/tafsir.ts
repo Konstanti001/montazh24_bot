@@ -1,10 +1,10 @@
 import {
-  isTafsirStep, isTopicBook, mushafLine, proofInfo, QUOTE_BOOKS, readyExact, readyFits, readyTafsir, SURAH_NAMES, tafsirBookLine, TAFSIR_STEP_IDS, TAFSIR_STEPS, TAFSIR_STYLES, tafsirSettings, TafsirSettingsSchema, tafsirSig,
-  TOPIC_BOOKS_MORE, TOPIC_COST_GUESS, topicDalil, topicKey, topicsAhead, topicTafsir, unitLabel, withTopicBook, type PassedStep, type ShownTafsir, type TafsirSettings, type TafsirStep, type TafsirStyle,
+  COMMENTS_MAX, COMMENTS_TEXT_MAX, isTafsirStep, isTopicBook, mushafLine, pickedComments, proofInfo, QUOTE_BOOKS, readyExact, readyFits, readyTafsir, SURAH_NAMES, tafsirBookLine, TAFSIR_STEP_IDS, TAFSIR_STEPS, TAFSIR_STYLES, tafsirSettings, TafsirSettingsSchema, tafsirSig,
+  TOPIC_BOOKS_MORE, TOPIC_COST_GUESS, topicComments, topicDalil, topicKey, topicsAhead, topicTafsir, unitLabel, withTopicBook, type PassedStep, type ShownTafsir, type TafsirSettings, type TafsirStep, type TafsirStyle,
   type TopicBookId, type TopicPlace, type TopicRow, type TopicSource,
 } from "@montazher/shared";
 import { busy, BUSY_WAIT, say } from "./ayahs.ts";
-import { JOB_POST, sha16, subtopicEdits, syncTopicDalil, themeNames, type Env, type ReelJob } from "./bridge.ts";
+import { JOB_POST, sha16, subtopicEdits, syncTopicDalil, themeNames, topicBookNames, type Env, type ReelJob } from "./bridge.ts";
 import { getCycle, type Cycle } from "./db.ts";
 import { NotWritten, writeTopic, type Written } from "./tafsir-write.ts";
 
@@ -23,6 +23,8 @@ interface Row extends TopicRow { step: TafsirStep | null; text: string | null; o
 interface Raw { step: string | null; text: string | null; own: string | null; sources: string | null; passed: string | null; sig: string | null; state: State | null; error: string | null; cost: number | null; updated_at: number }
 const parse = <T>(s: string | null): T[] => { try { return s ? JSON.parse(s) as T[] : []; } catch { return []; } };
 const rowOf = (r: Raw): Row => ({ ...r, step: isTafsirStep(r.step) ? r.step : null, sources: parse(r.sources), passed: parse(r.passed), at: r.updated_at });
+/** `sig` of a text the owner put together from the comments of the books: the settings do not make it out of date. */
+const PICKED = "picked";
 const AT = "cycle_id = ? AND surah = ? AND ayah_from = ? AND ayah_to = ?";
 const keyOf = (id: string, t: TopicPlace) => [id, t.surah, t.from, t.to] as const;
 
@@ -177,8 +179,10 @@ export interface TafsirView {
   writer: { ready: boolean; price: number; known: boolean; left: number };
   topic: {
     at: string; name: string; place: string; prev: string | null; next: string | null;
-    /** Whose words these are; null: there is no text. */
-    who: ShownTafsir["from"] | null; step: TafsirStep | null; text: string;
+    /** Whose words these are; null: there is no text. «picked»: comments the owner chose. */
+    who: ShownTafsir["from"] | "picked" | null; step: TafsirStep | null; text: string;
+    /** The authors of the picked comments, and how many comments there are to choose from. */
+    authors: string[]; comments: number;
     /** The step our own text answers: a press on it costs nothing. */
     ready: TafsirStep | null;
     /** «Вернуть исходный»: there is a text behind this one. */
@@ -203,7 +207,7 @@ export async function tafsirView(env: Env, cy: Cycle, at: TopicPlace): Promise<T
   ]);
   const have = new Set(kept.results.map((r) => `${r.surah}:${r.ayah_from}`)), ahead = await threadTopics(env, cy, false), ready = readyTafsir(t);
   const shown = topicTafsir(t, s, row), key = (x?: TopicPlace) => (x ? `${x.surah}:${x.from}` : null), fits = Boolean(ready && readyFits(ready, s));
-  const byRow = Boolean(row?.text);
+  const byRow = Boolean(row?.text), picked = byRow && row!.sig === PICKED;
   return {
     on: s.on, ai: s.ai, style: s.style, wish: s.wish,
     steps: s.steps.map((id) => ({ id, title: TAFSIR_STEPS[id].title, about: TAFSIR_STEPS[id].about, on: !s.stepsOff.includes(id) })),
@@ -215,7 +219,8 @@ export async function tafsirView(env: Env, cy: Cycle, at: TopicPlace): Promise<T
     },
     topic: {
       at: key(t)!, name: t.name, place: placeOf(t), prev: key(all[i - 1]), next: key(all[i + 1]),
-      who: shown?.from ?? null, step: shown?.step ?? null, text: shown?.text ?? "", ready: ready && readyExact(ready, s) ? ready.step : null, undo: (row?.own !== null && row?.own !== undefined) || (byRow && fits),
+      who: shown?.from === "ai" && picked ? "picked" : shown?.from ?? null, authors: picked ? topicBookNames(row!.sources) : [], comments: topicComments(t, s).reduce((n, g) => n + g.list.length, 0),
+      step: shown?.step ?? null, text: shown?.text ?? "", ready: ready && readyExact(ready, s) ? ready.step : null, undo: (row?.own !== null && row?.own !== undefined) || (byRow && fits),
       sources: topicDalil(shown?.sources ?? []).map((x) => {
         const p = proofInfo(x.book), s = { title: x.title, book: p ? x.tag : x.bookName, k: x.k, ru: x.ru };
         return p?.kind === "quran" && !x.ar.includes("\u06E3") ? { ...s, ar: mushafLine(x.ar), mushaf: true as const } : { ...s, ar: x.ar };
@@ -223,14 +228,15 @@ export async function tafsirView(env: Env, cy: Cycle, at: TopicPlace): Promise<T
       // For our own texts the steps above were looked through by hand, without a note on each.
       passed: byRow ? row!.passed : ready && fits ? TAFSIR_STEP_IDS.slice(0, TAFSIR_STEP_IDS.indexOf(ready.step)).map((step) => ({ step, why: "" })) : row?.passed ?? [],
       state: row?.state === "failed" || atWork(row) ? row!.state : null, error: row?.state === "failed" ? row.error : null,
-      stale: byRow ? row!.sig !== tafsirSig(s) && row!.sig !== tafsirSig(s, row!.step) : Boolean(ready && fits && !readyExact(ready, s)),
+      stale: picked ? false : byRow ? row!.sig !== tafsirSig(s) && row!.sig !== tafsirSig(s, row!.step) : Boolean(ready && fits && !readyExact(ready, s)),
     },
   };
 }
 /** One line about the topic whose reel is next, for the folded row of the settings. */
 export async function tafsirBrief(env: Env, cy: Pick<Cycle, "id" | "settings">, at: TopicPlace | null): Promise<{ on: boolean; step: string | null; own: boolean; busy: boolean }> {
   const s = tafsirSettings(cy.settings.tafsir), row = at && await topicRow(env, cy.id, at), shown = at && topicTafsir(at, s, row);
-  return { on: s.on, step: shown?.step ? TAFSIR_STEPS[shown.step].title : null, own: shown?.from === "own", busy: atWork(row) };
+  const authors = row?.text && row.sig === PICKED ? topicBookNames(row.sources) : [];
+  return { on: s.on, step: authors.length ? authors.join(", ") : shown?.step ? TAFSIR_STEPS[shown.step].title : null, own: shown?.from === "own", busy: atWork(row) };
 }
 
 const FIELDS = ["on", "ai", "steps", "stepsOff", "books", "booksOff", "style", "wish"] as const;
@@ -261,11 +267,38 @@ const cleanOwn = (t: string) => t.replace(/\r/g, "").replace(/[<>]/g, "").replac
 export async function saveOwnTafsir(env: Env, cy: Cycle, at: TopicPlace, text: string | null): Promise<void> {
   const row = await topicRow(env, cy.id, at), base = topicTafsir(at, tafsirSettings(cy.settings.tafsir), row && { ...row, own: null });
   if (text === null && (row?.own === null || row?.own === undefined)) {
-    // The text the AI wrote gives way to our own one; asked for again by the same settings, it comes back for nothing.
+    // The text the AI wrote or the picked comments give way to our own one; the AI's comes back for nothing by the same settings.
     if (row?.text && !atWork(row) && readyTafsir(at)) await drop(env, cy.id, at);
   } else {
     const own = text === null ? null : cleanOwn(text);
     await put(env, cy.id, at, { own: own === null || own === (base?.text ?? "") ? null : own });
   }
   await syncReels(env, cy.id, at);
+}
+
+// ---------- «Комментарий»: the owner chooses it himself ----------
+
+/** The ready comments of the books to a topic, by the ladder, and our own text to it (Mi 2026-12-25: «к этой теме надо выбрать комментарий тафсира»). */
+export async function commentsView(env: Env, cy: Cycle, at: TopicPlace) {
+  const s = tafsirSettings(cy.settings.tafsir), ready = readyTafsir(at), row = await topicRow(env, cy.id, at);
+  const on = new Set(row?.text && row.sig === PICKED ? row.sources.map((x) => x.id) : []);
+  return {
+    ready: ready && readyFits(ready, s) ? { step: TAFSIR_STEPS[ready.step].title, text: ready.text } : null,
+    groups: topicComments(at, s).map((g) => ({
+      title: TAFSIR_STEPS[g.step].title,
+      list: g.list.map((c) => ({ id: c.id, stamp: c.stamp, by: c.by, ru: c.source.ru, book: topicBookNames([c.source])[0] ?? "", ayah: +c.source.k.split(":")[1]!, on: on.has(c.id) })),
+    })),
+  };
+}
+/** Puts the chosen comments under the reel of the topic; none chosen: our own text stands there again, if there is one. A string: why not. */
+export async function pickTafsir(env: Env, cy: Cycle, at: TopicPlace, ids: readonly string[]): Promise<string | null> {
+  const row = await topicRow(env, cy.id, at);
+  if (atWork(row)) return "ИИ ещё пишет эту тему";
+  if (!ids.length) { if (row) await drop(env, cy.id, at); await syncReels(env, cy.id, at); return null; }
+  const p = pickedComments(at, ids);
+  if (!p) return "Такого комментария к этой теме нет";
+  if (ids.length > COMMENTS_MAX || (p.text.length > COMMENTS_TEXT_MAX && ids.length > 1)) return "Больше в описание не поместится: сначала снимите другой комментарий";
+  await put(env, cy.id, at, { step: p.step, text: p.text, sources: JSON.stringify(p.sources), passed: "[]", own: null, sig: PICKED, cost: null, state: null, error: null });
+  await syncReels(env, cy.id, at);
+  return null;
 }

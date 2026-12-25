@@ -17,7 +17,7 @@ import { draftPrompt, findForPost, queueStart, keepInNotebook, postChars, recite
 import { postFromLibrary } from "./library-post.ts";
 import { loadPool, poolKey } from "./pool.ts";
 import { hasPostTexts, postTextsView, savePostTexts, topicPosts } from "./post-text.ts";
-import { askTafsir, saveOwnTafsir, saveTafsir, tafsirBrief, tafsirView, takeReady, topicOfThread } from "./tafsir.ts";
+import { askTafsir, commentsView, pickTafsir, saveOwnTafsir, saveTafsir, tafsirBrief, tafsirView, takeReady, topicOfThread } from "./tafsir.ts";
 import { dropTrial, remakeTrial, sendTrial, seriesOn, trialView } from "./trial.ts";
 import { keepSize, openSize, savedSize, sizeKeys } from "./sizes.ts";
 
@@ -363,6 +363,20 @@ factory.post("/cycles/:id/tafsir/write", async (c) => {
     await askTafsir(c.env, cy.id, t, r.data.step, r.data.fresh);
   }
   return c.json(await tafsirView(c.env, cy, t));
+});
+/** The comments of the books to choose from, and the choice: `ids` of them stand in the description; none — our own text again. */
+factory.get("/cycles/:id/tafsir/comments", async (c) => {
+  const cy = await postCycle(c), t = cy && await tafsirTopic(c.env, cy, c.req.query("at"));
+  return cy && t ? c.json(await commentsView(c.env, cy, t)) : c.json({ error: "not_found" }, 404);
+});
+const TafsirPick = z.object({ at: z.string().max(8), ids: z.array(z.string().max(80)).max(20) });
+factory.put("/cycles/:id/tafsir/comments", async (c) => {
+  const cy = await postCycle(c), r = TafsirPick.safeParse(await c.req.json().catch(() => null));
+  if (!r.success) return c.json({ error: "bad_request" }, 400);
+  const t = cy && await topicOfThread(c.env, cy, r.data.at);
+  if (!cy || !t) return c.json({ error: "not_found" }, 404);
+  const no = await pickTafsir(c.env, cy, t, [...new Set(r.data.ids)]);
+  return no ? c.json({ error: "no_room", detail: no }, 409) : c.json(await tafsirView(c.env, cy, t));
 });
 /** «Попробовать»: the finished posts of the topic on every platform. */
 factory.get("/cycles/:id/tafsir/posts", async (c) => {

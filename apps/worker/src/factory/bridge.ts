@@ -31,7 +31,7 @@ export { photoViews, saveStockPhoto, stockLinkExpires } from "../lib/photos.ts";
 export { enqueue as queueReel, laneChanged, putLane, queueSummary, refuseHeld } from "../lib/publish-queue.ts";
 /** «Отменить сборку» ролика, который тред собирает заново. */
 export const stopJob = async (env: Env, jobId: string): Promise<void> => { const j = await getJob(env, jobId); if (j) await cancelJob(env, j); };
-export { JOB_POST, postValues, quranPost, reciterNow, reelTafsir, reelTitle, type PostText, type ReelJob } from "../lib/publish-caption.ts";
+export { JOB_POST, postValues, quranPost, reciterNow, reelTafsir, reelTitle, topicBookNames, type PostText, type ReelJob } from "../lib/publish-caption.ts";
 /** «Название и описание роликов» треда: вставки те же, что в «Шаблоне описания» «Публикаций». */
 export { cleanTemplate, cleanTitle, TEMPLATE_MAX, templateOf, THREAD_TEXT_FIELDS, TITLE_FIELDS, TITLE_MAX, TOPICS_TITLE } from "../lib/publish-template.ts";
 export { PublishError } from "../lib/publish-types.ts";
