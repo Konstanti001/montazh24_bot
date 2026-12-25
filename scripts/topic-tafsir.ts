@@ -7,7 +7,8 @@
  *
  * Тема в data/topic-tafsir/<сура>.txt: аяты и ступень лесенки, абзацы текста, под ними места, на которых он стоит. «78:2» —
  * к какому аяту место, «@1» — аят, под которым оно лежит в книге; строки < и > — первые и последние слова места (несколько
- * пар соединяются многоточием), ниже его перевод. Хадис и другой аят берутся целиком, без перевода:
+ * пар соединяются многоточием), ниже его перевод. Хадис и другой аят берутся целиком, без перевода (свой перевод хадиса ниже
+ * нужен, только если в открытом сборнике русского текста нет, как у Абу Дауда, 5055):
  *   === 78:1-5 quran
  *   Первый абзац.
  *
@@ -39,14 +40,14 @@ async function ayahs(id: string): Promise<{ ru: string; ar: string }> {
   const { ar, tr } = joinAyahs(list);
   return { ru: tr, ar };
 }
-/** A hadith by its number in the collection, word for word. The open editions of Muslim have their own numbers (`ruHadithRef`). */
+/** A hadith by its number in the collection, word for word (`ru` is empty where the open edition has no Russian text). The open editions of Muslim have their own numbers (`ruHadithRef`). */
 async function hadith(id: string): Promise<{ ru: string; ar: string }> {
   const [, set = "", n = ""] = id.split(":"), ref = ruHadithRef(set, n);
   if (!ref) throw new Error(`нет хадиса ${id}`);
   const of = async (lang: string) => {
     const edition = ref.edition.replace(/^rus/, lang), j = JSON.parse(await cached(`${edition}__${ref.n}.json`, [`${HADITHS}/${edition}/${ref.n}.json`])) as { hadiths: { text: string }[] };
-    if (!j.hadiths[0]?.text) throw new Error(`нет хадиса ${edition} ${ref.n}`);
-    return flat(j.hadiths[0].text);
+    if (!j.hadiths[0]?.text && lang !== "rus") throw new Error(`нет хадиса ${edition} ${ref.n}`);
+    return flat(j.hadiths[0]?.text ?? "");
   };
   return { ru: await of("rus"), ar: (await of("ara")).replace(/\u200F/g, "") };
 }
@@ -56,7 +57,8 @@ async function source(surah: number, block: string): Promise<TopicSource> {
   const m = /^(\S+) (\d+:\d+)(?: @(\d+))?$/.exec(head.trim());
   if (!m) throw new Error(`не разобрано «${head}»`);
   const [, book, k, file] = m as unknown as [string, string, string, string | undefined], proof = proofInfo(book);
-  if (proof) return { k, book, ...(proof.kind === "hadith" ? await hadith(book) : await ayahs(book)) };
+  if (proof?.kind === "quran") return { k, book, ...(await ayahs(book)) };
+  if (proof) { const h = await hadith(book); return { k, book, ru: h.ru || lines.join(" ").trim(), ar: h.ar }; }
   if (!isQuoteBook(book)) throw new Error(`нет книги ${book}`);
   const text = await textOf(book, surah, Number(file ?? k.split(":")[1])), pairs: [string, string][] = [], ru: string[] = [];
   for (const l of lines) {
