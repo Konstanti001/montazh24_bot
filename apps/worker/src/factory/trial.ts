@@ -2,6 +2,7 @@ import { SURAH_NAMES, unitLabel } from "@montazher/shared";
 import { sendTrialTo, stopJob, trialOut, type Env, type Platform, type TrialJob, type TrialNo, type TrialPlace, type TrialPost } from "./bridge.ts";
 import { AUTO_FAILED, clearPosts, updateCycle, type Cycle } from "./db.ts";
 import { lookSig, meaningOn } from "./frames.ts";
+import { saidStill } from "./voice.ts";
 
 /**
  * «Пробный ролик» (Mi 2026-12-24: «отправить пробный ролик… к примеру, по закрытой ссылке»): тред с `settings.trial` ещё не
@@ -43,13 +44,14 @@ export interface TrialView {
 interface TrialRow {
   state: string; why: string | null; tried: number | null; surah: number; ayah_from: number; ayah_to: number; name: string | null;
   status: string | null; job_id: string | null; job: string | null; built: number | null; sec: number | null; bytes: number | null; format: string | null;
-  progress: number | null; sig: string | null; meaning: number | null; reciter: string | null;
+  progress: number | null; sig: string | null; meaning: number | null; reciter: string | null; said: string | null;
 }
 /** The post of the trial and the newest version of its reel; the uploads of an earlier trial are older than the post. */
 const newest = (env: Env, cycleId: string) => env.DB.prepare(
-  `SELECT f.state, f.error AS why, json_extract(f.content, '$.autoTried') AS tried, f.surah, f.ayah_from, f.ayah_to, json_extract(f.content, '$.theme.title') AS name,
+  `SELECT f.state, f.error AS why, COALESCE(json_extract(f.content, '$.autoTried'), json_extract(f.content, '$.voiceFail')) AS tried, f.surah, f.ayah_from, f.ayah_to, json_extract(f.content, '$.theme.title') AS name,
           b.status, b.job_id, j.status AS job, j.progress, j.updated_at AS built, j.duration_sec AS sec, j.output_bytes AS bytes, json_extract(j.brandbook, '$.format') AS format,
-          json_extract(f.content, '$.sig') AS sig, json_extract(j.text_spec, '$.visuals.meaning') AS meaning, json_extract(j.text_spec, '$.quran.reciter') AS reciter
+          json_extract(f.content, '$.sig') AS sig, json_extract(j.text_spec, '$.visuals.meaning') AS meaning, json_extract(j.text_spec, '$.quran.reciter') AS reciter,
+          json_extract(j.text_spec, '$.quran.tafsir.text') AS said
      FROM factory_posts f LEFT JOIN publications b ON b.trial = f.cycle_id AND b.created_at >= f.created_at LEFT JOIN jobs j ON j.id = b.job_id
     WHERE f.cycle_id = ? ORDER BY f.n DESC, b.created_at DESC, b.rowid DESC LIMIT 1`,
 ).bind(cycleId).first<TrialRow>();
@@ -60,7 +62,9 @@ const newest = (env: Env, cycleId: string) => env.DB.prepare(
 const BUILT = { post: 0.03, queued: 0.05, starting: 0.08 };
 const progressOf = (r: TrialRow | null): number => (!r?.job ? BUILT.post : r.progress ? BUILT.starting + (1 - BUILT.starting) * r.progress : r.job === "queued" ? BUILT.queued : BUILT.starting);
 /** Is the reel of the trial older than its look? A reel built before the bot kept this is told by its reciter and its way of finding frames. */
-async function outdated(cy: Pick<Cycle, "template" | "settings">, r: TrialRow): Promise<boolean> {
+async function outdated(env: Env, cy: Pick<Cycle, "id" | "template" | "settings">, r: TrialRow): Promise<boolean> {
+  // The narrator has read the tafsir as it was then: written anew, it is heard in the next build.
+  if (r.said && !(await saidStill(env, cy, { surah: r.surah, from: r.ayah_from, to: r.ayah_to }, r.said))) return true;
   if (r.sig) return r.sig !== await lookSig(cy, { surah: r.surah, from: r.ayah_from, to: r.ayah_to });
   return Boolean(r.meaning) !== meaningOn(cy) || (typeof cy.template?.reciter === "string" && r.reciter !== null && r.reciter !== cy.template.reciter);
 }
@@ -70,7 +74,7 @@ export async function trialView(env: Env, cy: Pick<Cycle, "id" | "userId" | "sta
   const r = await newest(env, cy.id), job = jobOf(r);
   const { posts, to } = await trialOut(env, cy.userId, cy.id, job, full);
   const reel = r && job ? {
-    job: job.id, name: r.name ?? "", at: r.built ?? 0, old: await outdated(cy, r),
+    job: job.id, name: r.name ?? "", at: r.built ?? 0, old: await outdated(env, cy, r),
     place: `${SURAH_NAMES[r.surah - 1] ?? ""} ${unitLabel({ surah: r.surah, from: r.ayah_from, to: r.ayah_to }).split(":")[1]}`.trim(),
   } : null;
   const at = (step: TrialView["step"], error: string | null = null): TrialView =>

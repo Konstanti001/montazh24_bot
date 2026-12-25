@@ -9,6 +9,7 @@ import { proofInfo, sourceLabel, sourceTitle } from "./proofs.ts";
 import type { SourceSay } from "./source-caption.ts";
 import { BOOK_STRENGTHS, isQuoteBook, isQuoteMode, isQuoteTag, LESSON_BOOKS, QUOTE_BOOKS, QUOTE_MODES, QUOTE_TAGS, type QuoteBookId, type QuoteMode, type QuoteModeId, type TafsirQuote } from "./tafsir-quotes.ts";
 import { TafsirSettingsSchema } from "./topic-tafsir.ts";
+import { TopicVoiceSchema } from "./topic-voice.ts";
 
 /**
  * «Контент-завод» (Mi 2026-12-19): a cycle is a series of Quran reels that goes through the ayahs in order. Each post
@@ -145,6 +146,11 @@ export const CycleSettingsSchema = z.object({
    * какой ты хочешь стиль. Либо по промпту»): `topic-tafsir.ts`. null: ours. Changed by its own request, like `post`.
    */
   tafsir: TafsirSettingsSchema.nullable().default(null),
+  /**
+   * The spoken layers over the recitation (Mi 2026-12-25: «Коран с переводом, допустим, с озвучкой… Eleven Labs, голосом»):
+   * `topic-voice.ts`. null: a thread of the recitation alone, its look decides as before. Changed by its own request, like `post`.
+   */
+  voice: TopicVoiceSchema.nullable().default(null),
 });
 export type CycleSettings = z.infer<typeof CycleSettingsSchema>;
 export const parseCycleSettings = (x: unknown): CycleSettings => CycleSettingsSchema.parse(x ?? {});

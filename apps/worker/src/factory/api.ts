@@ -5,7 +5,7 @@ import {
 } from "@montazher/shared";
 import { z } from "zod";
 import { cleanThemeName, parseTextStyle, pinPreview, TAFSIR_STEP_IDS, type TafsirStep } from "@montazher/shared";
-import { addSubtopic, channelCard, countUses, deleteTrial, isAdmin, isOwner, isReciterId, laneChanged, lookTrial, notebookKey, parsePicked, PLATFORMS, PublishError, queueSummary, QuranError, reciterList, refuseHeld, stopJob, subtopicEdits, themeNames, type Env, type UserRow } from "./bridge.ts";
+import { addSubtopic, channelCard, countUses, deleteTrial, elevenPlan, isAdmin, isOwner, isReciterId, laneChanged, lookTrial, notebookKey, parsePicked, planErrorText, PLATFORMS, PublishError, queueSummary, QuranError, reciterList, refuseHeld, stopJob, subtopicEdits, themeNames, type Env, type UserRow } from "./bridge.ts";
 import { autoOn, cleanRender, laneOf, queuePost, templateRender } from "./auto.ts";
 import { feedFrames, keepThreadFrames, lookOnly, meaningOn, threadPlaced, threadPool, threadRefused } from "./frames.ts";
 import {
@@ -20,6 +20,7 @@ import { hasPostTexts, postTextsView, savePostTexts, topicPosts } from "./post-t
 import { askTafsir, commentsView, pickTafsir, saveOwnTafsir, saveTafsir, tafsirBrief, tafsirView, takeReady, topicOfThread } from "./tafsir.ts";
 import { dropTrial, remakeTrial, sendTrial, seriesOn, trialView } from "./trial.ts";
 import { keepSize, openSize, savedSize, sizeKeys } from "./sizes.ts";
+import { copyThread, listenVoice, saveVoice, voiceOfLook, voiceOn, voiceView } from "./voice.ts";
 
 /**
  * The pages of «Контент-завод» talk to these addresses. Only the owner: the cycles spend the AI and publish under his
@@ -87,7 +88,7 @@ async function autoWaiting(env: Env, cycleId: string): Promise<number> {
 }
 /** Why «Автомонтаж» could not build a post of the thread (the first such post), or null. */
 async function autoError(env: Env, cycleId: string): Promise<string | null> {
-  const r = await env.DB.prepare(`SELECT error FROM factory_posts WHERE cycle_id = ? AND state = 'review' AND error IS NOT NULL AND json_extract(content, '$.autoTried') = 1 ORDER BY n LIMIT 1`).bind(cycleId).first<{ error: string | null }>();
+  const r = await env.DB.prepare(`SELECT error FROM factory_posts WHERE cycle_id = ? AND state = 'review' AND error IS NOT NULL AND (json_extract(content, '$.autoTried') = 1 OR json_extract(content, '$.voiceFail') IS NOT NULL) ORDER BY n LIMIT 1`).bind(cycleId).first<{ error: string | null }>();
   return r?.error ?? null;
 }
 /** The books and hadiths a post stands on: for «Паспорт ролика» and the footnote «Источник». */
@@ -266,8 +267,8 @@ factory.put("/cycles/:id", async (c) => {
     const launch = cy.settings.trial && !r.data.trial;
     back = r.data.trial && !cy.settings.trial && cy.status !== "draft";
     if (back && await seriesOn(c.env, cy)) return c.json({ error: "series_on" }, 409);
-    // The texts of the posts, «Автоподбор фото» and «Тафсир» have their own requests: the form may have been opened before they were changed.
-    patch.settings = { ...r.data, post: cy.settings.post, meaning: cy.settings.meaning, tafsir: cy.settings.tafsir };
+    // The texts of the posts, «Автоподбор фото», «Тафсир» and the voice have their own requests: the form may have been opened before they were changed.
+    patch.settings = { ...r.data, post: cy.settings.post, meaning: cy.settings.meaning, tafsir: cy.settings.tafsir, voice: cy.settings.voice };
     if (launch) await dropTrial(c.env, cy.id);
     // Where the cycle starts can be moved until its first post exists; after that the walk goes on from where it is.
     const any = Object.keys(await postCounts(c.env, cy.id)).length > 0;
@@ -383,6 +384,42 @@ factory.get("/cycles/:id/tafsir/posts", async (c) => {
   const cy = await postCycle(c), t = cy && await tafsirTopic(c.env, cy, c.req.query("at"));
   return cy && t ? c.json(await topicPosts(c.env, cy, t)) : c.json({ error: "not_found" }, 404);
 });
+// ---------- «Перевод голосом» и «Тафсир голосом» (Mi 2026-12-25) ----------
+/** The thread of the address when it has spoken layers, and the topic the block is about; null: no such thread or topic. */
+async function voiceCycle(c: Parameters<typeof postCycle>[0], at: unknown) {
+  const cy = await postCycle(c), t = cy && voiceOn(cy) && await tafsirTopic(c.env, cy, at);
+  return cy && t ? { cy, t } : null;
+}
+factory.get("/cycles/:id/voice", async (c) => {
+  const x = await voiceCycle(c, c.req.query("at"));
+  return x ? c.json(await voiceView(c.env, x.cy, c.get("user"), x.t)) : c.json({ error: "not_found" }, 404);
+});
+/** The switches, those that were changed. A trial built before is told to be old by the thread's own view. */
+factory.put("/cycles/:id/voice", async (c) => {
+  const b = await c.req.json<Record<string, unknown>>().catch(() => null), x = await voiceCycle(c, b?.at);
+  if (!x) return c.json({ error: "not_found" }, 404);
+  const saved = await saveVoice(c.env, x.cy, b!);
+  return saved ? c.json({ voice: await voiceView(c.env, saved, c.get("user"), x.t), cycle: await cycleView(c.env, saved) }) : c.json({ error: "bad_request" }, 400);
+});
+/** «Озвучить» and «Послушать»: the narrator reads the translation or the tafsir of the topic; kept, it goes into the reel. */
+factory.post("/cycles/:id/voice/listen", async (c) => {
+  const b = await c.req.json<{ at?: unknown; what?: unknown }>().catch(() => ({} as never)), x = await voiceCycle(c, b.at);
+  if (!x) return c.json({ error: "not_found" }, 404);
+  const r = await listenVoice(c.env, x.cy, c.get("user"), x.t, b.what === "tafsir" ? "tafsir" : "tr");
+  return "no" in r ? c.json(r.no, r.status) : c.json({ parts: r.parts, rate: r.rate });
+});
+/** What is left of the month at ElevenLabs, or why it cannot be told. */
+factory.get("/voice-plan", async (c) => {
+  if (!c.env.ELEVENLABS_API_KEY) return c.json({ error: "Ключа ElevenLabs у бота нет" });
+  try { const { left, limit, resetAt } = await elevenPlan(c.env); return c.json({ left, limit, resetAt }); } catch (e) { return c.json({ error: planErrorText(e) }); }
+});
+/** «Сделать копию»: the same thread once more, with the translation read aloud, waiting for its trial reel. */
+factory.post("/cycles/:id/copy", async (c) => {
+  const cy = await postCycle(c);
+  if (!cy) return c.json({ error: "not_found" }, 404);
+  if ((await listCycles(c.env, cy.userId)).filter((x) => !x.settings.once).length >= MAX_CYCLES) return c.json({ error: "too_many" }, 409);
+  return c.json(await cycleView(c.env, await copyThread(c.env, cy)));
+});
 /**
  * «Автоподбор фото» in the thread's settings (Mi 2026-12-24: «где-то вот между этих настроек поставить автоподбор фото»):
  * saved at once, like the switch in «Фон» of its look, and it is the same switch. The frames the owner picked himself stay
@@ -424,6 +461,8 @@ factory.put("/cycles/:id/template", async (c) => {
   await updateCycle(c.env, cy.id, { template, ...(cy.status === "draft" && settled ? { status: "active" as const } : {}) });
   // «Подбор кадров по смыслу» of the look and «Автоподбор фото» of the settings are one switch.
   if (isTopicsThread(cy.settings) && typeof b.meaning === "boolean" && b.meaning !== cy.settings.meaning) await setMeaning(c.env, cy.id, b.meaning);
+  // «Читать перевод» on the look's page and «Перевод голосом» of the settings are one switch too.
+  if (voiceOn(cy) && b.render && render) await saveVoice(c.env, cy, voiceOfLook(render));
   // Пробный ролик уже был, и одобрен другой вид: он собирается ещё раз, с этим видом.
   if (cy.settings.trial && cy.status !== "draft" && b.approved !== false) await remakeTrial(c.env, cy);
   if (frames.length) behind(c, keepThreadFrames(c.env, cy.id));

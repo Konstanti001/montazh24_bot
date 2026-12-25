@@ -46,6 +46,8 @@ export interface PostContent {
   sig?: string;
   /** «Автомонтаж» tried to build this post and could not (the reason is in `error`): it is not tried again by itself. */
   autoTried?: boolean;
+  /** When the narrator could not read for this post («Перевод голосом»): the thread tries it again by itself later. */
+  voiceFail?: number;
 }
 export interface Post {
   id: string; cycleId: string; userId: number; n: number; surah: number; from: number; to: number;

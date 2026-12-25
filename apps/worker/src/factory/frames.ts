@@ -1,6 +1,7 @@
 import { frameId, framesNeed, placeIn, readPlaced, readRefused, takeFrames, type PlacedFrame, type ShotFit } from "@montazher/shared";
 import { parsePicked, photoViews, saveStockPhoto, sha16, stockLinkExpires, type Env, type PickedFrame } from "./bridge.ts";
 import { getCycle, type Cycle, type Post } from "./db.ts";
+import { voiceSig } from "./voice.ts";
 
 /**
  * «Свои кадры» треда (Mi 2026-12-24: «где-то, может быть, нужно подобрать по смыслу, а где-то пользователь сам в каких-то
@@ -49,7 +50,9 @@ export function lookSig(cy: Pick<Cycle, "template" | "settings">, p: Unit): Prom
   // Кадр по смыслу стоит под своим аятом: тема кадров и их смена тогда ничего не решают.
   const { query: _q, themes: _t, fit: _f, shuffle: _s, shotSec: _n, autoShot: _a, ...byMeaning } = all;
   const [visuals, frames] = meaningOn(cy) ? [byMeaning, placedFor(cy, p).map((x) => `${x.at} ${key(x)}`).sort()] : [all, threadPool(cy).map(key)];
-  return sha16(JSON.stringify(plain({ ...(cy.template?.render as object | undefined), visuals, frames })));
+  // Перевод и тафсир голосом решает тред: что о них осталось в запросе вида, на ролик не влияет.
+  const voice = voiceSig(cy), { read: _r, trWhen: _w, trVoice: _v, narrator: _d, ...mute } = (cy.template?.render ?? {}) as Record<string, unknown>;
+  return sha16(JSON.stringify(plain({ ...(voice ? { ...mute, voice } : cy.template?.render as object | undefined), visuals, frames })));
 }
 
 /** Чей черёд: сколько кадров взяли прошлые ролики треда и сколько нужно этому. */
