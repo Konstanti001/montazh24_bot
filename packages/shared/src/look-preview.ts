@@ -1,5 +1,6 @@
 import { ayahFirstStyle, ayahIsMain, fontInfo, TRANSLATION_PLACE_Y, type TextFx, type TextStyle } from "./fonts.ts";
 import { FONT_ADV } from "./textfit.ts";
+import { labelLookOf, reciterLookOf, signLookOf, sourceLookOf, topicLookOf, type CaptionLook } from "./caption-look.ts";
 
 /**
  * A look of the Quran single screen as its card draws it (`textHTML` in apps/worker/public/app/quran/frame.js): fonts as
@@ -43,6 +44,8 @@ export function pinPreview(style: TextStyle) {
   // in small (Mi 2026-12-13: the card's text was 2–2.7 times the reel's); `lh`: libass line height in em; `wd`: how far
   // the baseline stands over the line's bottom, em; `adv`: letter widths for the count of the lines (textfit).
   const fam = (id: string) => { const f = fontInfo(id); return { family: f.family, weight: f.weight, em: f.k * f.css, lh: 1 / f.css, k: f.k, wd: f.wd, ...(FONT_ADV[f.id] ? { adv: FONT_ADV[f.id] } : {}) }; };
+  /** A caption as the card draws it: the font, the colour, the size and its effects. */
+  const cap = (c: CaptionLook) => ({ ...fam(c.font), color: c.color, upper: c.uppercase, size: c.sizePx, fx: fxOut(c) });
   const t = st.translation, l = st.label, h = st.title, r = st.reciter;
   // The translation as the reel draws it: what is "auto" follows the main line.
   const tl = {
@@ -52,6 +55,10 @@ export function pinPreview(style: TextStyle) {
   // The title and the label follow the ayah, or the translation when the style is made with another main language
   // (`headLook` in the reel).
   const hd = ayahIsMain(style) ? st : tl, titleFx = h.fx ?? { ...hd.fx, rotate: 0, tilt: 0 };
+  const title: CaptionLook = {
+    font: h.font === "auto" ? hd.font : h.font, sizePx: h.sizePx || Math.round(hd.sizePx * 0.9), color: h.color || hd.color, uppercase: h.uppercase ?? hd.uppercase,
+    outlinePx: h.outlinePx >= 0 ? h.outlinePx : hd.outlinePx, outlineColor: h.outlineColor || hd.outlineColor, shadow: h.shadow ?? st.shadow, fx: titleFx,
+  };
   return {
     mainOn: st.mainOn !== false,
     // `hl`: цвет звучащего слова, как его ставит ролик (quranBrandbook): второй цвет стиля, а равный цвету аята — золото.
@@ -64,14 +71,17 @@ export function pinPreview(style: TextStyle) {
       // Its own room across the frame has only a translation put by hand; any other stands in the ayah's.
       ...(t.place === "free" ? { room: { x: t.positionX, ...(t.lineW !== undefined ? { w: t.lineW } : {}) }, ...(t.near !== undefined ? { near: t.near } : {}), ...(t.pair ? { pair: t.pair } : {}) } : {}),
       fx: fxOut(tl), ...(t.align && t.align !== "center" ? { al: t.align } : {}) },
-    // The label is always straight; its shadow, outline and glow are the line's it follows.
-    label: { ...fam(l.font === "auto" ? hd.font : l.font), color: l.color || hd.color, upper: !!l.uppercase, place: l.place, y: l.positionY, size: l.sizePx || Math.max(28, Math.round(hd.sizePx * 0.55)),
-      fx: fxOut({ ...hd, fx: { ...hd.fx, rotate: 0, tilt: 0, turn: 0, skewY: 0, slant: 0, scaleX: 100, scaleY: 100, spacing: l.spacing || hd.fx.spacing } }) },
-    rec: { ...fam(r.font), color: r.color || st.color, lang: r.lang, upper: r.uppercase, y: r.positionY, size: r.sizePx,
-      fx: { ...(r.glow ? { gl: [r.glow * 0.5, r.color || st.color] } : st.outlinePx > 0 ? { ol: [Math.min(2, st.outlinePx), st.outlineColor] } : {}), ...(r.spacing ? { sp: r.spacing } : {}) } },
-    // «Тема» рисуется слоем заголовка (виды с темой, Mi 2026-12-17): шрифт, цвет, размер, разрядка, свечение и линия.
-    title: { ...fam(h.font === "auto" ? hd.font : h.font), color: h.color || hd.color, upper: h.uppercase ?? hd.uppercase, y: h.positionY, size: h.sizePx || Math.round(hd.sizePx * 0.9),
-      fx: fxOut({ outlinePx: h.outlinePx >= 0 ? h.outlinePx : hd.outlinePx, outlineColor: h.outlineColor || hd.outlineColor, shadow: h.shadow ?? st.shadow, fx: titleFx }), ...roomOut(h) },
+    // The label is straight and takes the line's shadow, outline and glow until it has its own (labelLookOf).
+    // `decor`: the decorated «Нумерация» whose font, size and spacing the style already has, changed by hand (labelLook in frame.js).
+    label: { ...cap(labelLookOf(l, hd)), place: l.place, y: l.positionY, ...(l.decor ? { decor: l.decor } : {}) },
+    rec: { ...cap(reciterLookOf(r, st)), lang: r.lang, y: r.positionY },
+    title: { ...cap(title), y: h.positionY, ...roomOut(h) },
+    // «Тема» рисуется слоем заголовка (виды с темой, Mi 2026-12-17), пока у неё нет своего вида (Mi 2026-12-26):
+    // `alone` — одна на месте заголовка, `under` — под ним.
+    ...(st.topic ? { topic: { alone: cap(topicLookOf(st.topic, title, false)), under: cap(topicLookOf(st.topic, title, true)) } } : {}),
+    // Свой вид знака номера и сноски «Источник»; без него их рисуют как всегда.
+    ...(st.sign ? { sign: signLookOf(st.sign) } : {}),
+    ...(st.source ? { src: sourceLookOf(st.source) } : {}),
     deco: st.deco,
   };
 }

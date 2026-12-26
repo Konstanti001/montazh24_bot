@@ -3,6 +3,8 @@
 // порядка строк ролика Корана (`ayahFirstStyle` в shared/fonts.ts); сверяет tests/quran-textfit.test.mjs.
 // `fontInfo(id)` — шрифт из списка редактора (/fonts): семейство, вес, `k`, `css`, `wd`, `adv`.
 
+import { captionShadow, signLookOf } from "../ayahsign.js?v=20261226lay";
+
 const TRANSLATION_PLACE_Y = { top: 0.22, center: 0.5, bottom: 0.86 };
 const has = (f, sc) => (f.scripts || []).includes(sc);
 /** The main layer of the style is made for the ayah: its language is Arabic, or its font is an Arabic one (no Cyrillic). */
@@ -25,6 +27,43 @@ export function ayahFirstStyle(style, fontInfo) {
         : { place: t.place === "below" ? "above" : "below", ...(t.gap ? { gap: t.gap } : {}) }),
     },
   };
+}
+
+/* ---------- подписи кадра: своё и то, что берут у слоя, за которым идут (копия packages/shared/src/caption-look.ts) ---------- */
+export const NEUTRAL_FX = { shadowX: 0, shadowY: 0, shadowBlur: 0, glow: 0, box: false, boxColor: "#000000", boxOpacity: 1, slant: 0, skewY: 0, rotate: 0, tilt: 0, turn: 0, spacing: 0, scaleX: 100, scaleY: 100 };
+export const SOURCE_COLOR = "#FFFFFF", SOURCE_DIM = "#E6E6E6";
+/** «Сура · аят»: мелкая и прямая; обводка, тень и свечение строки, за которой идёт. */
+export function labelLookOf(l, from) {
+  return {
+    font: l.font === "auto" ? from.font : l.font, sizePx: l.sizePx || Math.max(28, Math.round(from.sizePx * 0.55)), color: l.color || from.color,
+    outlineColor: l.outlineColor ?? from.outlineColor, outlinePx: l.outlinePx ?? from.outlinePx, shadow: l.shadow ?? from.shadow, uppercase: !!l.uppercase,
+    fx: l.fx ?? { ...from.fx, rotate: 0, tilt: 0, turn: 0, skewY: 0, slant: 0, scaleX: 100, scaleY: 100, spacing: l.spacing || from.fx.spacing },
+  };
+}
+/** «Тема»: вид заголовка; `under` — под ним, мельче, и обводка во столько же раз тоньше. */
+export function topicLookOf(t, title, under) {
+  const sizePx = t?.sizePx || (under ? Math.max(30, Math.round(title.sizePx * 0.6)) : title.sizePx);
+  return {
+    font: t && t.font !== "auto" ? t.font : title.font, sizePx, color: t?.color || title.color, outlineColor: t?.outlineColor ?? title.outlineColor,
+    outlinePx: t?.outlinePx ?? (sizePx !== title.sizePx ? Math.round(title.outlinePx * (sizePx / title.sizePx) * 10) / 10 : title.outlinePx),
+    shadow: t?.shadow ?? title.shadow, uppercase: t?.uppercase ?? title.uppercase, fx: t?.fx ?? title.fx,
+  };
+}
+/** Имя чтеца: мягкий свет своего цвета или обводка главной строки не толще 2 px. */
+export function reciterLookOf(r, main) {
+  const color = r.color || main.color;
+  return {
+    font: r.font, sizePx: r.sizePx, color, outlineColor: r.outlineColor ?? (r.glow ? color : main.outlineColor),
+    outlinePx: r.outlinePx ?? (r.glow ? 0 : Math.min(2, main.outlinePx)), shadow: r.shadow ?? false, uppercase: r.uppercase,
+    fx: r.fx ?? { ...NEUTRAL_FX, glow: r.glow * 0.5, spacing: r.spacing },
+  };
+}
+/** «Источник»: цвета, масштаб, обводка и тень; `halo` — обычный мягкий тёмный свет под буквами. */
+export function sourceLookOf(s) {
+  const color = s?.color || SOURCE_COLOR, n = parseInt(color.slice(1), 16);
+  const dim = s?.color ? `#${[n >> 16, (n >> 8) & 255, n & 255].map((v) => Math.round(v * 0.9).toString(16).padStart(2, "0")).join("").toUpperCase()}` : SOURCE_DIM;
+  const own = s?.fx?.shadowX || s?.fx?.shadowY ? captionShadow(s) : null, ol = s?.outlinePx ? [s.outlinePx, s.outlineColor ?? "#000000"] : null;
+  return { color, dim, k: (s?.scale ?? 100) / 100, ol, sh: own, halo: !own && !ol && s?.shadow !== false };
 }
 
 /** The highlight colour when the style has none of its own (the gold of the app). */
@@ -55,22 +94,34 @@ function roomOut(l) {
   };
 }
 
-export function pinPreview(style, fontInfo) {
+/** Вид каждого слоя без «auto», как его рисуют карточка и ролик: им же редактор показывает, что стоит у выбранного слоя. */
+export function layerLooks(style, fontInfo) {
   // The reel's own order of the two lines: the ayah first (a style made with another main language has it second).
-  const st = ayahFirstStyle(style, fontInfo);
-  // `em`: CSS pixels of 1 em per size unit, as the style editor and libass draw it (k × css), so the card is the reel
-  // in small (Mi 2026-12-13: the card's text was 2–2.7 times the reel's); `lh`: libass line height in em; `wd`: how far
-  // the baseline stands over the line's bottom, em; `adv`: letter widths for the count of the lines (textfit).
-  const fam = (id) => { const f = fontInfo(id); return { family: f.family, weight: f.weight, em: f.k * f.css, lh: 1 / f.css, k: f.k, wd: f.wd, ...(f.adv ? { adv: f.adv } : {}) }; };
-  const t = st.translation, l = st.label, h = st.title, r = st.reciter;
+  const st = ayahFirstStyle(style, fontInfo), t = st.translation, h = st.title;
   // The translation as the reel draws it: what is "auto" follows the main line.
-  const tl = {
+  const tr = {
     font: t.font === "auto" ? st.font : t.font, sizePx: t.sizePx || Math.max(32, Math.round(st.sizePx * 0.7)), color: t.color, uppercase: !!t.uppercase,
     outlinePx: t.outlinePx >= 0 ? t.outlinePx : Math.max(2, Math.round(st.outlinePx * 0.7)), outlineColor: t.outlineColor || st.outlineColor, shadow: t.shadow ?? st.shadow, fx: t.fx,
   };
   // The title and the label follow the ayah, or the translation when the style is made with another main language
   // (`headLook` in the reel).
-  const hd = ayahIsMain(style, fontInfo) ? st : tl, titleFx = h.fx ?? { ...hd.fx, rotate: 0, tilt: 0 };
+  const hd = ayahIsMain(style, fontInfo) ? st : tr;
+  const title = {
+    font: h.font === "auto" ? hd.font : h.font, sizePx: h.sizePx || Math.round(hd.sizePx * 0.9), color: h.color || hd.color, uppercase: h.uppercase ?? hd.uppercase,
+    outlinePx: h.outlinePx >= 0 ? h.outlinePx : hd.outlinePx, outlineColor: h.outlineColor || hd.outlineColor, shadow: h.shadow ?? st.shadow, fx: h.fx ?? { ...hd.fx, rotate: 0, tilt: 0 },
+  };
+  return { st, tr, title, label: labelLookOf(st.label, hd), rec: reciterLookOf(st.reciter, st), topic: (under) => topicLookOf(st.topic, title, under) };
+}
+
+export function pinPreview(style, fontInfo) {
+  const { st, tr: tl, title, label, rec, topic } = layerLooks(style, fontInfo);
+  // `em`: CSS pixels of 1 em per size unit, as the style editor and libass draw it (k × css), so the card is the reel
+  // in small (Mi 2026-12-13: the card's text was 2–2.7 times the reel's); `lh`: libass line height in em; `wd`: how far
+  // the baseline stands over the line's bottom, em; `adv`: letter widths for the count of the lines (textfit).
+  const fam = (id) => { const f = fontInfo(id); return { family: f.family, weight: f.weight, em: f.k * f.css, lh: 1 / f.css, k: f.k, wd: f.wd, ...(f.adv ? { adv: f.adv } : {}) }; };
+  /** A caption as the card draws it: the font, the colour, the size and its effects. */
+  const cap = (c) => ({ ...fam(c.font), color: c.color, upper: c.uppercase, size: c.sizePx, fx: fxOut(c) });
+  const t = st.translation, l = st.label, h = st.title, r = st.reciter;
   return {
     mainOn: st.mainOn !== false,
     // `hl`: цвет звучащего слова, как его ставит ролик (quranBrandbook): второй цвет стиля, а равный цвету аята — золото.
@@ -83,14 +134,17 @@ export function pinPreview(style, fontInfo) {
       // Its own room across the frame has only a translation put by hand; any other stands in the ayah's.
       ...(t.place === "free" ? { room: { x: t.positionX, ...(t.lineW !== undefined ? { w: t.lineW } : {}) }, ...(t.near !== undefined ? { near: t.near } : {}), ...(t.pair ? { pair: t.pair } : {}) } : {}),
       fx: fxOut(tl), ...(t.align && t.align !== "center" ? { al: t.align } : {}) },
-    // The label is always straight; its shadow, outline and glow are the line's it follows.
-    label: { ...fam(l.font === "auto" ? hd.font : l.font), color: l.color || hd.color, upper: !!l.uppercase, place: l.place, y: l.positionY, size: l.sizePx || Math.max(28, Math.round(hd.sizePx * 0.55)),
-      fx: fxOut({ ...hd, fx: { ...hd.fx, rotate: 0, tilt: 0, turn: 0, skewY: 0, slant: 0, scaleX: 100, scaleY: 100, spacing: l.spacing || hd.fx.spacing } }) },
-    rec: { ...fam(r.font), color: r.color || st.color, lang: r.lang, upper: r.uppercase, y: r.positionY, size: r.sizePx,
-      fx: { ...(r.glow ? { gl: [r.glow * 0.5, r.color || st.color] } : st.outlinePx > 0 ? { ol: [Math.min(2, st.outlinePx), st.outlineColor] } : {}), ...(r.spacing ? { sp: r.spacing } : {}) } },
-    // «Тема» рисуется слоем заголовка (виды с темой, Mi 2026-12-17): шрифт, цвет, размер, разрядка, свечение и линия.
-    title: { ...fam(h.font === "auto" ? hd.font : h.font), color: h.color || hd.color, upper: h.uppercase ?? hd.uppercase, y: h.positionY, size: h.sizePx || Math.round(hd.sizePx * 0.9),
-      fx: fxOut({ outlinePx: h.outlinePx >= 0 ? h.outlinePx : hd.outlinePx, outlineColor: h.outlineColor || hd.outlineColor, shadow: h.shadow ?? st.shadow, fx: titleFx }), ...roomOut(h) },
+    // The label is straight and takes the line's shadow, outline and glow until it has its own (labelLookOf).
+    // `decor`: оформление «Нумерации», чьи шрифт, размер и разрядка уже поправлены в самом стиле (labelLook в frame.js).
+    label: { ...cap(label), place: l.place, y: l.positionY, ...(l.decor ? { decor: l.decor } : {}) },
+    rec: { ...cap(rec), lang: r.lang, y: r.positionY },
+    title: { ...cap(title), y: h.positionY, ...roomOut(h) },
+    // «Тема» рисуется слоем заголовка (виды с темой, Mi 2026-12-17), пока у неё нет своего вида (Mi 2026-12-26):
+    // `alone` — одна на месте заголовка, `under` — под ним.
+    ...(st.topic ? { topic: { alone: cap(topic(false)), under: cap(topic(true)) } } : {}),
+    // Свой вид знака номера и сноски «Источник»; без него их рисуют как всегда.
+    ...(st.sign ? { sign: signLookOf(st.sign) } : {}),
+    ...(st.source ? { src: sourceLookOf(st.source) } : {}),
     deco: st.deco,
   };
 }

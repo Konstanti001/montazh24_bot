@@ -334,7 +334,7 @@ export function lookFilters(b: Brandbook, cuts: number[], light?: Light | null):
  * The QR code «Стекло» as `drawQr` drew it: the frames of its entrance (the last one is the finished code), the shape of
  * its glass (the picture under it is blurred), its size and layout, when it shows and where across the frame.
  */
-export interface DrawnQr { frames: string; mask: string; w: number; h: number; layout: QrLayout; when: ReelQr["when"]; x?: number; y?: number; place?: QrPlace }
+export interface DrawnQr { frames: string; mask: string; w: number; h: number; /** Room around the glass in the frames, for its shadow, px. */ pad?: number; /** The picture under the glass is blurred (not when the plate is see-through). */ glass?: boolean; layout: QrLayout; when: ReelQr["when"]; x?: number; y?: number; place?: QrPlace }
 
 /**
  * Always a row, the code on the left and the lines on its right, on a window's top edge and in a corner alike (Mi 2026-12-21:
@@ -392,13 +392,14 @@ export async function drawQr(dir: string, qr: ReelQr, W: number, fontsDir: strin
   const spec = {
     rows, mod: qrModuleFor(W, st.size), layout, fonts: fontsDir, logo: logoPath ?? null, look: QR_LOOK, anim: QR_ANIM,
     lines: qrLinesFor(qr.info, qr.kind, st), fontFiles: { ar: qrArFont(st.arFont).file, ru: qrRuFont(st.ruFont).file }, motion: st.motion,
+    style: { plate: st.plate, plateA: st.plateA, rim: st.rim, rimW: st.rimW, rimA: st.rimA, shX: st.shX, shY: st.shY, shB: st.shB, shA: st.shA },
   };
   await writeFile(join(out, "spec.json"), JSON.stringify(spec), "utf8");
   const python = process.env.SEG_PYTHON ?? "python3";
   await runOk(python, [join(SEG_DIR, "qr.py"), join(out, "spec.json"), out], "qr");
-  const meta = JSON.parse(await readFile(join(out, "meta.json"), "utf8")) as { w: number; h: number; frames: number };
+  const meta = JSON.parse(await readFile(join(out, "meta.json"), "utf8")) as { w: number; h: number; pad: number; frames: number };
   if (!(meta.w > 0 && meta.h > 0 && meta.frames > 0)) throw new Error("qr: no frames");
-  return { frames: join(out, "qr_%03d.png"), mask: join(out, "qrmask.png"), w: meta.w, h: meta.h, layout, when: qr.when, ...(qr.x !== undefined ? { x: qr.x } : {}), ...(qr.y !== undefined ? { y: qr.y } : {}), place: st.place };
+  return { frames: join(out, "qr_%03d.png"), mask: join(out, "qrmask.png"), w: meta.w, h: meta.h, pad: meta.pad, glass: st.plateA > 0, layout, when: qr.when, ...(qr.x !== undefined ? { x: qr.x } : {}), ...(qr.y !== undefined ? { y: qr.y } : {}), place: st.place };
 }
 
 /**
@@ -414,15 +415,20 @@ export function qrFilters(qr: DrawnQr, b: Brandbook, W: number, H: number, dur: 
   const fadeOut = out !== null ? `,fade=t=out:st=${out.toFixed(3)}:d=${(QR_ANIM.outMs / 1000).toFixed(3)}:alpha=1` : "";
   const hold = Math.max(0.1, to - span.from);
   const sigma = Math.max(4, Math.round(W * 0.011));
-  const cw = Math.min(qr.w, W - x), ch = Math.min(qr.h, H - y);
+  const cw = Math.min(qr.w, W - x), ch = Math.min(qr.h, H - y), pad = qr.pad ?? 0;
+  const code = [
+    `[${qrIdx}:v]format=rgba,tpad=stop_mode=clone:stop_duration=${hold.toFixed(3)},setpts=PTS-STARTPTS+${span.from.toFixed(3)}/TB${fadeOut}[qr]`,
+    `[v2g][qr]overlay=${x - pad}:${y - pad}:eof_action=pass[v2q]`,
+  ];
+  // A plate made see-through leaves the picture under it as it is.
+  if (qr.glass === false) return [`[v2]null[v2g]`, ...code];
   return [
     `[v2]split[v2m][v2c]`,
     `[v2c]crop=${cw}:${ch}:${x}:${y},gblur=sigma=${sigma}[qbl0]`,
     `[${maskIdx}:v]format=gray,crop=${cw}:${ch}:0:0[qmk]`,
     `[qbl0][qmk]alphamerge,format=rgba,fade=t=in:st=${span.from.toFixed(3)}:d=${(QR_ANIM.plateMs / 1000).toFixed(3)}:alpha=1${fadeOut}[qbl]`,
     `[v2m][qbl]overlay=${x}:${y}:enable='between(t,${span.from.toFixed(3)},${to.toFixed(3)})'[v2g]`,
-    `[${qrIdx}:v]format=rgba,tpad=stop_mode=clone:stop_duration=${hold.toFixed(3)},setpts=PTS-STARTPTS+${span.from.toFixed(3)}/TB${fadeOut}[qr]`,
-    `[v2g][qr]overlay=${x}:${y}:eof_action=pass[v2q]`,
+    ...code,
   ];
 }
 

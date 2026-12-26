@@ -98,7 +98,8 @@ test("лента встала: сначала читается её место, 
 test("одна новость рисует надписи раз в кадр, а QR-код с пришедшим шрифтом не моргает", () => {
   const js = read("quran/screen.js"), at = js.indexOf("function refreshTL("), body = js.slice(at, js.indexOf("\n  }\n", at));
   assert.match(body, /repaint\(\)/); assert.doesNotMatch(body, /paintAllText\(\)/);
-  assert.match(js, /classList\.toggle\("same", !!\(q && box\._same === q\.same\)\)/);
+  // В редакторе стиля код уже стоит, когда его вид меняют ползунком: появление там тоже не повторяется (Mi 2026-12-26).
+  assert.match(js, /classList\.toggle\("same", !!\(q && \(box\._same === q\.same \|\| \(l\.scene && box\._html\)\)\)\)/);
   assert.match(read("quran/screen.css"), /\.qrl\.same \.pk-qr, [^{]*\{ animation: none; \}/);
 });
 

@@ -55,13 +55,13 @@ export function qrLines(info: QrInfo, kind: QrKind): QrLine[] {
  * Строки по «Настройки → QR-код»: сведения о суре, которые там включены (у вида «Только код» их нет), и подпись — сама
  * («ИСТОЧНИКИ ТАФСИРА» у кода на источники, у кода в бот ничего), своя заглавными своим цветом или никакой.
  */
-export function qrLinesFor(info: QrInfo | undefined, kind: QrKind, st: Pick<QrStyle, "look" | "ar" | "ru" | "origin" | "num" | "cta" | "ctaText" | "ctaColor">): QrLine[] {
-  const lines: QrLine[] = [];
+export function qrLinesFor(info: QrInfo | undefined, kind: QrKind, st: Pick<QrStyle, "look" | "ar" | "ru" | "origin" | "num" | "cta" | "ctaText" | "ctaColor"> & { ink?: string }): QrLine[] {
+  const lines: QrLine[] = [], ink = st.ink ?? "#FFFFFF";
   if (info && st.look !== "code") {
-    if (st.ar) lines.push({ text: info.ar, font: "ar", track: 0, color: "#FFFFFF", alpha: 1 });
-    if (st.ru) lines.push({ text: info.ru, font: "ru", track: 0.04, color: "#FFFFFF", alpha: 1 });
-    if (st.origin) lines.push({ text: info.place, font: "ru", track: 0.06, color: "#FFFFFF", alpha: 0.7 });
-    if (st.num) lines.push({ text: `СУРА ${info.surah} · ДЖУЗ ${info.juz}`, font: "ru", track: 0.06, color: "#FFFFFF", alpha: 0.7 });
+    if (st.ar) lines.push({ text: info.ar, font: "ar", track: 0, color: ink, alpha: 1 });
+    if (st.ru) lines.push({ text: info.ru, font: "ru", track: 0.04, color: ink, alpha: 1 });
+    if (st.origin) lines.push({ text: info.place, font: "ru", track: 0.06, color: ink, alpha: 0.7 });
+    if (st.num) lines.push({ text: `СУРА ${info.surah} · ДЖУЗ ${info.juz}`, font: "ru", track: 0.06, color: ink, alpha: 0.7 });
   }
   const own = st.ctaText.trim().toUpperCase();
   const cta = st.cta === "own" ? (own ? { text: own, color: QR_CTA_COLORS[st.ctaColor] ?? QR_CTA_COLORS.gold } : undefined) : st.cta === "auto" ? QR_CTA[kind] : undefined;

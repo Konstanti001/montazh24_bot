@@ -5,7 +5,7 @@ import { CHECKED_SPLITS } from "./quran-checked.ts";
 import { QrStyleSchema } from "./qrstyle.ts";
 import { SourceCaptionSchema } from "./source-look.ts";
 import { MAX_SAY_CHARS, plainSay } from "./say.ts";
-import { type FontId, fontInfo, type LabelStyle } from "./fonts.ts";
+import { type FontId, fontInfo, LABEL_DECOR_FORMATS, type LabelStyle } from "./fonts.ts";
 
 /**
  * Ветка «Коран → Reels». Текст аятов, переводы и аудио чтецов берутся из источника как есть:
@@ -49,7 +49,7 @@ export const SURAH_NAMES = [
  * какой-то… как будто резьба по дереву»; nine picked by Mi from a try-on of twelve). Each brings its own font, size, letter
  * spacing and case with a carved ornament; the look keeps the label's place and colour. Numbers: `LABEL_DECOR` below.
  */
-export const LABEL_DECOR_FORMATS = ["leaf", "curls", "flower", "rhomb", "star", "chalk", "twig", "thin", "vines"] as const;
+export { LABEL_DECOR_FORMATS };
 export type LabelDecorFormat = (typeof LABEL_DECOR_FORMATS)[number];
 export const LABEL_FORMATS = ["name", "pipe", "colon", "bars", "namepipe", "dash", "diamond", "dot", "arabic", "aya", "namecolon", "slash", "ayahname", "surahnum", ...LABEL_DECOR_FORMATS] as const;
 /** Formats that write the surah's name or Russian words: their font needs Cyrillic. */
@@ -1277,10 +1277,14 @@ export function labelDecorLook(fmt: unknown): { font: FontId; sizePx: number; sp
   const f = fontInfo(d.font);
   return { font: d.font, sizePx: Math.round(d.em / (f.k * f.css)), spacing: Math.round(d.em * d.sp * 10) / 10, uppercase: !!d.upper };
 }
-/** The label's style with the decorated way to write it: the font, size, spacing and case are its own, the rest the look's. */
+/**
+ * The label's style with the decorated way to write it: the font, size, spacing and case are its own, the rest the look's.
+ * Once these were changed by hand in the style editor (`label.decor` says for which way), the style's own numbers stay.
+ */
 export function labelDecorStyle(label: LabelStyle, fmt: unknown): LabelStyle {
   const d = labelDecorLook(fmt);
-  return d ? { ...label, ...d } : label;
+  if (!d || label.decor === fmt) return label;
+  return { ...label, ...d, ...(label.fx ? { fx: { ...label.fx, spacing: d.spacing } } : {}) };
 }
 /** The diamond between the numbers: drawn by a font that has it big enough (`LABEL_SYMBOLS` in fonts.ts). */
 export const LABEL_DIAMOND = "\u25C6";

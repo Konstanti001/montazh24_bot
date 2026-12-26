@@ -106,19 +106,34 @@ function wordsOf(text: string, upper: boolean): Words {
  * widths of their letters (`LETTERS`, `FORMS`; any other letter is the average one of the font).
  */
 export function realLines(text: string, l: FitLine, room: number): number {
+  return rowsOf(text, l, room).n;
+}
+/** How wide the widest of those lines is, px. */
+export const widestLine = (text: string, l: FitLine, room: number): number => rowsOf(text, l, room).w;
+function rowsOf(text: string, l: FitLine, room: number): { n: number; w: number } {
   const t = wordsOf(text, !!l.upper), a = (l.adv ? l.adv[l.upper ? 1 : 0] * l.em : 0.5) * l.px * (l.sx / 100), sp = t.ar ? 0 : l.sp, space = t.space * a + sp;
   // The ayah's number is drawn as wide as its sign: it does not narrow or widen with the letters.
   const wide = (w: Words["words"][number]) => w.share * a * (w.num ? l.num ?? 1 : 1) + w.n * sp, more = t.words.reduce((s, w) => s + (w.num ? w.n * a * ((l.num ?? 1) - 1) : 0), 0);
   const all = t.words.reduce((s, w) => s + wide(w), 0) + space * Math.max(0, t.words.length - 1);
   // An ayah stays in one line when its letters fit it on the average and it does not leave the frame's 1000 px row
   // (the rule «Строка 1000 px»); more lines are counted 2 % wider: a missed line would lie on the translation.
-  if (all <= room || (t.ar && t.letters * a + more <= room && all <= (room * 1000) / 920)) return 1;
-  let n = 1, x = 0;
+  if (all <= room || (t.ar && t.letters * a + more <= room && all <= (room * 1000) / 920)) return { n: 1, w: all };
+  let n = 1, x = 0, most = 0;
   for (const one of t.words) {
     const w = wide(one) * (t.ar ? 1.02 : 1);
     if (x && x + space + w > room) { n++; x = w; } else x += (x ? space : 0) + w;
+    most = Math.max(most, x);
   }
-  return t.ar ? Math.max(2, n) : n;
+  return { n: t.ar ? Math.max(2, n) : n, w: most };
+}
+/**
+ * A caption of one line (the surah's name, the reciter) is made large in the editor and must not leave the frame at a longer
+ * name: the size it keeps, px, so that the line is not wider than 1000 px of 1080 (the rule «Строка 1000 px»). Every number
+ * counts as three digits, so the size is the same at every ayah of the reel.
+ */
+export function captionSize(text: string, l: FitLine, W: number): number {
+  const t = text.replace(/\d+/g, "000"), room = (W * 1000) / 1080, w = widestLine(t, l, Infinity), sp = widestLine(t, { ...l, px: 0 }, Infinity);
+  return w <= room ? l.px : Math.max(16, Math.floor((l.px * Math.max(0, room - sp)) / (w - sp)));
 }
 /** The careful count with a reserve, by which a long text is made smaller; never fewer lines than the real count. */
 export function roughLines(text: string, l: FitLine, room: number): number {

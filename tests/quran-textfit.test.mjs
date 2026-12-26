@@ -35,6 +35,18 @@ test("счёт строк и размеров: страница и ролик с
   assert.ok(more > 0);
 });
 
+test("подпись в одну строку (сура, чтец) крупная, но не шире 1000 px из 1080: страница и ролик считают одинаково", () => {
+  const f = FONT_CATALOG.find((x) => x.id === "Golos Text Bold") || FONT_CATALOG.find((x) => x.scripts.includes("cyr")), l = { px: 140, em: f.k * f.css, k: f.k, adv: FONT_ADV[f.id], sx: 100, sp: 6, upper: true };
+  for (const t of ["Аль-Фатиха · 1", "Аль-Мумтахана · 13", "Мишари Рашид аль-Афаси", "مشاري راشد العفاسي"]) for (const px of [16, 40, 90, 140]) for (const W of [1080, 1920]) {
+    const n = page.captionSize(t, { ...l, px }, W);
+    assert.equal(n, shared.captionSize(t, { ...l, px }, W));
+    assert.ok(n <= px && shared.widestLine(t, { ...l, px: n }, Infinity) <= (W * 1000) / 1080 + 1 || n === 16, `${t} ${px}`);
+    if (shared.widestLine(t.replace(/\d+/g, "000"), { ...l, px }, Infinity) <= (W * 1000) / 1080) assert.equal(n, px, "что помещается, не трогаем");
+  }
+  // Размер один у всех аятов суры, сколько бы цифр ни было в номере.
+  assert.equal(shared.captionSize("Аль-Мумтахана · 1", l, 1080), shared.captionSize("Аль-Мумтахана · 13", l, 1080));
+});
+
 test("аят и перевод на своих местах (`placeApart`): страница и ролик ставят их одинаково, каждый там, где его поставили", () => {
   const H = 1920, base = { H, arLine: 119, trLine: 45, usual: 20 };
   let n = 0;
@@ -91,6 +103,11 @@ test("вид со стиля (`pinPreview`): копия страницы даё�
   styles.push(["ruFree", TextStyleSchema.parse({ font: "Montserrat ExtraBold", positionY: 0.7, fx: { rotate: 5, glow: 6, spacing: 3 }, translation: { font: "Amiri Bold", place: "free", positionY: 0.3, uppercase: true } })]);
   styles.push(["ruAbove", TextStyleSchema.parse({ font: "Lora Bold", positionY: 0.6, lineW: 0.7, align: "left", translation: { place: "above", gap: 0.1, on: false } })]);
   styles.push(["top", TextStyleSchema.parse({ font: "Amiri Bold", mainLang: "ar", translation: { place: "top" }, deco: { center: true, centerY: 0.6 } })]);
+  // Свои цвет, обводка, тень, размер и шрифт у каждой подписи (Mi 2026-12-26: «все слои можно было настраивать»).
+  const fx = { shadowX: 4, shadowY: -6, shadowBlur: 3, glow: 5, box: true, boxColor: "#112233", boxOpacity: 0.6, rotate: 12, slant: 8, spacing: 2, scaleX: 110 };
+  const caps = { label: { font: "Lora Bold", sizePx: 60, color: "#FF8800", outlineColor: "#003355", outlinePx: 3, fx, decor: "leaf" }, topic: { font: "auto", sizePx: 52, color: "#00CC88", outlinePx: 2.5, shadow: true },
+    reciter: { sizePx: 70, color: "#FFEE00", outlineColor: "#220000", outlinePx: 4, fx }, sign: { color: "#C5A059", scale: 125, outlinePx: 2, fx }, source: { color: "#FFE600", scale: 85, shadow: false } };
+  for (const [id, st] of [["glass", g], ["window", QURAN_PIN_LOOKS.find((l) => l.id === "window").style], ["free", {}]]) styles.push([`${id}+подписи`, TextStyleSchema.parse({ ...st, ...Object.fromEntries(Object.entries(caps).map(([k, v]) => [k, { ...st[k], ...v }])) })]);
   for (const [id, st] of styles) assert.deepEqual(JSON.parse(JSON.stringify(pv.pinPreview(st, info))), JSON.parse(JSON.stringify(pinPreview(st))), id);
 });
 
