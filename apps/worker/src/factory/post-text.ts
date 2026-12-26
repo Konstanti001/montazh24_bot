@@ -46,7 +46,7 @@ async function sampleReel(env: Env, cy: Cycle): Promise<Sample> {
   const job = await env.DB.prepare(`SELECT j.text_spec, j.duration_sec, json_extract(j.brandbook, '$.format') AS format, ${JOB_POST} FROM jobs j WHERE j.id = ${cy.settings.trial ? trial : `COALESCE(${queued}, ${trial})`}`).bind(cy.id).first<Sample>();
   if (job?.text_spec && job.thread_now) return job;
   const [edits, names] = await Promise.all([subtopicEdits(env), themeNames(env)]);
-  const ahead = (from: Cycle["cursor"]) => topicsAhead(from ?? cy.settings.start, cy.settings.end, 1, edits, names).first[0];
+  const ahead = (from: Cycle["cursor"]) => topicsAhead(from ?? cy.settings.start, cy.settings, 1, edits, names).first[0];
   // A trial is always the first topic; a thread that has run out of topics shows it too.
   return reelOfTopic(env, cy, (cy.settings.trial ? undefined : ahead(cy.cursor)) ?? ahead(null)!);
 }

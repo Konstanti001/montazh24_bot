@@ -165,7 +165,7 @@ export async function threadTafsir(env: Env, cy: Pick<Cycle, "id" | "settings" |
 /** The topics of the thread: all of them, or those still ahead. */
 async function threadTopics(env: Env, cy: Pick<Cycle, "settings" | "cursor">, all: boolean) {
   const [edits, names] = await Promise.all([subtopicEdits(env), themeNames(env)]);
-  return topicsAhead(all || cy.settings.trial ? cy.settings.start : cy.cursor, cy.settings.end, Infinity, edits, names).first;
+  return topicsAhead(all || cy.settings.trial ? cy.settings.start : cy.cursor, cy.settings, Infinity, edits, names).first;
 }
 const placeOf = (t: TopicPlace) => `${SURAH_NAMES[t.surah - 1] ?? ""} ${unitLabel(t).split(":")[1]}`;
 /** The topic of the thread an address «78:1» names (any of its ayahs), or null. */

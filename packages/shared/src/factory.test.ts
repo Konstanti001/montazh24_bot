@@ -391,19 +391,49 @@ test("«Коран по темам» (Mi 2026-12-24): счёт тем треда
   const { allSubtopics, rukuOf } = await import("./quran-themes.ts");
   const start = { surah: 78, ayah: 1 };
   // Весь Коран и 30-й джуз: тред проходит каждую короткую тему один раз и ни одной не режет.
-  assert.equal(topicsAhead({ surah: 1, ayah: 1 }, null).count, allSubtopics().length);
-  assert.equal(topicsAhead(start, null).count, allSubtopics().filter((t) => t.surah >= 78).length);
-  const near = topicsAhead({ surah: 78, ayah: 31 }, null, 3);
+  assert.equal(topicsAhead({ surah: 1, ayah: 1 }, { end: null }).count, allSubtopics().length);
+  assert.equal(topicsAhead(start, { end: null }).count, allSubtopics().filter((t) => t.surah >= 78).length);
+  const near = topicsAhead({ surah: 78, ayah: 31 }, { end: null }, 3);
   assert.deepEqual(near.first.map((t) => [t.surah, t.from, t.to, t.name]).slice(0, 2), [[78, 31, 36, "Награда богобоязненных"], [78, 37, 40, "Когда встанут Дух и ангелы"]]);
   assert.deepEqual([near.first[2]!.surah, near.first[2]!.from], [79, 1], "дальше следующая сура");
-  assert.deepEqual(topicsAhead(start, { surah: 78, ayah: 40 }, 1), { count: 6, first: [{ surah: 78, from: 1, to: 5, name: "Спор о великой вести" }] });
-  assert.deepEqual(topicsAhead(null, null, 3), { count: 0, first: [] }, "аяты треда кончились");
+  assert.deepEqual(topicsAhead(start, { end: { surah: 78, ayah: 40 } }, 1), { count: 6, first: [{ surah: 78, from: 1, to: 5, name: "Спор о великой вести" }] });
+  assert.deepEqual(topicsAhead(null, { end: null }, 3), { count: 0, first: [] }, "аяты треда кончились");
   // Правка тем в приложении меняет и счёт, и названия.
   const edits = new Map([[rukuOf(78, 1), [[1, "Весть"], [12, "Небо"]] as [number, string][]]]);
-  assert.deepEqual(topicsAhead(start, { surah: 78, ayah: 30 }, 2, edits), { count: 2, first: [{ surah: 78, from: 1, to: 11, name: "Весть" }, { surah: 78, from: 12, to: 30, name: "Небо" }] });
+  assert.deepEqual(topicsAhead(start, { end: { surah: 78, ayah: 30 } }, 2, edits), { count: 2, first: [{ surah: 78, from: 1, to: 11, name: "Весть" }, { surah: 78, from: 12, to: 30, name: "Небо" }] });
   assert.equal(wholeTopic(78, 1, 5)?.name, "Спор о великой вести");
   assert.equal(wholeTopic(78, 1, 4), null, "часть темы");
   assert.equal(wholeTopic(78, 1, 16), null, "две темы");
   assert.equal(isTopicsThread(parseCycleSettings({ read: true, cut: "topics" })), true);
   for (const s of [{ cut: "topics" }, { read: true }, { read: true, cut: "themes" }]) assert.equal(isTopicsThread(parseCycleSettings(s)), false);
+});
+
+test("«С конца» (Mi 2026-12-26): по сурам темы внутри суры идут по порядку, по темам — с последней; ни одна тема не теряется", async () => {
+  const { firstPlace, topicsAhead, parseCycleSettings, readCycleSettings } = await import("./factory.ts");
+  const { allSubtopics, rukuOf } = await import("./quran-themes.ts");
+  const say = (l: { surah: number; from: number; to: number }[]) => l.map((t) => `${t.surah}:${t.from}-${t.to}`);
+  const end = { surah: 1, ayah: 7 }, all = allSubtopics();
+  // Аль-Маун (107) — две темы: 1–3 и 4–7. По сурам первая, вторая; по темам вторая, первая.
+  const surahs = topicsAhead({ surah: 114, ayah: 1 }, { end, fromEnd: "surahs" }, Infinity), topics = topicsAhead({ surah: 114, ayah: 6 }, { end, fromEnd: "topics" }, Infinity);
+  assert.deepEqual(say(surahs.first).slice(0, 10), ["114:1-6", "113:1-5", "112:1-4", "111:1-5", "110:1-3", "109:1-6", "108:1-3", "107:1-3", "107:4-7", "106:1-4"]);
+  assert.deepEqual(say(topics.first).slice(6, 10), ["108:1-3", "107:4-7", "107:1-3", "106:1-4"]);
+  assert.equal(topics.first[7]!.name, "Горе небрежным в намазе");
+  // Весь Коран: каждая тема один раз и целиком, порядок «по темам» — ровно обратный обычному.
+  assert.deepEqual(say(topics.first), say(all).reverse());
+  assert.deepEqual([surahs.count, new Set(say(surahs.first)).size, topics.count], [all.length, all.length, all.length]);
+  // Без конца — до Аль-Фатихи; с концом — до него, и последняя сура проходится целиком.
+  assert.equal(topicsAhead({ surah: 114, ayah: 6 }, { end: null, fromEnd: "topics" }).count, all.length);
+  const two = { end: { surah: 78, ayah: 40 }, fromEnd: "surahs" as const };
+  assert.deepEqual(say(topicsAhead({ surah: 79, ayah: 34 }, two, Infinity).first), [...say(all.filter((t) => t.surah === 79 && t.from >= 34)), ...say(all.filter((t) => t.surah === 78))], "с середины суры — до её конца, потом предыдущая");
+  assert.deepEqual(say(topicsAhead({ surah: 78, ayah: 20 }, { ...two, fromEnd: "topics" }, Infinity).first), ["78:17-20", "78:6-16", "78:1-5"]);
+  assert.equal(topicsAhead({ surah: 77, ayah: 1 }, two).count, 0, "дальше конца треда идти некуда");
+  // Правка тем в приложении между двумя роликами: следующая тема кончается там, где началась прошлая.
+  const edits = new Map([[rukuOf(78, 1), [[1, "Весть"], [12, "Небо"]] as [number, string][]]]);
+  assert.deepEqual(say(topicsAhead({ surah: 78, ayah: 16 }, { ...two, fromEnd: "topics" }, Infinity, edits).first), ["78:12-16", "78:1-11"]);
+  // «Собрать заново» возвращает тред к той из тем, что стоит первой по его ходу.
+  const made = [{ surah: 107, from: 1, to: 3 }, { surah: 107, from: 4, to: 7 }, { surah: 106, from: 1, to: 4 }];
+  assert.deepEqual([firstPlace(made), firstPlace(made, "surahs"), firstPlace(made, "topics")], [{ surah: 106, ayah: 1 }, { surah: 107, ayah: 1 }, { surah: 107, ayah: 7 }]);
+  // Старые треды идут вперёд, как шли.
+  assert.equal(readCycleSettings({ read: true, cut: "topics" }).fromEnd, null);
+  assert.throws(() => parseCycleSettings({ fromEnd: "ayahs" }));
 });

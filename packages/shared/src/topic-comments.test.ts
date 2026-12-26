@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { commentHead, COMMENTS_TEXT_MAX, pickedComments, QUOTE_BOOKS, tafsirParagraphs, tafsirSettings, topicComments, topicKey, topicsAhead, TOPIC_PARA_MAX, type TopicPlace } from "./index.ts";
 
-const s = tafsirSettings(null), ALL = topicsAhead({ surah: 78, ayah: 1 }, { surah: 114, ayah: 6 }, Infinity).first;
+const s = tafsirSettings(null), ALL = topicsAhead({ surah: 78, ayah: 1 }, { end: { surah: 114, ayah: 6 } }, Infinity).first;
 const list = (t: TopicPlace, x = s) => topicComments(t, x).flatMap((g) => g.list);
 
 test("к каждой теме сур 78–114 есть из чего выбрать, и любой комментарий встаёт в описание", () => {

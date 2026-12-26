@@ -215,6 +215,25 @@ const howLong = (days) => {
   return `${y} ${plural(y, "год", "года", "лет")}`;
 };
 const seq = (p) => p.surah * 1000 + p.ayah;
+/** Какие аяты тред проходит, от и до, в какую бы сторону он ни шёл. */
+const span = ({ start, end, fromEnd }) => (fromEnd ? [(end?.surah ?? 1) * 1000, fromEnd === "topics" ? seq(start) : start.surah * 1000 + 999] : [seq(start), seq(end || { surah: 114, ayah: 6 })]);
+/**
+ * «С конца» (Mi 2026-12-26: «чтобы можно было суры направлять в обратном порядке, 114 с конца в начало… либо просто по
+ * сурам, либо по темам»). Сторону задают сами суры: «Начать» стоит дальше, чем «Закончить», — тред идёт с конца, и под ними
+ * появляется выбор, как идти внутри суры. У идущего треда (`locked`) остаются только слова.
+ */
+const backBox = (by, locked) => `<div id="backBox" hidden>${locked ? "" : `<div class="seg back" role="radiogroup" aria-label="Как идти с конца">${[["surahs", "По сурам"], ["topics", "По темам"]].map(([v, t]) => `<button type="button" role="radio" data-back="${v}">${t}</button>`).join("")}</div>`}`
+  + `<div class="note" id="backNote"></div></div><input type="hidden" id="backBy" value="${by || "surahs"}" />`;
+/** Идёт ли тред с конца по выбранным сурам: «surahs» — темы внутри суры по порядку, «topics» — тоже с последней, null — вперёд. */
+const backOf = () => (Number($("eSurah").value || 114) < Number($("sSurah").value) ? $("backBy").value : null);
+function paintBack(by = backOf()) {
+  const s = Number($("sSurah").value), e = Number($("eSurah").value), few = Array.from({ length: Math.min(3, s - e + 1) }, (_, i) => s - i);
+  $("backBox").hidden = !by;
+  if (!by) return;
+  for (const b of root.querySelectorAll("[data-back]")) { const on = b.dataset.back === by; b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on)); }
+  $("backNote").textContent = `Суры идут с конца: ${few.join(", ")}${s - e > 2 ? "…" : "."} Внутри суры темы ${by === "topics" ? "тоже с конца: сначала последняя" : "по порядку: сначала первая"}.`;
+}
+const wireBack = (pick) => { for (const b of root.querySelectorAll("[data-back]")) b.onclick = () => { if (b.dataset.back !== $("backBy").value) { $("backBy").value = b.dataset.back; pick(); } }; };
 /** Запуск треда: чтец, с какой темы и до какой суры, расписание и «Проверка перед выходом»; потом вид. */
 async function showNewTopics() {
   const my = ++turn; live = false;
@@ -228,7 +247,7 @@ async function showNewTopics() {
   const surahs = M.surahs.map((x) => [x.n, `${x.n}. ${x.name}`]);
   const to = pipe?.platforms.length ? pipe.platforms.map((x) => PLATFORM[x]).join(", ") : "не подключены";
   // С 30-го джуза: темы самые короткие и знакомые, с Ан-Наба Mi и просил начать. Следующий тред — джуз перед начатым.
-  const first = Math.min(115, ...threads.map((c) => c.settings.start.surah)), till = first > 1 ? first - 1 : 114;
+  const first = Math.min(115, ...threads.map((c) => Math.floor(span(c.settings)[0] / 1000))), till = first > 1 ? first - 1 : 114;
   const from = threads.length && first > 1 ? M.juz.filter(([s]) => s <= till).pop()[0] : 78;
   root.innerHTML = head(all.length ? "Новый тред" : "Коран по темам")
     + `<p class="lead">Одна тема — один короткий ролик. Чтец читает её аяты, название темы стоит в кадре.</p>`
@@ -239,6 +258,7 @@ async function showNewTopics() {
     + `<label class="li"><span class="nm">Начать с суры</span><select id="sSurah">${opt(surahs, from)}</select></label>`
     + `<label class="li wide"><span class="nm">С темы</span><select id="sTopic"></select></label>`
     + `<label class="li"><span class="nm">Закончить на суре</span><select id="eSurah">${opt(surahs, till)}</select></label></div>`
+    + backBox()
     + `<div class="note" id="tNote"></div>`
     + reciterRow(M)
     + `<div class="sec">Выход роликов</div><div class="grp">${planRows(M.defaults.times)}`
@@ -247,38 +267,44 @@ async function showNewTopics() {
     + `<div class="note" id="toNote">${TRIAL_TO}</div>`
     + `<button type="button" id="create" class="make">Дальше: выбрать вид</button>`
     + `<div class="note" id="goNote"></div>${ANEW}`;
+  const lastOf = (s, i) => (T[s - 1][i + 1]?.[0] ?? M.surahs[s - 1].ayahs + 1) - 1;
   const place = () => {
-    const s = Number($("sSurah").value), e = Number($("eSurah").value), k = Math.max(0, T[s - 1].findIndex(([from]) => from === Number($("sTopic").value)));
-    let n = T[s - 1].length - k;
-    for (let i = s; i < e; i++) n += T[i].length;
-    return { s, k, e, n: e < s ? 0 : n, start: { surah: s, ayah: T[s - 1][k][0] }, end: { surah: e, ayah: M.surahs[e - 1].ayahs } };
+    const s = Number($("sSurah").value), e = Number($("eSurah").value), k = Math.max(0, T[s - 1].findIndex(([from]) => from === Number($("sTopic").value))), fromEnd = backOf();
+    // С конца по темам от выбранной темы остаются те, что стоят в суре до неё, и тред начинает с её последнего аята.
+    let n = fromEnd === "topics" ? k + 1 : T[s - 1].length - k;
+    for (let i = Math.min(s, e); i <= Math.max(s, e); i++) if (i !== s) n += T[i - 1].length;
+    return { s, k, e, n, fromEnd, start: { surah: s, ayah: fromEnd === "topics" ? lastOf(s, k) : T[s - 1][k][0] }, end: { surah: e, ayah: M.surahs[e - 1].ayahs } };
   };
+  // Первой в списке стоит тема, с которой сура начинается в этом порядке. Выбрали другую — сторона её не сбрасывает.
   const fillTopics = () => {
-    const s = Number($("sSurah").value), list = T[s - 1], last = M.surahs[s - 1].ayahs;
-    $("sTopic").innerHTML = opt(list.map(([from, name], i) => { const till = (list[i + 1]?.[0] ?? last + 1) - 1; return [from, `${from}${till > from ? `–${till}` : ""} · ${name}`]; }), 1);
+    const s = Number($("sSurah").value), back = backOf() === "topics", sel = $("sTopic"), key = `${s}${back}`, own = sel.dataset.surah === String(s) && sel.selectedIndex > 0 ? sel.value : "";
+    if (sel.dataset.key === key) return;
+    const list = T[s - 1].map(([from, name], i) => { const till = lastOf(s, i); return [from, `${from}${till > from ? `–${till}` : ""} · ${name}`]; });
+    if (back) list.reverse();
+    sel.innerHTML = opt(list, own || list[0][0]); sel.dataset.key = key; sel.dataset.surah = s;
   };
   const paint = () => {
+    fillTopics(); paintBack();
     const p = place(), many = paintPlan(), days = Math.ceil(p.n / many), trial = isTrial();
     $("toNote").hidden = !trial; $("nCheck").closest(".li").hidden = trial;
     $("runNote").textContent = runWords({ trial, idle: true, check: $("nCheck").checked });
     // Mi 2026-12-26: «дальше выбрать вид, нажимаю, и больше я этого окна не увижу».
     $("goNote").textContent = `${trial ? "После вида соберётся один ролик: он появится на странице треда и придёт в чат бота." : "После вида тред запустится сам, первый ролик соберётся через несколько минут."} Все эти настройки останутся на странице треда, там их можно поменять.`;
-    const same = threads.find((c) => c.status !== "done" && seq(c.settings.start) <= seq(p.end) && seq(p.start) <= seq(c.settings.end || { surah: 114, ayah: 6 }));
-    $("tNote").innerHTML = !p.n ? '<span class="warn">Последняя сура стоит раньше первой.</span>'
-      : (trial ? `Пробный ролик выйдет на первую тему: «${esc(T[p.s - 1][p.k][1])}». Всего в треде ${p.n} ${plural(p.n, "тема", "темы", "тем")}.`
+    const [lo, hi] = span(p), same = threads.find((c) => c.status !== "done" && span(c.settings)[0] <= hi && lo <= span(c.settings)[1]);
+    $("tNote").innerHTML = (trial ? `Пробный ролик выйдет на первую тему: «${esc(T[p.s - 1][p.k][1])}». Всего в треде ${p.n} ${plural(p.n, "тема", "темы", "тем")}.`
         : `${p.n} ${plural(p.n, "тема", "темы", "тем")} — столько же роликов. ${perDay(many)} хватит на ${howLong(days)}.`)
         + (same ? ` <span class="warn">Часть этих тем уже идёт в треде «${esc(same.name)}».</span>` : "");
   };
   fillTopics();
   const keep = remember("topics", fillTopics);
   paint(); keep();
-  $("sSurah").onchange = fillTopics;
   root.oninput = root.onchange = () => { paint(); keep(); };
   wireMode((v) => { setMode(v); paint(); keep(); });
+  wireBack(() => { paint(); keep(); });
   $("create").onclick = async () => {
-    const p = place(), bad = p.n ? planError() : "Последняя сура стоит раньше первой"; if (bad) return toast(bad);
+    const p = place(), bad = planError(); if (bad) return toast(bad);
     const reciter = $("nReciter").value || null;
-    const st = { ...M.defaults, ...planOf(), ahead: TOPICS_AHEAD, start: p.start, end: p.e < 114 ? p.end : null, reciter, read: true, step: "ruku", stepN: 1, cut: "topics", auto: true, check: $("nCheck").checked, once: null, pick: false, trial: isTrial() };
+    const st = { ...M.defaults, ...planOf(), ahead: TOPICS_AHEAD, start: p.start, end: p.e < 114 ? p.end : null, fromEnd: p.fromEnd, reciter, read: true, step: "ruku", stepN: 1, cut: "topics", auto: true, check: $("nCheck").checked, once: null, pick: false, trial: isTrial() };
     const name = $("nName").value.trim() || TOPICS_NAME;
     keepReciter(reciter);
     $("create").disabled = true;
@@ -470,6 +496,7 @@ function ayahsOf(M) {
 function ayahsError(M, st) {
   if (st.start.ayah > M.surahs[st.start.surah - 1].ayahs) return `В суре ${M.surahs[st.start.surah - 1].name} только ${M.surahs[st.start.surah - 1].ayahs} аятов`;
   if (st.end && st.end.ayah > M.surahs[st.end.surah - 1].ayahs) return `В суре ${M.surahs[st.end.surah - 1].name} только ${M.surahs[st.end.surah - 1].ayahs} аятов`;
+  if (st.fromEnd) return st.end && st.end.surah > st.start.surah ? `Тред идёт с конца: последней может быть сура с номером не больше ${st.start.surah}` : "";
   if (st.end && (st.end.surah < st.start.surah || (st.end.surah === st.start.surah && st.end.ayah < st.start.ayah))) return "Конец треда стоит раньше начала";
   return "";
 }
@@ -759,6 +786,9 @@ async function showCycle(id) {
   const stepVal = s.step === "ayahs" ? String(s.stepN) : s.step;
   const books = new Set(c.books);
   const started = !trial && c.counts.check + c.counts.preparing + c.counts.failed + c.counts.ready + c.counts.out + c.counts.skipped > 0;
+  /** Сторона, в которую идёт «Коран по темам», и аят, с которого в ней начинается сура. Когда ролики уже есть, она не меняется. */
+  const way = () => (!topics ? null : started ? s.fromEnd : backOf());
+  const topOf = (surah, by) => (by === "topics" ? M.surahs[surah - 1].ayahs : 1);
   // «Перевод голосом» и «Тафсир голосом» (Mi 2026-12-25): есть у копии с переводом, у треда с одним чтением путь прежний.
   let last = c, pipeNow = home?.pipe ?? null;
   const voice = s.voice ? voicePart(id, { api, toast, head: stepHead, changed: (c2) => update(c2, pipeNow), repaint: () => { if (my === turn) repaint(); } }) : null;
@@ -800,9 +830,10 @@ async function showCycle(id) {
       (topics ? `<div id="topicsNext">${topicsNext(c)}</div>` : "")
       + `<label class="li"${topics ? " hidden" : ""}><span class="nm">Джуз целиком</span><select id="juz">${opt([["", "не выбран"], ...M.juz.map((_, i) => [i + 1, `Джуз ${i + 1}`])], "")}</select></label>`
       + `<label class="li"><span class="nm">Начать с суры</span><select id="sSurah"${started ? " disabled" : ""}>${opt(surahs, s.start.surah)}</select></label>`
-      + `<label class="li"${topics && s.start.ayah === 1 ? " hidden" : ""}><span class="nm">С аята</span><input id="sAyah" type="number" inputmode="numeric" min="1" max="286" value="${s.start.ayah}"${started ? " disabled" : ""} /></label>`
-      + `<label class="li"><span class="nm">Закончить на суре</span><select id="eSurah">${opt([["", "до конца Корана"], ...surahs], s.end ? s.end.surah : "")}</select></label>`
+      + `<label class="li"${topics && s.start.ayah === topOf(s.start.surah, s.fromEnd) ? " hidden" : ""}><span class="nm">С аята</span><input id="sAyah" type="number" inputmode="numeric" min="1" max="286" value="${s.start.ayah}"${started ? " disabled" : ""} /></label>`
+      + `<label class="li"><span class="nm">Закончить на суре</span><select id="eSurah">${opt([...(started && s.fromEnd ? [] : [["", "до конца Корана"]]), ...surahs], s.end ? s.end.surah : s.fromEnd ? 1 : "")}</select></label>`
       + `<label class="li"${topics ? " hidden" : ""}><span class="nm">На аяте</span><input id="eAyah" type="number" inputmode="numeric" min="1" max="286" value="${s.end ? s.end.ayah : ""}" placeholder="конец" /></label>`
+      + (topics ? backBox(s.fromEnd, started) : "")
       + `<label class="li" id="stepRow"><span class="nm">Шаг</span><select id="step">${opt(STEPS, stepVal)}</select></label>`
       + `<label class="li" id="cutRow"><span class="nm">Нарезка</span><select id="cut">${opt(CUTS, cutVal(s))}</select></label>`
       + `<div class="note" id="stepNote">${started ? "Начало треда уже не меняется: первый пост создан. " : ""}Руку — смысловой отрывок суры. «По темам»: ИИ сначала делит руку на темы (например, Ан-Наба 1–30 на три), и на каждую тему выходит свой рилс до 3 минут; в тафсирах ищется главная мысль темы и почему так сказано.</div>`
@@ -836,6 +867,7 @@ async function showCycle(id) {
     $("modeAbout").textContent = [mode?.about, lv ? `Зритель: ${lv.title.toLowerCase()}, ${lv.about}` : ""].filter(Boolean).join(". ");
     $("lessonPart").style.display = mode?.tags.some((t) => t.id === LESSON) ? "" : "none";
     const many = paintPlan(), tryOut = isTrial();
+    if (topics) paintBack(way());
     $("eAyah").disabled = !$("eSurah").value;
     const read = $("kind").value === "read";
     // У пробного ролика нет ни времени выхода, ни запаса, и собирает его всегда сам тред.
@@ -886,7 +918,7 @@ async function showCycle(id) {
     const read = $("kind").value === "read";
     const step = read ? "ruku" : $("step").value;
     return {
-      ...s, ...ayahsOf(M), ...planOf(), ...(read ? cutOf($("cut").value) : {}), auto: read && (trialOn || $("auto").checked), check: $("check").checked,
+      ...s, ...ayahsOf(M), fromEnd: way(), ...planOf(), ...(read ? cutOf($("cut").value) : {}), auto: read && (trialOn || $("auto").checked), check: $("check").checked,
       mode: $("mode").value, tags: [...tags], prompt: $("prompt").value.trim(), level: $("level").value, words: Number($("words").value), maxChars: Number($("maxChars").value) || 1500,
       ...(read && !WHOLE_CUTS.includes($("cut").value) ? { step: "ruku" } : { step: step === "ruku" || step === "themes" ? step : "ayahs", stepN: step === "ruku" || step === "themes" ? 1 : Number(step) }),
       books: booksTouched ? picked() : [], lessonBooks: [...root.querySelectorAll("[data-lesson]")].filter((b) => b.checked).map((b) => b.dataset.lesson),
@@ -949,7 +981,14 @@ async function showCycle(id) {
   root.querySelectorAll("[data-book]").forEach((b) => { b.onchange = () => { booksTouched = true; }; });
   wireAyahs(M, started);
   // У тем своих полей «с аята» и «на аяте» нет: другая сура — с её первой темы, конец — вся сура.
-  if (topics) { $("sSurah").onchange = () => { $("sAyah").value = 1; }; $("eSurah").onchange = () => { $("eAyah").value = ""; }; }
+  if (topics) {
+    let side = way();
+    // Другая сторона или другая сура — снова с её начала в этом порядке.
+    const top = (anew) => { const by = way(); if (anew || (by === "topics") !== (side === "topics")) $("sAyah").value = topOf(Number($("sSurah").value), by); side = by; };
+    $("sSurah").onchange = () => top(true);
+    $("eSurah").onchange = () => { $("eAyah").value = ""; if (!started) top(); };
+    wireBack(() => { top(); paint(); dirty(); });
+  }
   $("draft").onclick = async () => {
     const b = $("draft"); b.disabled = true; b.textContent = "Пишу наказ…";
     try {
