@@ -8,9 +8,10 @@ import { pushBack } from "../backstack.js";
 import { SRC_MARK } from "./themes.js?v=20261220fzm";
 import { softGlow } from "./softglow.js?v=20261224speed";
 import { sameVoices, timelineVoice } from "./tlvoice.js?v=20261223voiced";
-import { pinPreview } from "./lookpv.js?v=20261226lay";
+import { pinPreview } from "./lookpv.js?v=20261226anim";
+import { animFor, BOX_ANIM, boxLives, framesIn, lifeAt, phaseAt } from "./textanim.js?v=20261226anim";
 import { mountSwap } from "./frameswap.js?v=20261226every";
-import { CAP_SIZE, capLook, capPut, capView } from "./caplayers.js?v=20261226lay";
+import { CAP_SIZE, capLook, capPut, capView } from "./caplayers.js?v=20261226anim";
 
 /** Подпись разметки тем в строке темы барабана. */
 const TOPIC_SRC_LABEL = { ruku: "руку", qul: "подтемы", zuhayli: "аз-Зухайли" };
@@ -513,6 +514,54 @@ export function mountScreen(A, H) {
     knob();
   }
 
+  // ---------- появление и затухание текста ----------
+  // Пока ролик играет, аят, перевод и заголовок приходят и уходят анимацией своего слоя, как в ролике (Mi 2026-12-26: «там не
+  // работает анимация показа… Нужно сделать, чтобы тоже применялись эффекты анимации»). Времена и кадры — textanim.js. На
+  // паузе анимации сняты: текст стоит целиком, как в редакторе. Анимация заводится, только когда меняется её часть
+  // (появление, стоит, затухание, нет текста), а не на каждом кадре; стили самих надписей она не трогает.
+  let ta = null; // { pin, first, parts: [{ el, lives, an, show, frames, key, run }] }
+  function textAnimOff() {
+    if (!ta) return;
+    ta.parts.forEach((x) => { if (x.run) x.run.cancel(); });
+    ta = null;
+  }
+  /** Что на карточке анимируется: её тексты, а с ними плашка и линия у текста. `show` — простое проявление, `frames` — вид анимации. */
+  function animParts(pin, box) {
+    const pv = lookAt(pin).pv, L = A.tl().lives, el = (q) => box.querySelector(q), parts = [];
+    if (!pv || !L || !box.animate) return parts;
+    const px = pwNow / A.fmtOf().w, clear = [{ opacity: 0 }, { opacity: 1 }];
+    // «Уменьшение движения» в телефоне: текст только проявляется, без полёта и роста.
+    const add = (e, lives, an, al, show = clear) => { if (e && lives.length) parts.push({ el: e, lives, an, show, frames: (a) => (calm || a === "fade" ? show : framesIn(a, { px, al })), key: "", run: null }); };
+    for (const k of ["ar", "tr"]) { const e = el(`[data-k="${k}"]`); add(e && e.closest(".pk-ln"), L[k], pv[k].an, pv[k].al); }
+    // Плашка и линия приходят и уходят вместе с текстом. У стиля без анимации текст стоит до следующего, и они тоже.
+    // Подпись суры внутри плашки не гаснет, поэтому проявляются только цвет плашки и её кромка.
+    if (pv.ar.an || pv.tr.an) {
+      const lives = boxLives(L, S.arOn && pv.mainOn, pv.tr.on && (S.trOn || !!A.tl().tail)), b = pv.deco.plate ? el(".pk-pblock") : null;
+      if (b) add(b, lives, BOX_ANIM, "", [{ backgroundColor: "transparent", borderColor: "transparent" }, { backgroundColor: b.style.backgroundColor, borderColor: b.style.borderTopColor }]);
+      box.querySelectorAll(".pk-pblock .pk-pline").forEach((e) => add(e, lives, BOX_ANIM));
+    }
+    add(el('.hd[data-k="head"]'), [{ start: 0, end: L.end }], pv.title.an, pv.title.al);
+    return parts;
+  }
+  function textAnim() {
+    const pin = curPin(), box = pin && pin.querySelector(".txt");
+    // Текст под пальцем виден и стоит спокойно.
+    if (!box || S.format === "mp3" || (g && g.mode && g.mode !== "scroll")) { textAnimOff(); return; }
+    // Надписи переписаны (новый кусок текста, правка вида) или лента на другой карточке: части ищем заново.
+    if (!ta || ta.pin !== pin || ta.first !== box.firstElementChild) { textAnimOff(); ta = { pin, first: box.firstElementChild, parts: animParts(pin, box) }; }
+    for (const x of ta.parts) {
+      const life = lifeAt(x.lives, S.t), an = animFor(x.an, life), now = an ? phaseAt(life, an, S.t) : { p: "on" }, was = x.key;
+      x.key = `${life.start}|${now.p}`;
+      // Затухший текст так и ждёт следующего: прятать его второй раз незачем.
+      if (x.key === was || (now.p === "off" && was === `${life.start}|out`)) continue;
+      if (x.run) { x.run.cancel(); x.run = null; }
+      if (now.p === "on") continue;
+      const comes = now.p === "in";
+      x.run = x.el.animate(comes ? x.frames(an[0]) : [x.show[1], x.show[0]], { duration: now.ms || 1, easing: "linear", fill: comes ? "none" : "forwards" });
+      x.run.currentTime = now.p === "off" ? 1 : now.at;
+    }
+  }
+
   // ---------- голос под полоской времени ----------
   // Чтец и озвучка перевода звучат так, как в ролике (tlvoice.js, Mi 2026-12-19): куски сервера {url, at, dur}
   // складываются в одну запись встык, без микропауз между файлами, и играют в одном <audio>. Пока голос звучит, время
@@ -557,14 +606,17 @@ export function mountScreen(A, H) {
     // Озвученный тафсир — тоже кусок записи: голос ведёт время и на хвосте полоски.
     const vt = voice.on && S.t < A.limit() ? tv.time() : null;
     if (vt !== null) t = Math.max(S.t, vt);
+    // Голос ещё собирается: время стоит, и текст стоит, а не прячется в ожидании своего появления.
+    const moved = t > S.t;
     S.t = t;
     if (S.t >= A.limit()) { S.t = A.limit(); renderAt(); pause(); return; }
     renderAt();
+    if (moved) textAnim();
     raf = requestAnimationFrame(tick);
   }
   function pause() {
     if (!S.playing) return;
-    voiceStop();
+    voiceStop(); textAnimOff();
     S.playing = false; app.classList.remove("playing"); cancelAnimationFrame(raf);
     cr.querySelector(".cr-play").setAttribute("aria-label", "Проиграть");
     const pin = curPin(); if (pin && pin._mv) pin._mv.pause();
@@ -763,6 +815,7 @@ export function mountScreen(A, H) {
       }
       else if ((g.lay || g.blk || g.tr) && Math.abs(dy) > 6 && Math.abs(dy) > Math.abs(dx)) {
         // За перевод двигается один перевод, за аят — аят и перевод, который стоит при нём (Mi 2026-12-26).
+        textAnimOff(); // места меряются у текста, который стоит, а не летит
         if (g.lay) { g.mode = "layer"; layerStart(g); } else if (pairStart(g, g.tr ? "tr" : "ar")) g.mode = "tr"; else if (g.blk) { g.mode = "text"; textStart(g); } else return;
         try { pins.setPointerCapture(e.pointerId); } catch (_) { /* нет захвата */ }
       }

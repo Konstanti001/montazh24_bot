@@ -7,6 +7,11 @@ import { captionShadow, signLookOf } from "../ayahsign.js?v=20261226lay";
 
 const TRANSLATION_PLACE_Y = { top: 0.22, center: 0.5, bottom: 0.86 };
 const has = (f, sc) => (f.scripts || []).includes(sc);
+/** How long each entrance takes by itself, ms (`ANIM_MS` in shared/fonts.ts). */
+const ANIM_MS = { none: 0, fade: 160, zoom: 180, bounce: 260, blur: 220, cinema: 700, shihab: 520, away: 900 };
+const animSet = (o) => ({ anim: o.anim ?? "none", animMs: o.animMs, animOutMs: o.animOutMs });
+/** The translation's entrance: its own, or the main text's while it has none. */
+const trAnimOf = (s) => animSet(s.translation.anim !== undefined ? s.translation : s);
 /** The main layer of the style is made for the ayah: its language is Arabic, or its font is an Arabic one (no Cyrillic). */
 const ayahIsMain = (style, fontInfo) => { const f = fontInfo(style.font); return style.mainLang === "ar" || (has(f, "ar") && !has(f, "cyr")); };
 /** The reel's order of the lines: the ayah first; a style made with another main language has it second. */
@@ -20,9 +25,10 @@ export function ayahFirstStyle(style, fontInfo) {
     color: t.color, activeWordColor: t.color, outlineColor: t.outlineColor || style.outlineColor,
     outlinePx: t.outlinePx >= 0 ? t.outlinePx : Math.max(2, Math.round(style.outlinePx * 0.7)), uppercase: false, shadow: t.shadow ?? style.shadow, fx: t.fx,
     align: t.align, lineW: t.place === "free" ? t.lineW : style.lineW, ...(own ? { positionX: own.x, positionY: own.y } : {}),
+    ...trAnimOf(style),
     translation: {
       font: style.font, sizePx: style.sizePx, color: style.color, outlineColor: style.outlineColor, outlinePx: style.outlinePx, uppercase: style.uppercase, fx: style.fx,
-      on: style.mainOn, shadow: style.shadow, align: style.align, lineW: style.lineW,
+      on: style.mainOn, shadow: style.shadow, align: style.align, lineW: style.lineW, anim: style.anim, animMs: style.animMs, animOutMs: style.animOutMs,
       ...(own ? { place: "free", positionX: style.positionX, positionY: style.positionY, ...(t.near !== undefined ? { near: t.near } : {}), ...(t.pair ? { pair: t.pair === "below" ? "above" : "below" } : {}) }
         : { place: t.place === "below" ? "above" : "below", ...(t.gap ? { gap: t.gap } : {}) }),
     },
@@ -113,6 +119,9 @@ export function layerLooks(style, fontInfo) {
   return { st, tr, title, label: labelLookOf(st.label, hd), rec: reciterLookOf(st.reciter, st), topic: (under) => topicLookOf(st.topic, title, under) };
 }
 
+/** The entrance of a layer and its fade-out, ms, as the reel plays them (`animTags` in ass.ts); a layer without both has none. */
+const animOut = (a) => (a.anim !== "none" || (a.animOutMs ?? 0) >= 40 ? { an: [a.anim, a.anim === "none" ? 0 : a.animMs || ANIM_MS[a.anim], a.animOutMs ?? 0] } : {});
+
 export function pinPreview(style, fontInfo) {
   const { st, tr: tl, title, label, rec, topic } = layerLooks(style, fontInfo);
   // `em`: CSS pixels of 1 em per size unit, as the style editor and libass draw it (k × css), so the card is the reel
@@ -126,19 +135,20 @@ export function pinPreview(style, fontInfo) {
     mainOn: st.mainOn !== false,
     // `hl`: цвет звучащего слова, как его ставит ролик (quranBrandbook): второй цвет стиля, а равный цвету аята — золото.
     ar: { ...fam(st.font), id: st.font, color: st.color, hl: st.activeWordColor.toLowerCase() === st.color.toLowerCase() ? HL_GOLD : st.activeWordColor, size: st.sizePx, y: st.positionY,
-      fx: fxOut(st), ...roomOut(st) },
+      fx: fxOut(st), ...roomOut(st), ...animOut(animSet(st)) },
     // Перевод: под аятом или над ним (`gap` — насколько дальше обычного) либо своим местом: «Квадрат и титры»
     // (2026-12-21), титрами на чёрном под окном (низ строки на `y`).
     tr: { ...fam(tl.font), id: tl.font, color: tl.color, upper: tl.uppercase, on: t.on, size: tl.sizePx,
       ...(t.place === "below" || t.place === "above" ? { place: t.place, ...(t.gap !== undefined ? { gap: t.gap } : {}) } : { place: "free", y: t.place === "free" ? t.positionY : TRANSLATION_PLACE_Y[t.place] }),
       // Its own room across the frame has only a translation put by hand; any other stands in the ayah's.
       ...(t.place === "free" ? { room: { x: t.positionX, ...(t.lineW !== undefined ? { w: t.lineW } : {}) }, ...(t.near !== undefined ? { near: t.near } : {}), ...(t.pair ? { pair: t.pair } : {}) } : {}),
-      fx: fxOut(tl), ...(t.align && t.align !== "center" ? { al: t.align } : {}) },
+      fx: fxOut(tl), ...(t.align && t.align !== "center" ? { al: t.align } : {}), ...animOut(trAnimOf(st)) },
     // The label is straight and takes the line's shadow, outline and glow until it has its own (labelLookOf).
     // `decor`: оформление «Нумерации», чьи шрифт, размер и разрядка уже поправлены в самом стиле (labelLook в frame.js).
     label: { ...cap(label), place: l.place, y: l.positionY, ...(l.decor ? { decor: l.decor } : {}) },
     rec: { ...cap(rec), lang: r.lang, y: r.positionY },
-    title: { ...cap(title), y: h.positionY, ...roomOut(h) },
+    // A title without its own entrance comes in softly, as the reel's (`titleFade` in ass.ts).
+    title: { ...cap(title), y: h.positionY, ...roomOut(h), ...animOut(h.anim !== undefined ? animSet(h) : { anim: "fade", animMs: 150 }) },
     // «Тема» рисуется слоем заголовка (виды с темой, Mi 2026-12-17), пока у неё нет своего вида (Mi 2026-12-26):
     // `alone` — одна на месте заголовка, `under` — под ним.
     ...(st.topic ? { topic: { alone: cap(topic(false)), under: cap(topic(true)) } } : {}),

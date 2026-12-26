@@ -4,7 +4,7 @@
 // поменяли. Рисуют по стилю карточка (lookpv.js, frame.js) и ролик (caption-look.ts, ass.ts), здесь только правка.
 import { AYAH_MARK_INK, AYAH_MARK_PAPER } from "../ayahsign.js?v=20261226lay";
 import { hasTransform, TF_KEYS } from "../stylelayers.js";
-import { layerLooks, NEUTRAL_FX, SOURCE_COLOR } from "./lookpv.js?v=20261226lay";
+import { layerLooks, NEUTRAL_FX, SOURCE_COLOR } from "./lookpv.js?v=20261226anim";
 
 /** Слой редактора → поле стиля, и с чего начинается запись, которой ещё нет. */
 export const CAP_KEY = { label: "label", topic: "topic", rec: "reciter", num: "sign", src: "source" };

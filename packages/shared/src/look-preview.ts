@@ -1,4 +1,4 @@
-import { ayahFirstStyle, ayahIsMain, fontInfo, TRANSLATION_PLACE_Y, type TextFx, type TextStyle } from "./fonts.ts";
+import { animMsOf, ayahFirstStyle, ayahIsMain, fontInfo, titleAnimOf, trAnimOf, TRANSLATION_PLACE_Y, type AnimSet, type TextFx, type TextStyle } from "./fonts.ts";
 import { FONT_ADV } from "./textfit.ts";
 import { labelLookOf, reciterLookOf, signLookOf, sourceLookOf, topicLookOf, type CaptionLook } from "./caption-look.ts";
 
@@ -37,6 +37,9 @@ function roomOut(l: { positionX?: number; lineW?: number; align?: string }) {
   };
 }
 
+/** The entrance of a layer and its fade-out, ms, as the reel plays them (`animTags` in ass.ts); a layer without both has none. */
+const animOut = (a: AnimSet) => (a.anim !== "none" || (a.animOutMs ?? 0) >= 40 ? { an: [a.anim, animMsOf(a), a.animOutMs ?? 0] as const } : {});
+
 export function pinPreview(style: TextStyle) {
   // The reel's own order of the two lines: the ayah first (a style made with another main language has it second).
   const st = ayahFirstStyle(style);
@@ -63,19 +66,20 @@ export function pinPreview(style: TextStyle) {
     mainOn: st.mainOn !== false,
     // `hl`: цвет звучащего слова, как его ставит ролик (quranBrandbook): второй цвет стиля, а равный цвету аята — золото.
     ar: { ...fam(st.font), id: st.font, color: st.color, hl: st.activeWordColor.toLowerCase() === st.color.toLowerCase() ? HL_GOLD : st.activeWordColor, size: st.sizePx, y: st.positionY,
-      fx: fxOut(st), ...roomOut(st) },
+      fx: fxOut(st), ...roomOut(st), ...animOut(st) },
     // Перевод: под аятом или над ним (`gap` — насколько дальше обычного) либо своим местом: «Квадрат и титры»
     // (2026-12-21), титрами на чёрном под окном (низ строки на `y`).
     tr: { ...fam(tl.font), id: tl.font, color: tl.color, upper: tl.uppercase, on: t.on, size: tl.sizePx,
       ...(t.place === "below" || t.place === "above" ? { place: t.place, ...(t.gap !== undefined ? { gap: t.gap } : {}) } : { place: "free", y: t.place === "free" ? t.positionY : TRANSLATION_PLACE_Y[t.place] }),
       // Its own room across the frame has only a translation put by hand; any other stands in the ayah's.
       ...(t.place === "free" ? { room: { x: t.positionX, ...(t.lineW !== undefined ? { w: t.lineW } : {}) }, ...(t.near !== undefined ? { near: t.near } : {}), ...(t.pair ? { pair: t.pair } : {}) } : {}),
-      fx: fxOut(tl), ...(t.align && t.align !== "center" ? { al: t.align } : {}) },
+      fx: fxOut(tl), ...(t.align && t.align !== "center" ? { al: t.align } : {}), ...animOut(trAnimOf(st)) },
     // The label is straight and takes the line's shadow, outline and glow until it has its own (labelLookOf).
     // `decor`: the decorated «Нумерация» whose font, size and spacing the style already has, changed by hand (labelLook in frame.js).
     label: { ...cap(labelLookOf(l, hd)), place: l.place, y: l.positionY, ...(l.decor ? { decor: l.decor } : {}) },
     rec: { ...cap(reciterLookOf(r, st)), lang: r.lang, y: r.positionY },
-    title: { ...cap(title), y: h.positionY, ...roomOut(h) },
+    // A title without its own entrance comes in softly, as the reel's (`titleFade`).
+    title: { ...cap(title), y: h.positionY, ...roomOut(h), ...animOut(titleAnimOf(h) ?? { anim: "fade", animMs: 150 }) },
     // «Тема» рисуется слоем заголовка (виды с темой, Mi 2026-12-17), пока у неё нет своего вида (Mi 2026-12-26):
     // `alone` — одна на месте заголовка, `under` — под ним.
     ...(st.topic ? { topic: { alone: cap(topicLookOf(st.topic, title, false)), under: cap(topicLookOf(st.topic, title, true)) } } : {}),
