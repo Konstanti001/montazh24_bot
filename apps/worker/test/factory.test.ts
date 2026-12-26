@@ -534,6 +534,9 @@ test("«Подбор кадров по смыслу» и тема «Что в к
       { made: [true, "clouds sky", "ayah"], kept: [true, "Небо", "length"] });
     assert.deepEqual(await reel("Горы", { byMeaning: false, query: "Горы", fit: "length" }, { query: "Горы", fit: "length" }),
       { made: [false, "Горы", "length"], kept: [false, "Горы", "length"] });
+    // «Каждые 10 секунд» действует и с подбором (Mi 2026-12-26), и в ролике, который тред собирает сам.
+    assert.deepEqual(await reel("Реже", { byMeaning: true, fit: "every", shotSec: 10 }, { meaning: true, query: "sky", fit: "every", shotSec: 10 }),
+      { made: [true, "sky", "every"], kept: [true, undefined, "every"] });
   } finally { restore(); }
 });
 

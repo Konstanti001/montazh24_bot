@@ -15,7 +15,7 @@ const same = (a, b) => (a.photo || b.photo ? a.photo === b.photo : a.id && b.id 
  * `meaning` — ряд по смыслу ({ sig, shots }), общий с плашкой; `redraw` — перерисовать телефон и плашку; `row` — ряд на экране;
  * `ready(кадры)` — их картинки скачаны, можно показывать.
  */
-export function mountSwap({ H, meaning, mk, esc, svg, plural, sheet, toast, thumbNode, ready, redraw, row }) {
+export function mountSwap({ H, meaning, mk, esc, svg, plural, sheet, toast, thumbNode, ready, redraw, row, idle = () => "Под каждый аят свой кадр" }) {
   const marks = new Set(), busy = new Set(), loads = new Map(); // отмечены; ищется замена; грузится свой файл
   let els = new Map(), sig = "", fresh = new Set();
 
@@ -42,7 +42,7 @@ export function mountSwap({ H, meaning, mk, esc, svg, plural, sheet, toast, thum
     if (up) t.el.querySelector("em").textContent = `${Math.round((up.pct || 0) * 100)} %`;
     return t.el;
   }
-  const head = () => (busy.size ? "Подбираю другие кадры…" : marks.size ? `Заменить: ${marks.size} ${plural(marks.size, "кадр", "кадра", "кадров")}` : "Под каждый аят свой кадр");
+  const head = () => (busy.size ? "Подбираю другие кадры…" : marks.size ? `Заменить: ${marks.size} ${plural(marks.size, "кадр", "кадра", "кадров")}` : idle());
   let last = null;
   function paintLast() {
     const n = marks.size;

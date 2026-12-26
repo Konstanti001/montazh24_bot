@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Word } from "./jobs.ts";
+import { EVERY_MAX } from "./shot-every.ts";
 import { isStockUrl, STOCK_SOURCE_IDS } from "./stock.ts";
 import { PlacedFrameSchema, REEL_PLACED, RefusedSchema } from "./placed-frames.ts";
 import { QuranPartSchema } from "./quran.ts";
@@ -207,11 +208,14 @@ export const SLOW_MAX = 3;
  * «По аятам» (Коран): a new shot at each ayah, long ayahs and the tafsir split by sentences; outside the Quran
  * it works as «По длине видео». «Обрезать последний»: own lengths in order, the last clip that fits loses its tail.
  * «Поровну»: every shot gets the same share of the reel (long clips are cut to it, short ones slow down).
+ * «Каждые несколько секунд»: a new shot every `shotSec` seconds (`everyStarts`).
  */
 // Названия говорят, что будет с видео (Mi 2026-12-13: «По длине видео» и «Обрезать последний» были непонятны).
 export const SHOT_FITS = {
   // Названия Mi 2026-12-14, под меню серая строка о выбранном пункте (FIT_HINTS на странице Корана).
   ayah: "С каждым аятом",
+  // Mi 2026-12-26: кадр держится столько секунд, сколько поставил человек (`shotSec`), что бы ни читалось.
+  every: "Каждые несколько секунд",
   last: "Видео целиком, друг за другом",
   length: "Друг за другом, длинные подрезать",
   equal: "Всем видео поровну",
@@ -286,7 +290,7 @@ export const TextReelSpecSchema = z.object({
     /** «Затемнить фон»: the pictures darker by this many %, so light text reads on any photo. */
     dim: z.number().int().min(0).max(80).default(0),
     /** A new shot every N seconds. */
-    shotSec: z.number().min(1.5).max(10).default(4),
+    shotSec: z.number().min(1.5).max(EVERY_MAX).default(4),
     /** Shots in the order uploaded, or shuffled. */
     shuffle: z.boolean().default(false),
     /** How a clip shorter than its shot fills the time, see SLOW_MOTIONS. */

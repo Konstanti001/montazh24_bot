@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { EVERY_MAX } from "./shot-every.ts";
 import { COLOR_LOOKS } from "./brandbook.ts";
 import { AyahFadeSchema, isReciterId, LABEL_FORMATS, MAX_TAFSIR_CHARS, type QuranReciter, QURAN_TAFSIRS, QURAN_TRANSLATIONS, QuranRangeSchema } from "./quran.ts";
 import { STOCK_SOURCE_IDS } from "./stock.ts";
@@ -134,7 +135,7 @@ export const QuranPrefsSchema = z.object({
   slowmo: opt(z.enum(keys(SLOW_MOTIONS))),
   fit: opt(z.enum(keys(SHOT_FITS))),
   autoShot: opt(z.boolean()),
-  shotSec: opt(z.number().min(1.5).max(10)),
+  shotSec: opt(z.number().min(1.5).max(EVERY_MAX)),
   color: opt(z.enum(COLOR_LOOKS)),
   /** «Тема» в кадре (Mi 2026-12-17): тема аятов в виде заголовка, меняется вместе с аятами. */
   topicOn: opt(z.boolean()),

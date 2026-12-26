@@ -5,8 +5,8 @@ import { currentMyStyle, fontOf, initSubStyle, myStyles, onSubStyle, openSubSett
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { capRows, mountDrum } from "./drum.js?v=20261224speed";
-import { basmalaBefore, initFrame } from "./frame.js?v=20261226pair";
-import { mountScreen } from "./screen.js?v=20261226pair";
+import { basmalaBefore, initFrame } from "./frame.js?v=20261226every";
+import { mountScreen } from "./screen.js?v=20261226every";
 import { pinPreview } from "./lookpv.js?v=20261226pair";
 import { logoBody } from "../logostyle.js";
 import { isRecReciter, playSeamless } from "./seamless.js?v=20261220sf2";
@@ -21,7 +21,7 @@ import { initTelegramWindow } from "../tgwindow.js";
 import { goPage, pushBack, setPageBack } from "../backstack.js";
 import { initQuotes } from "./quotes.js?v=20261220more";
 import { initAnalysis } from "./analysis.js?v=20261220ana2";
-import { openFactory, tailLines, webPass } from "./factory.js?v=20261225voice";
+import { openFactory, tailLines, webPass } from "./factory.js?v=20261226every";
 import { openSay } from "./saytext.js?v=20261223prep";
 import { MIC, readFree, STOP } from "./say.js?v=20261223prep";
 import { qrInfo, qrStyleOf } from "./qrlook.js?v=20261224fx";
@@ -1694,14 +1694,16 @@ function autoHint() {
   const auto = $("autoShot").checked;
   // «Новый кадр на каждом аяте» сам решает, когда менять кадр: «Смена кадра сама» тогда ничего не меняет и не видна
   // (Mi 2026-12-14 спросил, чем они отличаются). Она нужна только для других режимов «Длины кадров».
-  // Подбор по смыслу ставит каждый кадр под свой аят: «Как менять кадры» и «Перемешать» тогда тоже ничего не меняют.
-  const mean = byMeaning(), byAyah = mean || $("fit").value === "ayah";
-  $("fitBox").classList.toggle("hidden", mean); $("shuffleRow").classList.toggle("hidden", mean);
-  $("autoRow").classList.toggle("hidden", byAyah);
-  $("shotBox").classList.toggle("hidden", auto || byAyah);
+  // Кадры по смыслу идут в порядке аятов, перемешать их нельзя; как часто они меняются, выбирает человек (Mi 2026-12-26).
+  // Сколько секунд держится кадр, ставят у «Каждые N секунд»; у видео подряд это длина фото среди них.
+  const fit = $("fit").value, clips = fit === "length" || fit === "last";
+  $("shuffleRow").classList.toggle("hidden", byMeaning());
+  $("autoRow").classList.toggle("hidden", !clips);
+  $("shotBox").classList.toggle("hidden", fit !== "every" && (auto || !clips));
+  $("shotN").textContent = fit === "every" ? "Кадр держится" : "Фото среди видео держится";
+  $("shotV").textContent = $("shot").value;
   const n = S.picked.length;
   let hint = "";
-  const fit = $("fit").value;
   const byLength = (fit === "length" || fit === "last") && S.picked.some((p) => p.type === "video");
   if (fit === "ayah") {
     hint = n > 1 || !n ? "Кадр меняется с каждым аятом" : "Один кадр на все аяты";
@@ -1735,6 +1737,7 @@ const FIT_HINTS = {
   last: "Видео идут целиком, одно за другим",
   length: "Лишнее срежется с самых длинных видео",
   equal: "Ролик делится на все видео поровну",
+  every: "Кадр меняется по времени",
 };
 const SLOWMO_HINTS = {
   blend: "Видео замедлится, сборка быстрая",
@@ -1750,10 +1753,18 @@ function selHints() {
 // кадров: равномерно по времени или …, можно подписи мелким шрифтом»). Порядок — от самого частого.
 const FIT_ROWS = [
   ["ayah", "С каждым аятом", "Новый кадр начинается вместе с каждым аятом"],
+  ["every", () => everyTitle(), "Реже или чаще: секунды выбираются ниже"],
   ["equal", "Равномерно по времени", "Ролик делится на все кадры поровну"],
   ["length", "Подряд, длинные подрезать", "Видео идут одно за другим, лишнее срезается с самых длинных"],
   ["last", "Каждое видео целиком", "Видео идут до конца, одно за другим"],
 ];
+/** «Каждые 10 секунд» (Mi 2026-12-26: «чтобы каждые 10 секунд менялась картинка, чтобы не так часто моргали»). */
+const everyTitle = () => { const n = Number($("shot").value) || 10; return `Каждые ${n} ${plural(n, "секунду", "секунды", "секунд")}`; };
+const fitTitle = () => ($("fit").value === "every" ? everyTitle() : $("fit").selectedOptions[0]?.textContent || "");
+/** Длину кадра выбрал человек: «Каждые N секунд» или фото среди видео. Иначе уходит прежнее число, на смену кадров оно не влияет. */
+const shotOwn = () => $("fit").value === "every" || (!$("autoShot").checked && ["length", "last"].includes($("fit").value));
+const shotSec = () => (shotOwn() ? Number($("shot").value) : S.shotOld) || 5;
+const autoShot = () => $("autoShot").checked || !["length", "last"].includes($("fit").value);
 const SLOWMO_ROWS = [
   ["blend", "Замедлить", "Видео растянется на своё место, сборка быстрая"],
   ["flow", "Замедлить чётче", "Растянется плавнее, сборка дольше"],
@@ -1763,14 +1774,14 @@ function pickRows(id, rows) {
   const sel = $(id), box = $(`${id}List`);
   if (!box) return;
   const have = new Set([...sel.options].map((o) => o.value)), cur = sel.value;
-  const key = `${cur}|${[...have].join(",")}`;
+  const key = `${cur}|${[...have].join(",")}|${id === "fit" ? $("shot").value : ""}`;
   if (box.dataset.k === key) return;
   box.dataset.k = key; box.textContent = "";
   for (const [v, title, sub] of rows) {
     if (!have.has(v)) continue;
     const b = el("button", `qpick-r${v === cur ? " on" : ""}`);
     b.type = "button"; b.setAttribute("role", "radio"); b.setAttribute("aria-checked", String(v === cur));
-    b.append(el("span", "qpick-n", title), el("small", "qpick-s", sub));
+    b.append(el("span", "qpick-n", typeof title === "function" ? title() : title), el("small", "qpick-s", sub));
     b.onclick = () => { if (sel.value === v) return; haptic(); sel.value = v; sel.dispatchEvent(new Event("change", { bubbles: true })); };
     box.append(b);
   }
@@ -2427,7 +2438,9 @@ function framesData(n, total, el) {
   const picked = S.picked;
   if (!picked.length) {
     head.append(el("span", "", "Кадры"), el("span", "", framesWord()));
-    return [head];
+    const list = el("dl", "qd-l");
+    list.append(el("dt", "", "Как менять кадры"), el("dd", "qd-v", fitTitle()));
+    return [head, list];
   }
   const vids = picked.filter((p) => p.type === "video").length, photos = picked.length - vids;
   head.append(el("span", "", "Кадры"), el("span", "", `${picked.length} всего`));
@@ -2437,13 +2450,16 @@ function framesData(n, total, el) {
   if (photos) list.append(el("dt", "", "Фото"), el("dd", "", String(photos)));
   if (vids) list.append(el("dt", "", "Видео"), el("dd", "", `${vids} · ${fmt(vsec)}`));
   const fit = $("fit").value;
-  list.append(el("dt", "", "Как менять кадры"), el("dd", "qd-v", $("fit").selectedOptions[0]?.textContent || ""));
+  list.append(el("dt", "", "Как менять кадры"), el("dd", "qd-v", fitTitle()));
   const m = picked.length;
   const photo = $("autoShot").checked ? 4 : Number($("shot").value) || 4;
   const have = vsec + photos * photo;
   let how = "";
   if (fit === "ayah") how = m >= n ? `По кадру на аят, ≈ ${fmt(total / n)} каждый` : `${m} ${plural(m, "кадр", "кадра", "кадров")} на ${n} ${plural(n, "аят", "аята", "аятов")}: пойдут по кругу`;
-  else if (fit === "equal") how = `Каждому кадру ≈ ${fmt(total / m)}${m < total / 15 ? ", кадры повторятся" : ""}`;
+  else if (fit === "every") {
+    const need = Math.max(1, Math.ceil(total / shotSec() - 1 / 3)); // как everyStarts: короткий остаток остаётся за последним кадром
+    how = m < need ? `${need} ${plural(need, "смена", "смены", "смен")} на ${m} ${plural(m, "кадр", "кадра", "кадров")}: пойдут по кругу` : m > need ? `В ролик войдут первые ${need} из ${m}` : "Каждый кадр по разу";
+  } else if (fit === "equal") how = `Каждому кадру ≈ ${fmt(total / m)}${m < total / 15 ? ", кадры повторятся" : ""}`;
   else if (fit === "last") how = have >= total - 0.5 ? `Видео целиком, хватит на весь ролик` : `Не хватает ≈ ${fmt(total - have)} видео`;
   else if (fit === "length") how = have > total + 0.5 ? `Срежется ≈ ${fmt(have - total)} с самых длинных видео` : have < total - 0.5 ? `Видео короче ролика на ${fmt(total - have)}: замедлятся` : "Видео ровно по длине ролика";
   const note = el("p", "qd-n" + (fit === "last" && have < total - 0.5 ? " bad" : ""), how);
@@ -2692,9 +2708,12 @@ function applyPrefs(p, fromLink) {
   setIf("shuffle", p.shuffle);
   setIf("transition", p.transition);
   setIf("slowmo", p.slowmo);
-  setIf("fit", p.fit);
-  setIf("autoShot", p.autoShot);
-  setIf("shot", p.shotSec);
+  // «Равномерно» с выключенной «Сменой кадра самой» было тем же, что «Каждые N секунд» (Mi 2026-12-26).
+  const every = p.fit === "every" || (p.fit === "equal" && p.autoShot === false);
+  setIf("fit", every ? "every" : p.fit);
+  setIf("autoShot", every ? true : p.autoShot);
+  S.shotOld = every ? undefined : p.shotSec;
+  if (every || p.autoShot === false) setIf("shot", p.shotSec); else $("shot").value = 10;
   // «Вид кадра»: a saved choice comes back with its parts; an older one starts from «Кино».
   if (p.pinFrames && typeof p.pinFrames === "object") S.pinFrames = { ...p.pinFrames };
   pickBgLook(p.bgLook || "cinema", true);
@@ -2741,7 +2760,7 @@ function collectPrefs() {
     tafsirMode: S.tf.mode, tafsirSec: S.tf.sec, tafsirRu: $("tfRu").checked || undefined, tafsirVoice: S.tf.voice, tafsirOwn: S.tf.ownId || undefined, tafsirShow: $("tafsirShow").checked,
     output: S.output, format: S.format, myOn: $("myOn").checked, stock: $("stock").checked, source: $("stockSource").value,
     themes: [...S.themes], query: $("query").value.trim(), byMeaning: S.meaning, noPeople: $("noPeople").checked, shuffle: $("shuffle").checked,
-    transition: $("transition").value, slowmo: $("slowmo").value || undefined, fit: $("fit").value || undefined, autoShot: $("autoShot").checked, shotSec: Number($("shot").value),
+    transition: $("transition").value, slowmo: $("slowmo").value || undefined, fit: $("fit").value || undefined, autoShot: autoShot(), shotSec: shotSec(),
     bgLook: S.bgLook, ...bgLookParts(),
     subsOn: $("subsOn").checked, look: lookVal(), show: $("show").value, trText: $("trText").checked, numOn: $("numOn").checked, hlOn: $("hlOn").checked, learnOn: $("learnOn").checked, labelOn: $("labelOn").checked, topicOn: $("topicOn").checked, topicSrc: S.topicSrc || "ruku",
     pin: S.pin || "", pinFrames: S.pinFrames && Object.keys(S.pinFrames).length ? S.pinFrames : undefined, dim: S.dim || 0, labelFmt: S.labelFmt || "name", reciterOn: !!S.reciterOn, numMark: S.numMark || "mushaf", stencil: !!S.stencil,
@@ -2819,10 +2838,10 @@ function renderBody(tpl) {
       own: false, stock: $("stock").checked && S.cfg.stock, source: $("stockSource").value,
       picked: picked.map((p) => (p.photo ? { photo: p.photo, type: p.type } : { url: p.url, type: p.type })),
       // Nothing picked under a ready look: the frames come from the look's own theme (its card shows the first of them).
-      // Кадр, подобранный под аят, стоит под своим аятом, что бы ни было выбрано в «Смене кадров».
+      // Кадры по смыслу идут в порядке аятов: перемешать их нельзя.
       ...lookTheme(picked), noPeople: $("noPeople").checked, shuffle: !mean && $("shuffle").checked,
-      transition: $("transition").value, shotSec: Number($("shot").value), autoShot: $("autoShot").checked,
-      slowmo: $("slowmo").value || "blend", fit: mean ? "ayah" : $("fit").value || "ayah",
+      transition: $("transition").value, shotSec: shotSec(), autoShot: autoShot(),
+      slowmo: $("slowmo").value || "blend", fit: $("fit").value || "ayah",
       ...bgLookParts(), dim: S.dim || 0,
       // У треда свои кадры под аятами лежат в шаблоне отдельно, по темам.
       ...(mean && !tpl ? { placed: placedHere(), refused: S.refused } : {}),
@@ -3522,6 +3541,8 @@ const H = {
   postLook: (id) => (FZ?.isCard(id) ? curLook() : ""),
   postSample: (id) => FZ?.sample(id) || null,
   postShot: (id) => FZ?.shot(id) || null,
+  /** Сколько секунд в видео, если страница уже знает. */
+  clipSec: (x) => S.durs.get(keyOf(x)) || 0,
   pickPost: (id) => FZ?.pick(id),
   locked: () => Boolean(FZ?.locked()),
   // На обычной странице хвост с тафсиром листается и играет, когда тафсир озвучен (Mi 2026-12-23: «на предпросмотр выйти»).
@@ -3816,7 +3837,10 @@ async function init() {
   // «Ещё настройки» — стрелка, а не тумблер (класса .switch у неё нет): без этого блок раскрывался пустым (Mi 2026-12-20).
   $("fineOn").addEventListener("change", syncOpts);
   document.querySelectorAll("#formats button").forEach((b) => (b.onclick = () => { pickFormat(b.dataset.f); summary(); }));
-  $("shot").addEventListener("input", () => { $("shotV").textContent = $("shot").value; });
+  // «Смена кадров»: телефон показывает кадры так, как они встанут в ролике.
+  $("shot").addEventListener("input", () => { selHints(); autoHint(); screen?.repaintBg(); });
+  $("shot").addEventListener("change", summary);
+  $("fit").addEventListener("change", () => screen?.frames());
   for (const id of ["gradeAmt", "vignette"]) $(id).addEventListener("input", bgLookLabels);
   $("go").onclick = go;
   $("cancelBuild").onclick = cancelBuild;

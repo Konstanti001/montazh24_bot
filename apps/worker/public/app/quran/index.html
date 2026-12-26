@@ -5,12 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>Коран → Reels</title>
   <!-- The page's scripts load at once, not one after another. -->
-  <link rel="modulepreload" href="./quran.js?v=20261226pair" />
-  <link rel="modulepreload" href="./frame.js?v=20261226pair" />
+  <link rel="modulepreload" href="./quran.js?v=20261226every" />
+  <link rel="modulepreload" href="./frame.js?v=20261226every" />
   <link rel="modulepreload" href="./textfit.js?v=20261226pair" />
   <link rel="modulepreload" href="./lookpv.js?v=20261226pair" />
-  <link rel="modulepreload" href="./screen.js?v=20261226pair" />
-  <link rel="modulepreload" href="./frameswap.js?v=20261224swap" />
+  <link rel="modulepreload" href="./screen.js?v=20261226every" />
+  <link rel="modulepreload" href="./frameswap.js?v=20261226every" />
+  <link rel="modulepreload" href="./shotplan.js?v=20261226every" />
   <link rel="modulepreload" href="./tlvoice.js?v=20261223voiced" />
   <link rel="modulepreload" href="./zones.js?v=20261224text" />
   <link rel="modulepreload" href="./qrlook.js?v=20261224fx" />
@@ -38,7 +39,7 @@
   <link rel="modulepreload" href="./cutcompare.js?v=20261220sf2" />
   <link rel="modulepreload" href="./recmanual.js?v=20261223mp3" />
   <link rel="modulepreload" href="./themes.js?v=20261220fzm" />
-  <link rel="modulepreload" href="./factory.js?v=20261225voice" />
+  <link rel="modulepreload" href="./factory.js?v=20261226every" />
   <link rel="modulepreload" href="./say.js?v=20261223prep" />
   <link rel="modulepreload" href="./saytext.js?v=20261223prep" />
   <link rel="modulepreload" href="../save.js" />
@@ -71,7 +72,7 @@
   <link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=Forum&family=Golos+Text:wght@500;700&family=Tenor+Sans&family=Cormorant+Garamond:wght@600&family=Manrope:wght@700&family=Prata&family=Old+Standard+TT:wght@700&family=El+Messiri:wght@700&family=Ysabeau:wght@600&family=Marcellus&family=Cinzel:wght@600&family=Aref+Ruqaa:wght@700&family=Amiri:wght@400;700&family=Amiri+Quran&family=Scheherazade+New:wght@700&family=Noto+Naskh+Arabic:wght@700&family=Lateef:wght@700&family=Noto+Kufi+Arabic:wght@800&family=Harmattan:wght@700&family=IBM+Plex+Sans+Arabic:wght@700&family=Noto+Sans+Arabic:wght@700&family=Alice&family=Lora:wght@700&family=Philosopher:wght@700&family=Yeseva+One&family=Abril+Fatface&family=Fredericka+the+Great&family=Marck+Script&display=swap" />
   <link rel="stylesheet" href="../styles.css" />
   <link rel="stylesheet" href="../text/text.css" />
-  <link rel="stylesheet" href="./quran.css?v=20261224orn" />
+  <link rel="stylesheet" href="./quran.css?v=20261226every" />
   <link rel="stylesheet" href="./screen.css?v=20261224orn" />
   <link rel="stylesheet" href="./factory.css?v=20261224ed" />
 </head>
@@ -252,8 +253,8 @@
             <div class="qpick" id="fitBox"><div class="qpick-t">Как менять кадры</div><div id="fitList" class="qpick-l" role="radiogroup" aria-label="Как менять кадры"></div>
               <select id="fit" class="hidden" aria-hidden="true" tabindex="-1"></select><small class="sel-hint hidden" id="fitHint"></small></div>
             <label id="autoRow" class="q sm"><span class="qt"><b>Смена кадра сама</b><small id="autoHint"></small></span><input id="autoShot" type="checkbox" class="switch" checked /></label>
-            <label id="shotBox" class="hidden">Смена кадра каждые: <b id="shotV">5</b> с
-              <input id="shot" type="range" min="2" max="10" step="0.5" value="5" />
+            <label id="shotBox" class="qshot hidden"><span id="shotN">Кадр держится</span>: <b id="shotV">10</b> с
+              <input id="shot" type="range" min="2" max="30" step="1" value="10" />
             </label>
             <label class="q sm" id="shuffleRow"><span class="qt"><b>Перемешать кадры</b></span><input id="shuffle" type="checkbox" class="switch" /></label>
             <div class="qpick"><div class="qpick-t">Если видео короче своего места</div><div id="slowmoList" class="qpick-l" role="radiogroup" aria-label="Если видео короче"></div>
@@ -516,6 +517,6 @@
     </section>
   </main>
   <div id="busy" class="busy hidden" role="alertdialog" aria-live="assertive"><div class="busybox"><div class="spinner"></div><div id="busyText">Загружаю…</div></div></div>
-  <script type="module" src="./quran.js?v=20261226pair"></script>
+  <script type="module" src="./quran.js?v=20261226every"></script>
 </body>
 </html>

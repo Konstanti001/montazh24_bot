@@ -51,11 +51,11 @@ test("выбранные нажатием кадры сильнее подбор
   assert.deepEqual([r.byMeaning(), r.S.picked.map((x) => x.url)], [false, ["a"]]);
 });
 
-test("кадр стоит под своим аятом: «Смена кадров» и «Перемешать» в ролик тогда не идут и на экране погашены", () => {
+test("кадры по смыслу идут в порядке аятов, а как они меняются, выбирает человек (Mi 2026-12-26: «сейчас только один» режим)", () => {
   const body = cut(js, "function renderBody(tpl)", "\n}");
   assert.match(body, /shuffle: !mean && \$\("shuffle"\)\.checked/);
-  assert.match(body, /fit: mean \? "ayah" :/);
-  for (const x of ['data-go="shots"', 'data-cyc="fit"']) assert.match(screen, new RegExp(`\\$\\{by \\? " dimmed" : ""\\}" ${x}`), x);
+  assert.match(body, /fit: \$\("fit"\)\.value \|\| "ayah"/);
+  for (const x of ['data-go="shots"', 'data-cyc="fit"']) { assert.ok(screen.includes(x), x); assert.doesNotMatch(screen, new RegExp(`dimmed" : ""\\}" ${x}`), x); }
 });
 
 test("«Что в кадре»: темы даёт сервер, тема выключает подбор, ищется без закрывающего экран окна", () => {

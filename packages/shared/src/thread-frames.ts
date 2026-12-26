@@ -12,7 +12,7 @@ const LONG_AYAH_SEC = 12;
 /** More frames than this a reel never takes: each one is a file to download. */
 const MAX_FRAMES = 30;
 
-/** Frames one reel takes: with «С каждым аятом» one for each ayah and one more for every 12 s, otherwise one for each shot. */
+/** Frames one reel takes: with «С каждым аятом» one for each ayah and one more for every 12 s, otherwise one for each shot («Каждые N секунд»: one every N s). */
 export function framesNeed(p: { ayahs: number; sec: number; fit?: ShotFit; shotSec?: number }): number {
   const sec = Math.max(0, p.sec || 0);
   const n = (p.fit ?? "ayah") === "ayah" ? p.ayahs + Math.floor(sec / LONG_AYAH_SEC) : Math.ceil(sec / Math.max(2, p.shotSec || 5)) + 1;

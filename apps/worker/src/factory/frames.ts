@@ -27,7 +27,8 @@ export const meaningOn = (cy: Pick<Cycle, "template" | "settings">): boolean => 
 export function threadVisuals(cy: Pick<Cycle, "template" | "settings">): Visuals {
   const v: Visuals = { ...visualsOf(cy) }, on = cy.settings.meaning ?? null;
   if (on === null || on === (v.meaning === true)) return v;
-  if (on) return { ...v, meaning: true };
+  // Switched on in the thread's settings over a look approved without it: a frame for each ayah, until the look is saved again.
+  if (on) return { ...v, meaning: true, fit: "ayah", shuffle: false };
   const { query, themes, fit, shuffle } = (cy.template ?? {}) as { query?: string; themes?: unknown[]; fit?: string; shuffle?: boolean };
   return { ...v, meaning: false, fit: fit ?? "ayah", shuffle: shuffle === true, ...(query?.trim() || themes?.length ? { query: query ?? "", themes: themes ?? [] } : {}) };
 }
@@ -47,8 +48,9 @@ const plain = (x: unknown): unknown => {
 /** С чем собран ролик этих аятов, одним словом: вид, чтец и кадры. По нему видно, что пробный собран до их смены. */
 export function lookSig(cy: Pick<Cycle, "template" | "settings">, p: Unit): Promise<string> {
   const key = (x: { photo: string } | { url: string; id?: string }) => ("photo" in x ? x.photo : frameId(x)), all = threadVisuals(cy);
-  // Кадр по смыслу стоит под своим аятом: тема кадров и их смена тогда ничего не решают.
-  const { query: _q, themes: _t, fit: _f, shuffle: _s, shotSec: _n, autoShot: _a, ...byMeaning } = all;
+  // Кадры по смыслу: тема кадров тогда ничего не решает, а их смена — только если она не «С каждым аятом» (Mi 2026-12-26).
+  const { query: _q, themes: _t, shuffle: _s, fit, shotSec, autoShot, ...rest } = all;
+  const byMeaning = !fit || fit === "ayah" ? rest : { ...rest, fit, shotSec, autoShot };
   const [visuals, frames] = meaningOn(cy) ? [byMeaning, placedFor(cy, p).map((x) => `${x.at} ${key(x)}`).sort()] : [all, threadPool(cy).map(key)];
   // Перевод и тафсир голосом решает тред: что о них осталось в запросе вида, на ролик не влияет.
   const voice = voiceSig(cy), { read: _r, trWhen: _w, trVoice: _v, narrator: _d, ...mute } = (cy.template?.render ?? {}) as Record<string, unknown>;
