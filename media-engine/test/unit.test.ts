@@ -419,20 +419,47 @@ test("ass: 3D is drawn as the editor shows it (a smaller angle and narrower lett
   assert.match(ass, /\\fry23\.6/);
 });
 
-test("ass: a whole ayah keeps the translation at its own place while the two stay apart, else puts it next to the ayah", () => {
+test("ass: a whole ayah and the translation at its own place stand exactly where the user put them (Mi 2026-12-26)", () => {
   const words = [{ w: "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ", start: 0, end: 4 }];
   const tr = { to: "ru", lines: [{ text: "Во имя Аллаха, Милостивого, Милосердного!", start: 0, end: 4 }] };
-  const margin = (ass: string, name: string) => Number(ass.split("\n").find((l) => l.startsWith(`Style: ${name},`))!.split(",")[21]);
+  // The place of a line is on its event: every moment is laid out on its own text. Bottoms, px from the top of the frame.
+  const low = (ass: string, name: string) => 1350 - Number(ass.split("\n").find((l) => l.startsWith("Dialogue:") && l.includes(`,${name},,`))!.split(",")[7]);
+  const size = (ass: string, name: string) => Number(ass.split("\n").find((l) => l.startsWith(`Style: ${name},`))!.split(",")[2]);
+  const at = (y: number) => Math.round(y * 1350);
   const sub = (o: object) => parseBrandbook({ format: "4:5", subtitles: { wordsOnScreen: 1, positionY: 0.3, positionX: 0.4, translation: { place: "free", positionX: 0.6, ...o } } });
   const apart = buildAss(words, sub({ positionY: 0.82 }), tr, { fit: true });
-  assert.equal(margin(apart, "Sub"), Math.round(0.7 * 1350));
-  assert.equal(margin(apart, "Tr"), Math.round(0.18 * 1350));
+  assert.equal(low(apart, "Sub"), at(0.3));
+  assert.equal(low(apart, "Tr"), at(0.82));
   // Its own middle across the frame is kept too.
-  assert.match(apart.split("\n").find((l) => l.startsWith("Style: Tr,"))!, /,296,80,243,-1$/);
-  // Almost at the ayah's height: the two would overlap, so the translation goes right under the ayah.
+  assert.match(apart.split("\n").find((l) => l.startsWith("Style: Tr,"))!, /,296,80,\d+,-1$/);
+  // An older style with the two almost at one height: the ayah stays, the translation steps under it, in its own room.
   const close = buildAss(words, sub({ positionY: 0.32 }), tr, { fit: true });
-  assert.ok(margin(close, "Sub") > margin(close, "Tr"));
-  assert.match(close.split("\n").find((l) => l.startsWith("Style: Tr,"))!, /,80,296,\d+,-1$/);
+  assert.equal(low(close, "Sub"), at(0.3));
+  assert.ok(low(close, "Tr") - size(close, "Tr") >= at(0.3), "перевод под аятом");
+  assert.match(close.split("\n").find((l) => l.startsWith("Style: Tr,"))!, /,296,80,\d+,-1$/);
+  // Put close by hand (`near`): it stays that close, nothing jumps to the other side.
+  const near = buildAss(words, sub({ positionY: 0.4, near: 0.002 }), tr, { fit: true });
+  assert.equal(low(near, "Sub"), at(0.3)); assert.equal(low(near, "Tr"), at(0.4));
+  // Held by the magnet (`pair`): it follows the ayah wherever that goes, under it or over it, whatever its own height says.
+  for (const pair of ["below", "above"]) {
+    const y = (positionY: number) => { const a = buildAss(words, parseBrandbook({ format: "4:5", subtitles: { wordsOnScreen: 1, positionY, translation: { place: "free", positionY: 0.9, pair } } }), tr, { fit: true }); return [low(a, "Sub"), low(a, "Tr")]; };
+    const [a1, t1] = y(0.4), [a2, t2] = y(0.6);
+    assert.equal(a2! - a1!, at(0.6) - at(0.4));
+    assert.ok(Math.abs(t2! - t1! - (a2! - a1!)) <= 1, `${pair}: едет за аятом`);
+    assert.equal(t1! > a1!, pair === "below");
+  }
+});
+
+test("ass: a longer ayah pushes a translation put close to it, a shorter one leaves it where it was put", () => {
+  const long = "إِنَّ جَهَنَّمَ كَانَتْ مِرْصَادًا لِّلطَّٰغِينَ مَـَٔابًا لَّٰبِثِينَ فِيهَآ أَحْقَابًا لَّا يَذُوقُونَ فِيهَا بَرْدًا وَلَا شَرَابًا إِلَّا حَمِيمًا وَغَسَّاقًا";
+  const words = [{ w: "ٱللَّهُ ٱلصَّمَدُ", start: 0, end: 4 }, { w: long, start: 4, end: 9 }];
+  const tr = { to: "ru", lines: [{ text: "Аллах Самодостаточный", start: 0, end: 4 }, { text: "Воистину, Геенна является засадой", start: 4, end: 9 }] };
+  const book = parseBrandbook({ subtitles: { wordsOnScreen: 1, positionY: 0.5, sizePx: 90, translation: { place: "free", positionY: 0.42, sizePx: 40, near: 0.01 } } });
+  const ys = (name: string) => buildAss(words, book, tr, { fit: true }).split("\n").filter((l) => l.startsWith("Dialogue:") && l.includes(`,${name},,`)).map((l) => 1920 - Number(l.split(",")[7]));
+  const ar = ys("Sub"), t = ys("Tr");
+  assert.deepEqual([ar[0], ar.at(-1)], [960, 960], "аят стоит");
+  assert.equal(t[0], Math.round(0.42 * 1920), "у короткого аята перевод там, где поставили");
+  assert.ok(t.at(-1)! < t[0]! - 60, `длинный аят отодвинул перевод вверх: ${t}`);
 });
 
 test("ass: the title can take the second layer's look (Quran reel from a non-Arabic style)", () => {
@@ -806,9 +833,9 @@ test("Quran single screen (Mi 2026-12-18): the reel lays the captions out like t
   assert.equal(ownMv(own(0)) - ownMv(own(-0.05)), -96);
 
   // A translation at a place of its own stays where the user put it while the ayah is moved (Mi 2026-12-24).
-  const trMv = (ass: string) => Number(field(ass, "Tr")[21]);
+  const trMv = (ass: string) => Number(event(ass, "Tr")[7]);
   const freeTr = (dy: number) => buildAss(words, look("night", { zones: {}, blockDy: dy, translation: { place: "free", positionY: 0.8 } }), tr, { fit: true, labels: [] });
-  assert.equal(ownMv(freeTr(0)) - ownMv(freeTr(-0.05)), -96, "аят поднялся");
+  assert.equal(mvOf(freeTr(0)) - mvOf(freeTr(-0.05)), -96, "аят поднялся");
   assert.equal(trMv(freeTr(0)), trMv(freeTr(-0.05)), "перевод остался на своём месте");
 
   // The translation tied to the ayah, moved away from it with a finger (`gap`) and over it (`above`), in a centred look

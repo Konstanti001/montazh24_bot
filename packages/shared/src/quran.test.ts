@@ -614,6 +614,25 @@ test("перевод карточки, настроенный человеком
   assert.deepEqual(JSON.parse(JSON.stringify(kept({ trCaps: 1, trPx: 500, trUp: false }))), { ...frame, trUp: false });
 });
 
+test("аят и перевод, поставленные на карточке порознь (Mi 2026-12-26): каждый на своём месте, лишнее не берём", async () => {
+  const { QURAN_PIN_LOOKS, quranLookTr } = await import("./quran-looks.ts");
+  const { parseQuranPrefs, ayahFirstStyle, TextStyleSchema } = await import("./index.ts");
+  const glass = QURAN_PIN_LOOKS.find((l) => l.id === "glass")!.style;
+  for (const put of [null, 5, {}, { ar: 0.5 }, { ar: "0.5", tr: 0.6 }, { ar: NaN, tr: 0.6 }]) assert.equal(quranLookTr(glass, { put }), glass, JSON.stringify(put));
+  const out = quranLookTr(glass, { trPx: 60, trUp: true, trGap: 0.2, trY: 0.9, put: { ar: 0.5, tr: 0.56, near: 0.004, pair: "нет" } }), t = out.translation;
+  assert.deepEqual([out.positionY, t.place, t.positionX, t.positionY, t.near, t.pair, t.gap, t.sizePx], [0.5, "free", glass.positionX ?? 0.5, 0.56, 0.004, undefined, undefined, 60]);
+  const pair = quranLookTr(glass, { put: { ar: 0.99, tr: 0.02, pair: "above" } });
+  assert.deepEqual([pair.positionY, pair.translation.positionY, pair.translation.pair, pair.translation.near], [0.95, 0.1, "above", undefined]);
+  // У стиля, где главный слой — перевод, пара переворачивается вместе со слоями.
+  const ru = ayahFirstStyle(TextStyleSchema.parse({ font: "Montserrat ExtraBold", mainLang: "ru", positionY: 0.7, translation: { font: "Amiri Bold", place: "free", positionY: 0.3, near: 0.02, pair: "above" } }));
+  assert.deepEqual([ru.positionY, ru.translation.positionY, ru.translation.near, ru.translation.pair], [0.3, 0.7, 0.02, "below"]);
+  // Помнятся у карточки, у своих стилей под их номером; сломанное место отбрасывается одно.
+  const frame = { bgLook: "clean", gradeAmt: 100, vignette: 0, grain: false, motion: "pan", transition: "fade" }, kept = (put: unknown) => JSON.parse(JSON.stringify(parseQuranPrefs({ pinFrames: { own: { ...frame, put } } }).pinFrames?.own ?? null));
+  const good = { "own~a": { ar: 0.5, tr: 0.6, near: -0.01 }, "own~b": { ar: 0.4, tr: 0.3, pair: "above" } };
+  assert.deepEqual(kept({ ...good, "own~c": { ar: 5, tr: 0.6 }, "own~d": 1 }), { ...frame, put: good });
+  assert.deepEqual(kept("x"), frame);
+});
+
 test("подпись «Сура · аят» с резным узором: девять оформлений, текст для одного аята и для нескольких", async () => {
   // Mi 2026-12-24: «не как можно больше комбинаций… разными шрифтами… разделитель… резной какой-то».
   const { LABEL_DECOR_FORMATS, LABEL_FORMATS, labelDecorLook, labelDecorStyle, LabelStyleSchema, LABEL_ORNAMENTS, ornamentColor } = await import("./index.ts");

@@ -332,6 +332,14 @@ export const TranslationStyleSchema = z.object({
    * «не могу передвинуть перевод»). Moved with a finger on the card or in the editor; absent = the usual gap.
    */
   gap: z.number().min(0).max(0.8).optional(),
+  /**
+   * At its own place in a Quran reel (Mi 2026-12-26: «я тащу один, двигается другой»): how close to the ayah the user put
+   * it, edge to edge, a share of the frame's height (below zero = closer than the line boxes). A longer text of the same
+   * reel keeps at least this distance (`placeApart`). Absent = an older style.
+   */
+  near: z.number().min(-0.9).max(0.9).optional(),
+  /** Held by the magnet under or over the ayah: goes wherever the ayah goes, at the usual distance (or at `near`). */
+  pair: z.enum(["below", "above"]).optional(),
   /** The layer is switched on. Off: the translation is not drawn, even when the video has one. */
   on: z.boolean().default(true),
   /** Which ready-made look this line took in the editor ("" = by hand or the automatic one). */
@@ -557,7 +565,8 @@ export function ayahFirstStyle(style: TextStyle): TextStyle {
       shadow: style.shadow,
       align: style.align, lineW: style.lineW,
       // Next to each other the two keep their order; apart, each keeps its own place.
-      ...(own ? { place: "free", positionX: style.positionX, positionY: style.positionY } : { place: t.place === "below" ? "above" : "below", ...(t.gap ? { gap: t.gap } : {}) }),
+      ...(own ? { place: "free", positionX: style.positionX, positionY: style.positionY, ...(t.near !== undefined ? { near: t.near } : {}), ...(t.pair ? { pair: t.pair === "below" ? "above" : "below" } : {}) }
+        : { place: t.place === "below" ? "above" : "below", ...(t.gap ? { gap: t.gap } : {}) }),
     },
   });
 }
