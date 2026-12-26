@@ -646,6 +646,7 @@ test("пробный ролик помнит, с чем он собран: ви�
     const body = (more: any = {}, vis: any = {}) => ({ prefs: { translation: "ru.kuliev", byMeaning: true }, rows: T1, placed: [], refused: [], frames: [], meaning: true, render: { reciter: "ar.husary", translation: "ru.kuliev", visuals: { stock: true, meaning: true, query: "clouds sky", fit: "ayah", vignette: 20, ...vis }, subtitles: { enabled: true, label: true } }, ...more });
     const save = (b: any) => json(`${at}/template`, { ...b, approved: false }, "PUT"), old = async () => (await json(at)).trial.reel?.old;
     await json(`${at}/template`, body(), "PUT");
+    await json(at, { settings: c.settings }, "PUT");
     for (const m of sent.splice(0)) if (m.factory) await runFactoryMessage(env, m.factory);
     db.prepare(`UPDATE jobs SET status = 'done', output_key = 'users/100/a.mp4'`).run();
     assert.equal(await old(), false);
@@ -1135,9 +1136,13 @@ test("«Пробный ролик» (Mi 2026-12-24): тред собирает �
     const pubs = () => db.prepare(`SELECT b.id, b.platform, b.status, b.privacy, b.trial, b.chat_id, b.job_id, p.title FROM publications b JOIN jobs j ON j.id = b.job_id JOIN projects p ON p.id = j.project_id ORDER BY b.created_at, b.rowid`).all() as any[];
     const queued = () => (db.prepare(`SELECT COUNT(*) AS n FROM publish_queue`).get() as any).n;
 
+    // «Сохранить настройки» на экране вида (Mi 2026-12-26: «пробный ролик пока не собирать сразу на этом экране»).
     await json(`/factory/cycles/${c.id}/template`, look("ru.kuliev"), "PUT");
     let v = await view();
-    assert.deepEqual([v.status, v.trial.step, v.topics.left], ["active", "build", 6], "вид одобрен — собирается; тему у серии проба не занимает");
+    assert.deepEqual([v.status, v.hasTemplate, v.trial.step, sent.filter((m) => m.factory).length, posts()], ["draft", true, "new", 0, []], "вид сохранён, ничего не собирается");
+    // «Собрать пробный ролик» на странице треда.
+    v = await json(`/factory/cycles/${c.id}`, { settings }, "PUT");
+    assert.deepEqual([v.status, v.trial.step, v.topics.left], ["active", "build", 6], "тему у серии проба не занимает");
     // Mi 2026-12-24: «сейчас текущая тема подписана как следующие темы» — она стоит отдельно, следующих видно три.
     assert.deepEqual([v.topics.place, v.topics.now, v.topics.next.map((t: any) => t.name)], ["Ан-Наба", "Спор о великой вести", ["Знамения творения земли", "День воздаяния", "Геенна для преступивших"]]);
     // Mi 2026-12-24: «внутри новые кадры, а в пробном старые» — экран вида стоял на следующей теме, а не на теме пробного.
@@ -1172,10 +1177,12 @@ test("«Пробный ролик» (Mi 2026-12-24): тред собирает �
     db.prepare(`UPDATE publications SET status = 'deleted'`).run(); assert.deepEqual((await trial()).step, "ready", "удалён отовсюду — можно отправить снова");
     set("done", url);
 
-    // Не понравился вид: одобрен другой — та же тема собирается ещё раз; отправленный раньше остаётся отправленным.
-    await json(`/factory/cycles/${c.id}/template`, { ...look("ru.porokhova"), approved: false }, "PUT");
-    assert.equal((await view()).trial.step, "out", "пока вид выбирают, ничего не собирается");
+    // Не понравился вид: сохранён другой — ролик прежний, и страница треда это говорит. Собрали заново — та же тема
+    // собирается ещё раз, отправленный раньше остаётся отправленным.
     await json(`/factory/cycles/${c.id}/template`, look("ru.porokhova"), "PUT");
+    await build();
+    assert.deepEqual([(await view()).trial.step, (await view()).trial.reel, pubs().length], ["out", { ...reel, old: true }, 1], "с новым видом сам он не собирается");
+    await json(`/factory/cycles/${c.id}/restart`, {});
     await build(false);
     assert.deepEqual([posts().map((p) => p.at), (await view()).trial.step, pubs().map((p) => p.status)], [["78:1"], "build", ["done", "draft"]]);
     assert.deepEqual(await trial(), { step: "build", error: null, reel: null, posts: [{ ...up, state: "done", url, del: "signin", old: true }] }, "ролик с прежним видом не показывается, но его ссылка и «Удалить» остаются");
@@ -1240,7 +1247,9 @@ test("«Название и описание роликов» (Mi 2026-12-24: «
     await json(`/factory/cycles/${c.id}`, { settings: { ...settings, post: null, ahead: 3 } }, "PUT");
     assert.equal((await json(url)).title.own, true);
     await json(`/factory/cycles/${c.id}/template`, { prefs: { translation: "ru.kuliev" }, render: { reciter: "ar.husary", translation: "ru.kuliev", format: "9:16", subtitles: { enabled: true } } }, "PUT");
+    await json(`/factory/cycles/${c.id}`, { settings }, "PUT");
     await build();
+    assert.equal((db.prepare(`SELECT COUNT(*) AS n FROM factory_posts`).get() as any).n, 1, "собирается по кнопке на странице треда");
     assert.equal((await json(url)).youtube.title, "Тема: Спор о великой вести (Ан-Наба)", "на самом пробном то же");
 
     // Серия: ролики в очереди следуют за текстом треда, вписанное одному ролику остаётся.
@@ -1351,12 +1360,14 @@ test("«Пробный ролик» не собрался: причина вид
     const build = async () => { for (const m of sent.splice(0)) if (m.factory) await runFactoryMessage(env, m.factory); await factoryTick(env); };
     const step = async () => (await json(`/factory/cycles/${c.id}`)).trial;
     await json(`/factory/cycles/${c.id}/template`, { prefs: {}, render: { reciter: "own.nobody", translation: "ru.kuliev", subtitles: { enabled: true } } }, "PUT");
+    await json(`/factory/cycles/${c.id}`, { settings }, "PUT");
     await build(); await build();
     const t = await step();
     assert.equal(t.step, "failed"); assert.ok(t.error && !t.error.startsWith("Автомонтаж"), `причина без служебного начала: ${t.error}`);
     assert.equal((db.prepare(`SELECT COUNT(*) AS n FROM publications`).get() as any).n, 0);
-    // Сборка в контейнере сорвалась: ролика в чате нет, на странице это видно.
+    // Другой чтец сохранён, «Собрать ещё раз». Сборка в контейнере сорвалась: ролика в чате нет, на странице это видно.
     await json(`/factory/cycles/${c.id}/template`, { prefs: {}, render: { reciter: "ar.husary", translation: "ru.kuliev", subtitles: { enabled: true } } }, "PUT");
+    await json(`/factory/cycles/${c.id}/restart`, {});
     await build();
     db.prepare(`UPDATE jobs SET status = 'error'`).run();
     assert.deepEqual([(await step()).step, (await step()).reel], ["failed", null]);
@@ -1374,8 +1385,10 @@ test("линия прогресса (Mi 2026-12-24: «чтобы полосоч�
     const settings = { read: true, auto: true, cut: "topics", start: { surah: 78, ayah: 1 }, end: { surah: 78, ayah: 40 }, ahead: 2, times: ["12:00"], tz: 180, reciter: "ar.husary", trial: true };
     const c = await json("/factory/cycles", { name: "Коран по темам", settings }), at = `/factory/cycles/${c.id}/trial`;
     const job = (status: string, progress: number | null) => db.prepare(`UPDATE jobs SET status = ?, progress = ?`).run(status, progress);
-    assert.deepEqual(await json(at), { step: "new", progress: 0 }, "вид не одобрен: линия пустая");
+    assert.deepEqual(await json(at), { step: "new", progress: 0 }, "вид не выбран: линия пустая");
     await json(`/factory/cycles/${c.id}/template`, { prefs: {}, render: { reciter: "ar.husary", translation: "ru.kuliev", subtitles: { enabled: true } } }, "PUT");
+    assert.deepEqual(await json(at), { step: "new", progress: 0 }, "вид сохранён: собирать ещё не просили");
+    await json(`/factory/cycles/${c.id}`, { settings }, "PUT");
     assert.deepEqual(await json(at), { step: "build", progress: 0.03 });
     for (const m of sent.splice(0)) if (m.factory) await runFactoryMessage(env, m.factory);
     assert.deepEqual(await json(at), { step: "build", progress: 0.05 }, "ролик ждёт сборщика");
@@ -1423,6 +1436,7 @@ test("«С конца» (Mi 2026-12-26): пробный на последнюю 
     assert.deepEqual([c.settings.fromEnd, c.topics.place, c.topics.now], ["topics", "Суры 107–1", "Горе небрежным в намазе"]);
     assert.deepEqual(c.topics.next.map((t: any) => `${t.surah}:${t.from}-${t.to}`), ["107:1-3", "106:1-4", "105:1-5"]);
     await json(`${at}/template`, { prefs: { reciter: "ar.husary" }, render: { reciter: "ar.husary", translation: "ru.kuliev", format: "9:16", subtitles: { enabled: true } } }, "PUT");
+    await json(at, { settings }, "PUT");
     const run = async () => { for (const m of sent.splice(0)) if (m.factory) await runFactoryMessage(env, m.factory); };
     const rows = () => db.prepare(`SELECT surah || ':' || ayah_from || '-' || ayah_to AS t FROM factory_posts WHERE cycle_id = ? ORDER BY n`).all(c.id).map((r: any) => r.t);
     await run(); await run();
