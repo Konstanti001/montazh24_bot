@@ -5,9 +5,9 @@ import { currentMyStyle, fontOf, initSubStyle, myStyles, onSubStyle, openSubSett
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { capRows, mountDrum } from "./drum.js?v=20261224speed";
-import { basmalaBefore, initFrame } from "./frame.js?v=20261226lay";
-import { mountScreen } from "./screen.js?v=20261226lay";
-import { pinPreview } from "./lookpv.js?v=20261226lay";
+import { basmalaBefore, initFrame } from "./frame.js?v=20261226anim";
+import { mountScreen } from "./screen.js?v=20261226anim";
+import { pinPreview } from "./lookpv.js?v=20261226anim";
 import { logoBody } from "../logostyle.js";
 import { isRecReciter, playSeamless } from "./seamless.js?v=20261220sf2";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";

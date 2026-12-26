@@ -13,6 +13,7 @@ import { captionSize, fitLen, fitTexts, placeApart, realLines, roughLines, stack
 import { logoPad } from "../logostyle.js";
 import { SIGN_ADV, signKeep, signLookCss, signStretch } from "../ayahsign.js?v=20261226lay";
 import { shotPlan } from "./shotplan.js?v=20261226every";
+import { livesOf } from "./textanim.js?v=20261226anim";
 import { qrArFont, qrGen, qrGeom, qrHTML, qrInfo, qrLayoutOfStyle, qrLinesFor, qrMeasure, qrModuleFor, qrRuFont, qrSpot } from "./qrlook.js?v=20261226lay";
 
 /** Аят и перевод на карточках, пока текст выбранных аятов не пришёл (94:5, как в прежней ленте видов). */
@@ -310,6 +311,8 @@ export function initFrame(H) {
     // Тафсир, который ещё не листается: на сколько секунд он длиннее полоски (кадры по времени делят весь ролик).
     TL.rest = TL.tail ? 0 : Math.max(0, Number(H.tailSec?.()) || 0);
     TL.longest = longestOf(TL);
+    // Когда каждый кусок текста приходит и уходит: по этим временам карточка играет его анимацию (`textAnim` в screen.js).
+    TL.lives = livesOf(TL.words, TL.phrases, TL.tail, TL.total);
     // Тафсир озвучен: он звучит на хвосте (страница даёт куски диктора по ключу `fz-tf`). `url` — какая это запись, а не
     // адрес; `ready` — ссылки уже на руках, звук можно собрать заранее, до ▶.
     if (TL.tail && H.tailVoiced && H.tailVoiced()) TL.audio = [...TL.audio, { tts: true, key: "fz-tf", url: H.tailId?.() || "", ready: Boolean(H.tailId?.()), at: TL.total, dur: TL.tail.sec }];
