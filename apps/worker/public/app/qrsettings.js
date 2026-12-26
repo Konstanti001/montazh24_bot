@@ -8,7 +8,7 @@ import { pushBack } from "./backstack.js";
 import {
   QR_AR_FONTS, QR_CTA_COLORS, QR_RU_FONTS, QR_STYLE_DEFAULT, qrArFont, qrGeom, qrHTML, qrLayoutOfStyle, qrLinesFor, qrMeasure,
   qrModuleFor, qrRuFont, qrSpot, qrStyleOf,
-} from "./quran/qrlook.js?v=20261224fx";
+} from "./quran/qrlook.js?v=20261226lay";
 
 const tg = window.Telegram?.WebApp;
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -37,9 +37,10 @@ export function closeQrSettings() { if (!current) return false; current.close();
 /**
  * Открыть окно. `style` — настройки, если страница их уже знает (иначе спросим сервер); `info` — сведения о суре
  * первого аята, `kind` — куда ведёт код («sources» — источники тафсира, «bot» — в бот), `logoUrl` — логотип для центра
- * кода (null — логотипа нет; не задан — спросим «/logo»). `onChange(style)` получает каждое изменение сразу.
+ * кода (null — логотипа нет; не задан — спросим «/logo»). `onChange(style)` получает каждое изменение сразу. `over` — поверх
+ * редактора стиля: страницу под ним уже держит он.
  */
-export async function openQrSettings({ api, toast = () => {}, style, info, kind = "sources", logoUrl, onChange, onClose } = {}) {
+export async function openQrSettings({ api, toast = () => {}, style, info, kind = "sources", logoUrl, onChange, onClose, over = false } = {}) {
   if (current) return;
   const [ui, lg] = await Promise.all([
     style ? Promise.resolve(null) : api("/ui-prefs").catch(() => ({})),
@@ -50,6 +51,7 @@ export async function openQrSettings({ api, toast = () => {}, style, info, kind 
   const inf = info || SAMPLE_INFO;
 
   const sheet = el("div", "sheet lg qe");
+  if (over) sheet.style.zIndex = "110";
   sheet.setAttribute("role", "dialog");
   sheet.setAttribute("aria-label", "QR-код");
   const seg = (k, opts) => `<div class="qe-seg" data-seg="${k}" role="radiogroup">${opts.map(([v, t]) => `<button type="button" role="radio" data-v="${v}">${t}</button>`).join("")}</div>`;
@@ -102,7 +104,7 @@ export async function openQrSettings({ api, toast = () => {}, style, info, kind 
     const big = q("[data-big]"), bw = big.clientWidth || 240, bh = big.clientHeight || 180;
     const k = Math.min(0.62, (bw - 16) / g.w, (bh - 16) / g.h);
     const cq = (px) => `${(px * k).toFixed(2)}px`;
-    big.innerHTML = qrHTML({ g, W, uid: `qe${++uid}`, logoUrl: st.logo ? logo || "" : "", cq, label: "QR-код", fonts, still: !st.motion });
+    big.innerHTML = qrHTML({ g, W, uid: `qe${++uid}`, logoUrl: st.logo ? logo || "" : "", cq, label: "QR-код", fonts, still: !st.motion, style: st });
     const lw = q("[data-loc]").clientWidth || 74, s = lw / W;
     const sp = qrSpot({ window: false, top: 0 }, W, H, g.w, g.h, false, null, st.place);
     Object.assign(q("[data-loc] i").style, { left: `${(sp.x * s).toFixed(1)}px`, top: `${(sp.y * s).toFixed(1)}px`, width: `${Math.max(3, g.w * s).toFixed(1)}px`, height: `${Math.max(3, g.h * s).toFixed(1)}px` });
@@ -185,7 +187,7 @@ export async function openQrSettings({ api, toast = () => {}, style, info, kind 
     current = null;
     if (timer) persist();
     sheet.remove();
-    unlock();
+    if (!over) unlock();
     releaseBack();
     onClose?.({ ...st });
   }
@@ -193,7 +195,7 @@ export async function openQrSettings({ api, toast = () => {}, style, info, kind 
   q("[data-close]").onclick = close;
   current = handle;
   document.body.append(sheet);
-  lock();
+  if (!over) lock();
   releaseBack = pushBack(close);
   render();
 }

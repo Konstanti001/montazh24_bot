@@ -66,6 +66,9 @@
    ширины кадра (cqw), строка слоя — ровно комната строк, без рамки плашки. */
 .fs.scn .fs-stage { container-type: inline-size; }
 .fs.scn .fs-island { display: none; }
+/* The letters of the card are moved, never read: a long press on them must not call the phone's magnifier and its text menu
+   (Mi's screenshot 2026-12-26: the magnifier lay over the topic that was being moved). */
+.fs-stage, .fs-stage * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .fs.scn .fs-sel { margin-left: -1px; margin-right: -1px; }
 .fs-txt.fs-mir { display: block; letter-spacing: normal; }
 .fs-min .fs-txt { white-space: normal !important; }
@@ -237,6 +240,30 @@
 @keyframes fs-away { 0% { transform: scale(1.9); opacity: 0; } 10% { transform: scale(1.65); } 20% { opacity: 1; } 25% { transform: scale(1.48); } 50% { transform: scale(1.29); } 75% { transform: scale(1.13); } 100% { transform: scale(1); } }
 @keyframes fs-out { to { opacity: 0; } }
 
+/* The frame of a caption that the card draws itself (the topic, the surah's name, the reciter, the number's sign, the
+   footnote, the QR code; Mi 2026-12-26: «любой слой можно было выделить, чтобы у него появилась рамка»). It lies over the
+   caption, so it has the look of the plate without its blur. The balls are the plate's own: teal is the size, gold the turn. */
+.fs-cap { position: absolute; z-index: 7; box-sizing: border-box; border-radius: 10px; border: 1px solid rgba(255,255,255,.62); pointer-events: auto; touch-action: none; cursor: grab;
+  background: rgba(255,255,255,.09); box-shadow: 0 0 0 1px rgba(5,8,18,.38), inset 0 0 0 1px rgba(5,8,18,.2); }
+.fs-cap:active { cursor: grabbing; border-color: rgba(56,189,248,.9); }
+.fs-cap .fs-h { display: grid; }
+.fs-cap .fs-h.sf, .fs-cap .fs-side { display: none; }
+.fs.sf .fs-cap:not(.mark) .fs-h.sf { display: grid; }
+/* near the side of the frame the balls step inwards, near its top and bottom they stand beside the caption */
+.fs-cap .fs-h.rot { right: -32px; top: -32px; }
+.fs-cap .fs-h.size { right: -32px; bottom: -32px; }
+.fs-cap.attop .fs-h.rot { top: -14px; }
+.fs-cap.atbot .fs-h.size { bottom: -14px; }
+.fs.sf .fs-cap.attop .fs-h.rot { top: auto; bottom: -62px; --leg: 270deg; }
+/* the sign of the number, the footnote and the QR code are not turned: they have one ball, the size */
+.fs-cap.mark .fs-h:not(.size) { display: none; }
+.fs-cap.num { pointer-events: none; }
+.fs-cap.num .fs-h { pointer-events: auto; }
+/* under the frame: its settings, one tap away (the dock below has the same «Текст») */
+.fs-capgo { position: absolute; z-index: 8; width: auto !important; min-height: 32px; padding: 0 14px !important; border-radius: 99px; font-size: 13px !important; font-weight: 700 !important; white-space: nowrap;
+  color: var(--accent-light) !important; background: rgba(23,24,28,.92) !important; border: 1px solid rgba(197,160,89,.55) !important; box-shadow: 0 6px 18px rgba(0,0,0,.42); }
+.fs-capgo::before { content: ""; position: absolute; inset: -6px; }
+
 /* pop-up panel over the bottom of the frame, opened from the dock (as in the reference) */
 .fs-pop { position: absolute; left: 8px; right: 8px; bottom: calc(var(--fs-dock-h) + 8px + env(safe-area-inset-bottom)); z-index: 5;
   max-height: 44%; display: flex; flex-direction: column; padding: 8px 12px 6px; border-radius: 20px;
@@ -247,9 +274,14 @@
 .fs-pophead { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 6px; border-bottom: 1px solid var(--line); margin-bottom: 4px; flex-shrink: 0; }
 .fs-pophead { min-height: 34px; }
 .fs-pophead > b { color: var(--accent-light); font-size: 15px; }
-/* which layer the panel works on: all the layers that are on, the chosen one in gold */
-.fs-layseg { min-width: 0; }
-.fs-layseg button { min-height: 28px; overflow: hidden; text-overflow: ellipsis; }
+/* which layer the panel works on: all the layers that are on, the chosen one in gold; they scroll sideways when they are many */
+.fs-layseg { min-width: 0; flex: 0 1 auto; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+.fs-layseg::-webkit-scrollbar { display: none; }
+.fs-layseg.moreL, .fs-layseg.moreR { --l: 0px; --r: 0px; -webkit-mask-image: linear-gradient(90deg, transparent, #000 var(--l), #000 calc(100% - var(--r)), transparent); mask-image: linear-gradient(90deg, transparent, #000 var(--l), #000 calc(100% - var(--r)), transparent); }
+.fs-layseg.moreL { --l: 26px; } .fs-layseg.moreR { --r: 26px; }
+.fs-layseg button { position: relative; min-height: 28px; flex-shrink: 0; white-space: nowrap; }
+/* (several blocks of one pane that are shown or hidden together: no box of their own) */
+.fs [data-fs="posBox"], .fs [data-fs="qrBox"], .fs [data-qlook] { display: contents; }
 .fs-x { position: relative; width: 34px !important; height: 34px; flex-shrink: 0; margin-left: auto; border-radius: 50%; background: rgba(255,255,255,.08) !important; color: var(--hint) !important; }
 .fs-x svg { width: 15px !important; height: 15px !important; }
 .fs-body { overflow-x: hidden; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding-bottom: 6px; min-height: 0; }
@@ -546,9 +578,9 @@
    The digits are taken out of the flow, so the box's baseline is its bottom and vertical-align puts it exactly. */
 .anum { position: relative; display: inline-block; width: .99em; height: 1.17em;
   margin: 0 .1em; vertical-align: -.245em; line-height: 1;
-  /* its own look, whatever the line has (outline, glow, colour): paper with a thin dark edge (subsettings.js AYAH_MARK_*) */
-  color: #F1E4C3; text-shadow: none; -webkit-text-stroke: 0; background: none; }
+  /* its own look, whatever the line has (outline, glow, colour): paper with a thin dark edge (ayahsign.js AYAH_MARK_*); its own colours from the editor come as --sg-… */
+  color: var(--sg-c, #F1E4C3); text-shadow: none; -webkit-text-stroke: 0; background: none; }
 .anum svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.anum svg path { fill: #F1E4C3; stroke: #2A1F14; stroke-width: 52; stroke-linejoin: round; paint-order: stroke fill; }
+.anum svg path { fill: var(--sg-c, #F1E4C3); stroke: var(--sg-o, #2A1F14); stroke-width: var(--sg-p, 52); stroke-linejoin: round; paint-order: stroke fill; }
 .anum-d { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: .36em;
-  color: #F1E4C3; -webkit-text-stroke: .07em #2A1F14; paint-order: stroke fill; }
+  color: var(--sg-c, #F1E4C3); -webkit-text-stroke: var(--sg-w, .07em) var(--sg-o, #2A1F14); paint-order: stroke fill; }

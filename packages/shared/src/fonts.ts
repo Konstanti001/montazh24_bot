@@ -379,6 +379,22 @@ export const TitleStyleSchema = z.object({
 });
 export type TitleStyle = z.infer<typeof TitleStyleSchema>;
 
+/**
+ * What any caption of a reel may have of its own besides its font, size and colour (Mi 2026-12-26: «нужно, чтобы любой слой
+ * можно было выделить… и настроить: цвет, обводка, тень, размер, шрифт. Сейчас только два»): the label, the theme, the
+ * reciter's name, the ayah's number and the source line. Absent = the caption looks as it did before it had these.
+ */
+const captionFx = {
+  outlineColor: hexColor.optional(),
+  outlinePx: z.number().min(0).max(12).optional(),
+  /** Shadow offset, blur, glow, plate, slant and turn, letter spacing and width: the whole set, once anything of it is changed. */
+  fx: TextFxSchema.optional(),
+  ...layerShadow,
+};
+
+/** The decorated ways to write the surah and ayah label (`LABEL_DECOR` in quran.ts). */
+export const LABEL_DECOR_FORMATS = ["leaf", "curls", "flower", "rhomb", "star", "chalk", "twig", "thin", "vines"] as const;
+
 /** Where the small surah and ayah label stands: at its own height, right over the text block or right under it. */
 export const LABEL_PLACES = ["top", "above", "below"] as const;
 /**
@@ -395,8 +411,14 @@ export const LabelStyleSchema = z.object({
   sizePx: z.number().int().min(0).max(140).default(0),
   color: z.union([z.literal(""), hexColor]).default(""),
   uppercase: z.boolean().optional(),
-  /** Extra space between letters, pixels (the spaced capitals of «А Л Ь - Б А К А Р А | 6 7»). */
+  /** Extra space between letters, pixels (the spaced capitals of «А Л Ь - Б А К А Р А | 6 7»). Its own `fx` has its own. */
   spacing: z.number().min(0).max(30).default(0),
+  ...captionFx,
+  /**
+   * The decorated way of writing whose font, size, spacing and case are already in this style: they were changed by hand
+   * after it was chosen, so it does not put its own back (`labelDecorStyle`).
+   */
+  decor: z.enum(LABEL_DECOR_FORMATS).optional(),
 });
 export type LabelStyle = z.infer<typeof LabelStyleSchema>;
 
@@ -414,8 +436,52 @@ export const ReciterStyleSchema = z.object({
   lang: z.enum(["ar", "ru"]).default("ar"),
   uppercase: z.boolean().default(false),
   spacing: z.number().min(0).max(30).default(0),
+  ...captionFx,
 });
 export type ReciterStyle = z.infer<typeof ReciterStyleSchema>;
+
+/**
+ * «Тема» (the ayahs' subject). It was always drawn as the title (under it, at 0.6 of its size); "auto"/0/""/absent still
+ * follow the title, a value of its own is the theme's alone. Its place is the title's (or `zones.topic`).
+ */
+export const TopicStyleSchema = z.object({
+  font: z.union([z.literal("auto"), FontIdSchema]).default("auto"),
+  /** 0 = the title's size, 0.6 of it under a title. */
+  sizePx: z.number().int().min(0).max(140).default(0),
+  color: z.union([z.literal(""), hexColor]).default(""),
+  uppercase: z.boolean().optional(),
+  ...captionFx,
+});
+export type TopicStyle = z.infer<typeof TopicStyleSchema>;
+
+/**
+ * The ayah number's sign. Its shape is chosen on the page (`numMark`); "" and absent keep the usual look: the ring in its
+ * paper colours, the mushaf's sign and the ornament in the ayah's own. Of `fx` only the shadow counts: the sign keeps its shape.
+ */
+export const SignStyleSchema = z.object({
+  color: z.union([z.literal(""), hexColor]).default(""),
+  /** Percent of its usual size. */
+  scale: z.number().int().min(60).max(130).default(100),
+  ...captionFx,
+});
+export type SignStyle = z.infer<typeof SignStyleSchema>;
+
+/**
+ * «Источник», the footnote under the tafsir. Its rows are laid out beforehand by the letter widths of its font, so the font
+ * stays; the scale keeps the longest row inside the frame. Without an outline or a shadow of its own it has the soft dark halo.
+ */
+export const SourceStyleSchema = z.object({
+  color: z.union([z.literal(""), hexColor]).default(""),
+  scale: z.number().int().min(70).max(110).default(100),
+  ...captionFx,
+});
+export type SourceStyle = z.infer<typeof SourceStyleSchema>;
+/** The three captions that got a style of their own on 2026-12-26 (looks saved before have none of them). */
+export const CaptionStyles = {
+  topic: TopicStyleSchema.optional(),
+  sign: SignStyleSchema.optional(),
+  source: SourceStyleSchema.optional(),
+};
 
 /**
  * Decoration of a Quran reel's frame (Mi 2026-12-13, own looks «Ромб и линия», «Золотая полоса», «Кинотитры»,
@@ -503,6 +569,7 @@ export const TextStyleSchema = z.object({
   title: TitleStyleSchema.default(TitleStyleSchema.parse({})),
   label: LabelStyleSchema.default(LabelStyleSchema.parse({})),
   reciter: ReciterStyleSchema.default(ReciterStyleSchema.parse({})),
+  ...CaptionStyles,
   deco: DecoStyleSchema.default(DecoStyleSchema.parse({})),
 });
 export type TextStyle = z.infer<typeof TextStyleSchema>;

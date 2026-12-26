@@ -948,3 +948,32 @@ test("ass: подпись с резным узором — шрифт и раз�
   const dark = { ...b, subtitles: { ...b.subtitles, label: { ...b.subtitles.label, color: "#2A2118" } } };
   assert.match(buildAss([{ w: "قُلْ", start: 0, end: 1 }], dark, undefined, { labels: [{ text: ayahLabel("78:1", "leaf"), start: 0, end: 9 }] }), /\\fnFirdaws Ornaments\\fs\d+\\fsp0\\c&H0018212A&/);
 });
+
+test("captions of a Quran reel with a look of their own (Mi 2026-12-26: «все слои можно было настраивать»): colour, outline, shadow, size, font; without one nothing changes", async () => {
+  const { QURAN_PIN_LOOKS, patchBrandbook } = await import("@montazher/shared");
+  const look = QURAN_PIN_LOOKS.find((l) => l.id === "window")!;
+  const base = patchBrandbook(parseBrandbook({}), { subtitles: { ...look.style, wordsOnScreen: 1, zones: {} } as never });
+  const words = [{ w: "قُلْ هُوَ ٱللَّهُ أَحَدٌ \u06DD\u0661", start: 0, end: 2 }], tr = { to: "ru", lines: [{ start: 0, end: 2, text: "Скажи: «Он — Аллах Единый»" }] };
+  const labels = [{ text: "Аль-Ихлас · 1", start: 0, end: 2 }, { text: "Единобожие", start: 0, end: 2, kind: "topic" as const }, { text: "Мишари Рашид аль-Афаси", start: 0, end: 2, kind: "reciter" as const }];
+  const make = (sub: object) => buildAss(words, patchBrandbook(base, { subtitles: sub as never }), tr, { fit: true, labels });
+  const line = (ass: string, k: string) => ass.split("\n").filter((x) => x.startsWith("Dialogue") && x.includes(`,${k},`)).at(-1)!;
+  const style = (ass: string, k: string) => ass.split("\n").find((x) => x.startsWith(`Style: ${k},`))!.split(",");
+  const fx = (x: object) => ({ ...base.subtitles.fx, shadowX: 0, shadowY: 0, shadowBlur: 0, glow: 0, box: false, ...x });
+  const plain = make({});
+  // One layer is changed, the lines of the others stay letter for letter.
+  const one = make({ topic: { font: "Lora Bold", sizePx: 64, color: "#FFE600", outlineColor: "#003355", outlinePx: 3, fx: fx({ shadowX: 5, shadowY: 6, shadowBlur: 2 }) } });
+  assert.deepEqual([style(one, "Topic")[1], style(one, "Topic")[3], style(one, "Topic")[5], style(one, "Topic")[16]], ["Lora Bold", "&H0000E6FF", "&H00553300", "3"]);
+  assert.match(line(one, "Topic"), /\\xshad5\\yshad6\\blur2/);
+  for (const k of ["Sub", "Tr"]) assert.equal(style(one, k).slice(0, 20).join(), style(plain, k).slice(0, 20).join());
+  // The number's sign: its own outline is seen on a line whose own outline is see-through (it carries the soft shadow).
+  const sign = make({ sign: { color: "#C5A059", scale: 125, outlineColor: "#000000", outlinePx: 4 } });
+  assert.match(line(sign, "Sub"), /\\c&H0059A0C5&\\bord4\\3c&H00000000&\\3a&H00&/);
+  // The plate of a turned caption is a shape turned with it: libass keeps its own plate level.
+  const flat = make({ label: { ...base.subtitles.label, fx: fx({ box: true }) } }), turned = make({ label: { ...base.subtitles.label, fx: fx({ box: true, rotate: 30 }) } });
+  assert.equal(style(flat, "Label")[15], "4"); assert.equal(style(turned, "Label")[15], "1");
+  assert.ok(!flat.includes("\\an5")); assert.match(turned, /Deco,,0,0,0,,\{\\an5\\pos\(\d+,\d+\)\\org\(\d+,\d+\)\\frz-30/);
+  assert.match(line(turned, "Label"), /\\frz-30/);
+  // A caption of one line stays one line inside the frame however large it is made.
+  const big = make({ reciter: { ...base.subtitles.reciter, sizePx: 120, spacing: 6 } });
+  assert.ok(Number(style(big, "Reciter")[2]) < 120); assert.match(line(big, "Reciter"), /\\q2/); assert.doesNotMatch(line(plain, "Reciter"), /\\q2/);
+});

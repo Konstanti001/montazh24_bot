@@ -1,13 +1,13 @@
 // «Коран → Reels» (trial page): ayahs + reciter + translation become a Reels or an MP3.
 // The Quran text and translations are shown exactly as the source gives them.
 import { bindSaveButtons } from "../save.js";
-import { currentMyStyle, fontOf, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyle, subStyleName, useMyStyle, useStyle } from "../subsettings.js?v=20261226pair";
+import { currentMyStyle, fontOf, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyle, subStyleName, useMyStyle, useStyle } from "../subsettings.js?v=20261226lay";
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { capRows, mountDrum } from "./drum.js?v=20261224speed";
-import { basmalaBefore, initFrame } from "./frame.js?v=20261226every";
-import { mountScreen } from "./screen.js?v=20261226every";
-import { pinPreview } from "./lookpv.js?v=20261226pair";
+import { basmalaBefore, initFrame } from "./frame.js?v=20261226lay";
+import { mountScreen } from "./screen.js?v=20261226lay";
+import { pinPreview } from "./lookpv.js?v=20261226lay";
 import { logoBody } from "../logostyle.js";
 import { isRecReciter, playSeamless } from "./seamless.js?v=20261220sf2";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
@@ -24,7 +24,7 @@ import { initAnalysis } from "./analysis.js?v=20261220ana2";
 import { openFactory, tailLines, webPass } from "./factory.js?v=20261226every";
 import { openSay } from "./saytext.js?v=20261223prep";
 import { MIC, readFree, STOP } from "./say.js?v=20261223prep";
-import { qrInfo, qrStyleOf } from "./qrlook.js?v=20261224fx";
+import { QR_AR_FONTS, QR_RU_FONTS, qrInfo, qrStyleOf } from "./qrlook.js?v=20261226lay";
 const KEPT = "quran-config";
 /**
  * До какой поры (мс от открытия страницы) ждать свежий ответ сервера, прежде чем рисовать экран из копии в телефоне.
@@ -3386,14 +3386,14 @@ function saveQrStyle() {
   qrSaveTimer = setTimeout(() => api("/ui-prefs", { method: "PUT", body: JSON.stringify({ qr: S.qrStyle }) }).catch((e) => toast(`QR-код не сохранился: ${e.message}`)), 400);
 }
 /** Редактор QR-кода поверх экрана: образец с сурой первого аята, и карточка меняется вместе с ним. */
-async function openQrEditor() {
-  const { openQrSettings } = await import("../qrsettings.js?v=20261224speed");
+async function openQrEditor({ over = false, onClose } = {}) {
+  const { openQrSettings } = await import("../qrsettings.js?v=20261226lay");
   const row = S.rows[0];
   const info = (row && qrInfo(`${row.surah}:${row.from}`, S.cfg?.qr, (S.cfg?.surahs || []).map((x) => x.name))) || undefined;
   const lg = S.logo, logoUrl = lg && lg.has && lg.enabled && lg.url ? lg.url : null;
   let placeAt = S.qrStyle.placeAt;
   await openQrSettings({
-    api, toast, style: S.qrStyle, info, kind: H.qrSources() ? "sources" : "bot", logoUrl,
+    api, toast, style: S.qrStyle, info, kind: H.qrSources() ? "sources" : "bot", logoUrl, over, onClose,
     onChange: (st) => {
       S.qrStyle = qrStyleOf(st);
       if (S.qrStyle.placeAt !== placeAt) { placeAt = S.qrStyle.placeAt; clearQrDrags(); }
@@ -3963,6 +3963,12 @@ async function init() {
         onToggle: (v) => H.setQrOn(v),
         frame: (W, Hh, k, st) => (A && screen ? A.qrLayer(A.lookOf(curLook()), { F: { w: W, h: Hh }, deco: st.deco, cq: (px) => `${(px * k).toFixed(2)}px` }) : null),
       }] : [])],
+      // Вид QR-кода правится и здесь (Mi 2026-12-26: «на QR-код какой-то тень, чтобы можно было поставить»): те же настройки, что
+      // у «Настройки → QR-код», один вид на человека. «Все настройки» открывает тот же лист поверх редактора.
+      ...(A && screen && S.cfg.quotes && Q ? { qr: {
+        style: () => S.qrStyle, set: (x) => { S.qrStyle = qrStyleOf({ ...S.qrStyle, ...x }); saveQrStyle(); },
+        all: (done) => openQrEditor({ over: true, onClose: done }), fonts: { ar: QR_AR_FONTS, ru: QR_RU_FONTS },
+      } } : {}),
       reelInfo: { caption: $("name").value.trim() || title || "", sound: S.cfg.reciters.find((r) => r.id === $("reciter").value)?.title || "" },
       // The two line switches here and the layer ticks in the editor are one choice.
       // The title typed in the editor (the pencil in «Слои») is the title of this reel.
