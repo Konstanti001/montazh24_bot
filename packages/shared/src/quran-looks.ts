@@ -410,19 +410,35 @@ export const QURAN_TR_PX = { min: 28, max: 96 } as const;
 /**
  * Перевод карточки, настроенный на экране (Mi 2026-12-24): «Заглавные» и размер с плашки «Текст», и место, куда его
  * перенесли пальцем отдельно от аята: над аятом или под ним и насколько дальше обычного (`gap`), а у вида, где у перевода
- * своё место («Квадрат и титры»), — его новая высота. Неверные значения ничего не меняют.
+ * своё место («Квадрат и титры»), — его новая высота. `put` (Mi 2026-12-26) — аят и перевод поставлены порознь: низ строк
+ * каждого и как близко их оставили; он важнее остальных мест. Неверные значения ничего не меняют.
  */
-export function quranLookTr(style: TextStyle, o: { trCaps?: unknown; trPx?: unknown; trUp?: unknown; trGap?: unknown; trY?: unknown }): TextStyle {
-  const t = style.translation, tied = t.place === "below" || t.place === "above";
+export function quranLookTr(style0: TextStyle, o: { trCaps?: unknown; trPx?: unknown; trUp?: unknown; trGap?: unknown; trY?: unknown; put?: unknown }): TextStyle {
+  const style = putPlaces(style0, o.put), t = style.translation, tied = t.place === "below" || t.place === "above", put = style !== style0;
   const num = (v: unknown, lo: number, hi: number) => (typeof v === "number" && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : null);
   const px = num(o.trPx, QURAN_TR_PX.min, QURAN_TR_PX.max), gap = num(o.trGap, 0, 0.8), y = num(o.trY, 0.1, 0.95);
   const patch: Partial<TextStyle["translation"]> = {
     ...(typeof o.trCaps === "boolean" ? { uppercase: o.trCaps } : {}),
     ...(px !== null ? { sizePx: Math.round(px) } : {}),
     ...(tied && (typeof o.trUp === "boolean" || gap !== null) ? { place: (typeof o.trUp === "boolean" ? o.trUp : t.place === "above") ? "above" as const : "below" as const, gap: gap ?? t.gap ?? 0 } : {}),
-    ...(!tied && y !== null ? { place: "free" as const, positionY: y } : {}),
+    ...(!tied && !put && y !== null ? { place: "free" as const, positionY: y } : {}),
   };
   return Object.keys(patch).length ? TextStyleSchema.parse({ ...style, translation: { ...t, ...patch } }) : style;
+}
+
+/** Аят и перевод, поставленные на карточке порознь, — своими местами в стиль (placeStyle в quran/frame.js делает то же). */
+function putPlaces(style: TextStyle, put: unknown): TextStyle {
+  const p = put && typeof put === "object" ? (put as Record<string, unknown>) : null, ok = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+  if (!p || !ok(p.ar) || !ok(p.tr)) return style;
+  const { gap: _g, near: _n, pair: _p, ...t } = style.translation, y = (v: number) => Math.max(0.1, Math.min(0.95, v));
+  return TextStyleSchema.parse({
+    ...style, positionY: y(p.ar),
+    translation: {
+      ...t, place: "free", positionY: y(p.tr),
+      ...(t.place === "free" ? {} : { positionX: style.positionX ?? 0.5, ...(style.lineW !== undefined ? { lineW: style.lineW } : {}) }),
+      ...(ok(p.near) ? { near: Math.max(-0.9, Math.min(0.9, p.near)) } : {}), ...(p.pair === "below" || p.pair === "above" ? { pair: p.pair } : {}),
+    },
+  });
 }
 
 /** Карточка «Стандартный» единого экрана: что на ней включено и какой у неё фон, как у готовых видов. */

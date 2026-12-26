@@ -126,3 +126,29 @@ export function fitTexts(o) {
   }
   return r;
 }
+
+/**
+ * Аят и перевод на своих местах (Mi 2026-12-26: «я тащу один, двигается другой… внезапно прыгает наверх… не может подойти
+ * близко к арабскому»). Каждый стоит ровно там, где его поставили. Только если более длинный текст этого же ролика наехал
+ * бы на другой, перевод отступает от аята на то расстояние, которое между ними оставили; аят сдвигается, лишь когда
+ * переводу не хватает кадра. Перевод на магните (`pair`) идёт за аятом. Считается для каждого момента по его тексту.
+ * Копия placeApart в packages/shared/src/textfit.ts.
+ *  ar, tr — низы строк, как их поставили, px от верха; arH, trH — высоты сейчас (0 — нет на экране); arLine, trLine — высота
+ *  одной строки; usual — обычный просвет, near — оставленный человеком; beside — стоят рядом по ширине и не мешают.
+ */
+export function placeApart(o) {
+  const lo = o.H * 0.02, hi = o.H * 0.98, keep = (b, h) => Math.min(hi, Math.max(lo + h, b));
+  // Кто выше, решает одна строка каждого: длинный текст растёт вверх и поменял бы стороны.
+  const up = o.pair ? o.pair === "above" : o.tr - o.trLine / 2 < o.ar - o.arLine / 2, d = o.near ?? o.usual;
+  if (!o.arH) return { ar: o.ar, tr: keep(o.pair ? (up ? o.ar - o.arLine - d : o.ar + d + o.trH) : o.tr, o.trH), up };
+  let ar = keep(o.ar, o.arH), tr = keep(o.tr, o.trH);
+  if (!o.trH) return { ar, tr, up };
+  const gap = up ? ar - o.arH - tr : tr - o.trH - ar;
+  // Прежний стиль не помнит, как близко их поставили: они только не ложатся друг на друга.
+  const need = o.pair ? d : o.near !== undefined ? Math.min(o.near, o.usual) : gap < 0 ? o.usual : gap;
+  if (!o.pair && (gap >= need || o.beside)) return { ar, tr, up };
+  tr = up ? ar - o.arH - need : ar + need + o.trH;
+  if (up && tr - o.trH < lo) { tr = lo + o.trH; ar = Math.min(hi, tr + need + o.arH); }
+  if (!up && tr > hi) { tr = hi; ar = Math.max(lo + o.arH, tr - o.trH - need); }
+  return { ar, tr, up };
+}

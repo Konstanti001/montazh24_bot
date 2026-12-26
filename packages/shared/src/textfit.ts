@@ -167,3 +167,40 @@ export function fitTexts(o: FitIn): FitOut {
   }
   return r;
 }
+
+export interface ApartIn {
+  H: number;
+  /** Bottoms of the two texts where the user put them, px from the top of the frame. */
+  ar: number; tr: number;
+  /** Their heights on this moment's text (0 = not on screen) and the height of one line of each. */
+  arH: number; trH: number; arLine: number; trLine: number;
+  /** The usual distance between the two, px, and the one the user put them at (`near` of the style), px. */
+  usual: number; near?: number;
+  pair?: "below" | "above";
+  /** Side by side across the frame: they cannot run into each other. */
+  beside?: boolean;
+}
+export interface ApartOut { ar: number; tr: number; up: boolean }
+/**
+ * The ayah and a translation at a place of its own (Mi 2026-12-26: «я тащу один, двигается другой… он внезапно прыгает
+ * наверх… он не может подойти близко к арабскому»). Each stands exactly where it was put. Only when a longer text of the
+ * reel would run into the other one does the translation step aside, away from the ayah, to the distance the user left
+ * between them; the ayah moves only if the translation would leave the frame. A translation held by the magnet (`pair`)
+ * follows the ayah. Counted for every moment on its own text; the card and the editor (textfit.js) count the same.
+ */
+export function placeApart(o: ApartIn): ApartOut {
+  const lo = o.H * 0.02, hi = o.H * 0.98, keep = (b: number, h: number) => Math.min(hi, Math.max(lo + h, b));
+  // One line of each says which one is higher: a long text grows upwards and would change the sides.
+  const up = o.pair ? o.pair === "above" : o.tr - o.trLine / 2 < o.ar - o.arLine / 2, d = o.near ?? o.usual;
+  if (!o.arH) return { ar: o.ar, tr: keep(o.pair ? (up ? o.ar - o.arLine - d : o.ar + d + o.trH) : o.tr, o.trH), up };
+  let ar = keep(o.ar, o.arH), tr = keep(o.tr, o.trH);
+  if (!o.trH) return { ar, tr, up };
+  const gap = up ? ar - o.arH - tr : tr - o.trH - ar;
+  // An older style does not say how close the two were put: they only never lie on each other.
+  const need = o.pair ? d : o.near !== undefined ? Math.min(o.near, o.usual) : gap < 0 ? o.usual : gap;
+  if (!o.pair && (gap >= need || o.beside)) return { ar, tr, up };
+  tr = up ? ar - o.arH - need : ar + need + o.trH;
+  if (up && tr - o.trH < lo) { tr = lo + o.trH; ar = Math.min(hi, tr + need + o.arH); }
+  if (!up && tr > hi) { tr = hi; ar = Math.max(lo + o.arH, tr - o.trH - need); }
+  return { ar, tr, up };
+}

@@ -1213,6 +1213,11 @@ test("готовые виды — стили пользователя (Mi 2026-1
     const moved = await subtitles({ subtitles: { enabled: true, trCaps: true, trPx: 80, trUp: true, trGap: 0.1 } });
     assert.deepEqual([moved.sizePx, moved.translation.uppercase, moved.translation.sizePx, moved.translation.place, moved.translation.gap], [night.style.sizePx, true, 80, "above", 0.1]);
 
+    // Аят и перевод, поставленные порознь (Mi 2026-12-26): в ролик уходят их места.
+    db.prepare(`UPDATE users SET credits = 3`).run();
+    const placed = await subtitles({ subtitles: { enabled: true, dy: 0, put: { ar: 0.52, tr: 0.4, pair: "above" } } });
+    assert.deepEqual([placed.positionY, placed.translation.place, placed.translation.positionY, placed.translation.pair, placed.blockDy ?? 0], [0.52, "free", 0.4, "above", 0]);
+
     assert.equal((await del("/quran/looks/night", OWNER)).status, 200, "чужая правка от этого не пропадает");
     assert.equal((await look(USER)).edited, true);
     assert.equal((await del("/quran/looks/night", USER)).status, 200);

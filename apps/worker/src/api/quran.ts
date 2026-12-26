@@ -1555,7 +1555,7 @@ export interface QuranRenderBody {
       /** Единый экран: переносы подписей (зоны), сдвиг блока текста и шрифты на выбор у вида из ленты. */
       at?: unknown; dy?: unknown; arFont?: unknown; trFont?: unknown; qrX?: unknown; qrY?: unknown;
       /** Перевод карточки (Mi 2026-12-24): «Заглавные», размер и место, куда его перенесли отдельно от аята. */
-      trCaps?: unknown; trPx?: unknown; trUp?: unknown; trGap?: unknown; trY?: unknown };
+      trCaps?: unknown; trPx?: unknown; trUp?: unknown; trGap?: unknown; trY?: unknown; put?: unknown };
     /** Вид ленты с правками человека: стиль целиком (снимок). Нет — вид из коробки. */
     lookStyle?: unknown;
     read?: unknown; trWhen?: unknown; trVoice?: unknown; narrator?: unknown; stopFade?: unknown;
@@ -1716,9 +1716,9 @@ export async function renderQuran(env: Env, user: UserRow, body: QuranRenderBody
   // по тому, что было на экране, а шаблон треда «Контент-завода» хранит свой снимок вида.
   const style0 = (card && body.lookStyle !== undefined ? parseTextStyle(body.lookStyle) : null) ?? (await lookFor(env, user.id, body.lookId));
   // «Заглавные», размер и своё место перевода с карточки (Mi 2026-12-24); у своего стиля с карточки приходит только место.
-  const sub = body.subtitles ?? {}, moveTr = { trUp: sub.trUp, trGap: sub.trGap, trY: sub.trY };
+  const sub = body.subtitles ?? {}, moveTr = { trUp: sub.trUp, trGap: sub.trGap, trY: sub.trY, put: sub.put };
   const style = style0 && card ? quranLookTr(quranLookFonts(style0, { arFont: sub.arFont, trFont: sub.trFont }), { trCaps: sub.trCaps, trPx: sub.trPx, ...moveTr })
-    : style0 && (moveTr.trUp !== undefined || moveTr.trGap !== undefined || moveTr.trY !== undefined) ? quranLookTr(ayahFirstStyle(style0), moveTr) : style0;
+    : style0 && Object.values(moveTr).some((v) => v !== undefined) ? quranLookTr(ayahFirstStyle(style0), moveTr) : style0;
   let brandbook = quranBrandbook(textBrandbook({ format: body.format, titleText: "", color: v.grade === undefined ? body.color : "none", subtitles: body.subtitles }, spec, style ? ayahFirstStyle(style) : style), ch.translation, !style0 || ayahIsMain(style0), spec.quran!.hl || spec.quran!.learn);
   // «Аят на экране» and «Перевод смыслов» on the page are independent and decide what this reel shows
   // (only the ayah, only the translation, both or nothing); the layer eyes in the style editor don't override them.

@@ -1,13 +1,13 @@
 // «Коран → Reels» (trial page): ayahs + reciter + translation become a Reels or an MP3.
 // The Quran text and translations are shown exactly as the source gives them.
 import { bindSaveButtons } from "../save.js";
-import { currentMyStyle, fontOf, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyle, subStyleName, useMyStyle, useStyle } from "../subsettings.js?v=20261225sign";
+import { currentMyStyle, fontOf, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyle, subStyleName, useMyStyle, useStyle } from "../subsettings.js?v=20261226pair";
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { capRows, mountDrum } from "./drum.js?v=20261224speed";
 import { basmalaBefore, initFrame } from "./frame.js?v=20261226every";
 import { mountScreen } from "./screen.js?v=20261226every";
-import { pinPreview } from "./lookpv.js?v=20261224orn";
+import { pinPreview } from "./lookpv.js?v=20261226pair";
 import { logoBody } from "../logostyle.js";
 import { isRecReciter, playSeamless } from "./seamless.js?v=20261220sf2";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
@@ -2613,10 +2613,10 @@ function lookItems(looks) {
 }
 /** Вид кадра и подписи карточки `id` переходят своему стилю; текст при этом расставляет сам стиль. */
 function frameToOwn(id) {
-  const { at, dy, arFont, trFont, trCaps, trPx, trUp, trGap, trY, ...rest } = S.pinFrames?.[id] || plain(A.P(id));
+  const { at, dy, arFont, trFont, trCaps, trPx, trUp, trGap, trY, put: _, ...rest } = S.pinFrames?.[id] || plain(A.P(id)), put = S.pinFrames?.own?.put;
   // Перенесённые подписи стоят, где стояли; место заголовка уже в стиле.
   const { head, ...own } = at || {};
-  S.pinFrames = { ...S.pinFrames, own: { ...rest, ...(Object.keys(own).length ? { at: own } : {}) } };
+  S.pinFrames = { ...S.pinFrames, own: { ...rest, ...(Object.keys(own).length ? { at: own } : {}), ...(put ? { put } : {}) } };
   A.forget("own");
   keepChoice();
 }
@@ -3297,16 +3297,18 @@ function cardFields() {
   // Где QR-код (его середина долей ширины), если его переносили пальцем.
   const qrX = typeof f.qrX === "number" ? f.qrX : undefined, qrY = typeof f.qrY === "number" ? f.qrY : undefined;
   // Перевод, перенесённый отдельно от аята (Mi 2026-12-24); «Заглавные» и размер с плашки «Текст» — у видов ленты.
-  const tr = { trUp: f.trUp, trGap: f.trGap, trY: f.trY };
-  if (id === "own") return { at: f.at, dy: f.dy || 0, qrX, qrY, ...tr };
-  return { at: f.at, dy: f.dy || 0, arFont: f.arFont || undefined, trFont: f.trFont || undefined, qrX, qrY, trCaps: f.trCaps, trPx: f.trPx || undefined, ...tr };
+  // Аят и перевод, поставленные порознь (Mi 2026-12-26): места уже со сдвигом блока, второй раз его не прибавляют.
+  const put = A.putOf(A.lookOf(id), f) || undefined, dy = put ? 0 : f.dy || 0;
+  const tr = { trUp: f.trUp, trGap: f.trGap, trY: f.trY, put };
+  if (id === "own") return { at: f.at, dy, qrX, qrY, ...tr };
+  return { at: f.at, dy, arFont: f.arFont || undefined, trFont: f.trFont || undefined, qrX, qrY, trCaps: f.trCaps, trPx: f.trPx || undefined, ...tr };
 }
 
 // ---------- готовые виды — стили самого пользователя (Mi 2026-12-24) ----------
 // «Это стили уже пользователя, он их может менять… как он их отредактировал, так они и сохраняются». Редактор пишет правки в
 // сам вид, только у этого человека; в ролик и в шаблон треда «Контент-завода» уходит стиль целиком (`lookStyle`), поэтому
 // собранные ролики и запущенные треды от новой правки не меняются.
-const LOOK_TEXT = ["arFont", "trFont", "trCaps", "trPx", "trUp", "trGap", "trY"];
+const LOOK_TEXT = ["arFont", "trFont", "trCaps", "trPx", "trUp", "trGap", "trY", "put"];
 let lookEdit = null;
 /** Вид с этим стилем — на карточке сразу. Шрифты и перевод, выбранные на карточке, уже в стиле. */
 function setLook(p, style) {

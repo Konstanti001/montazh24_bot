@@ -1,4 +1,4 @@
-import { SOURCE_LOOK, sourceHeight, sourcePlace, sourceRuleColor, AYAH_NUMBER_RE, MUSHAF_FONT_ID, mushafText, animMsOf, assAlign, lineBox, titleAnimOf, trAnimOf, type AnimSet, fontForWord, fontInfo, LABEL_ORNAMENTS, LABEL_SYMBOLS, ornamentColor, scriptOf, frameSize, NEUTRAL_FX, PERSPECTIVE_PX, titleLook, TOPIC_FADE_IN_MS, TOPIC_FADE_OUT_MS, TOPIC_GAP_EM, LABEL_HEAD_GAP_EM, topicSizePx, type ReelLabel, TRANSLATION_PLACE_Y, type Brandbook, type TextAnim, type TextFx, type Word, stackZones, logoBaseY, logoDesignY, logoInStack, frameBars, FONT_ADV, fitTexts, roughLines, realLines, stackOf, type FitLine, type ZoneKey, type ZoneUnit } from "@montazher/shared";
+import { placeApart, SOURCE_LOOK, sourceHeight, sourcePlace, sourceRuleColor, AYAH_NUMBER_RE, MUSHAF_FONT_ID, mushafText, animMsOf, assAlign, lineBox, titleAnimOf, trAnimOf, type AnimSet, fontForWord, fontInfo, LABEL_ORNAMENTS, LABEL_SYMBOLS, ornamentColor, scriptOf, frameSize, NEUTRAL_FX, PERSPECTIVE_PX, titleLook, TOPIC_FADE_IN_MS, TOPIC_FADE_OUT_MS, TOPIC_GAP_EM, LABEL_HEAD_GAP_EM, topicSizePx, type ReelLabel, TRANSLATION_PLACE_Y, type Brandbook, type TextAnim, type TextFx, type Word, stackZones, logoBaseY, logoDesignY, logoInStack, frameBars, FONT_ADV, fitTexts, roughLines, realLines, stackOf, type FitLine, type ZoneKey, type ZoneUnit } from "@montazher/shared";
 
 /** #RRGGBB -> ASS &H00BBGGRR */
 export function assColor(hex: string): string {
@@ -421,9 +421,17 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
   const reciter: Layer = { font: rs.font, sizePx: rs.sizePx, color: rs.color || s.color, outlineColor: rs.glow ? rs.color || s.color : s.outlineColor, outlinePx: rs.glow ? 0 : Math.min(2, s.outlinePx), shadow: false, fx: { ...NEUTRAL_FX, glow: rs.glow * 0.5, spacing: rs.spacing } };
   // Where the translation goes: under the main line (the main line moves up to make room), over it,
   // or at a place of its own in the frame.
-  let place = t.place;
+  const place = t.place;
   // Its own height in the frame, when it has one.
   const ownY = place === "free" ? t.positionY : place === "below" || place === "above" ? null : TRANSLATION_PLACE_Y[place];
+  /**
+   * A Quran reel with the translation at a place of its own: the two are laid out moment by moment, each where it was put
+   * (`placeApart`, Mi 2026-12-26). Before that the room was measured by the longest text of the reel, and a translation
+   * put near the ayah jumped to its side and moved the ayah. Put there by hand (`near`, `pair`), the ayah keeps its place
+   * with the translation switched off too.
+   */
+  const byHand = place === "free" && (t.near !== undefined || !!t.pair);
+  const apart = !!(opts.fit && ownY !== null && (translation || byHand));
   // A long translation (or a long Arabic part of an ayah) wraps onto more lines: the other line moves further
   // away, so the two never overlap. Rough width: half the font size per letter, vowel marks not counted.
   const avail = Math.max(200, W - ml - mr - 40);
@@ -459,26 +467,12 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
     const f = fitTexts({
       H, main: mainOn ? fitLine(main, s.uppercase) : null, tr: translation ? fitLine(tr, !!t.uppercase) : null,
       mainTexts: groups0, trTexts: translation?.lines.map((x) => x.text) ?? [], mainRoom: avail, trRoom: trAvail(),
-      centered: !!s.deco?.center && (!translation || place === "below" || (place === "above" && t.gap !== undefined)), between: s.deco?.line === "between",
+      centered: !!s.deco?.center && !byHand && (!translation || place === "below" || (place === "above" && t.gap !== undefined)), between: s.deco?.line === "between",
     });
     main = { ...main, sizePx: mainOn ? f.main : main.sizePx };
     tr = { ...tr, sizePx: translation ? f.tr : tr.sizePx };
     measure();
-    // Long text (a whole ayah). A translation with a place of its own keeps it while the two blocks stay apart and
-    // inside the frame, as the editor shows; when they would run into each other it keeps its side (over or under
-    // the ayah) but moves right next to it.
-    if (translation && mainOn && ownY !== null) {
-      const mv = Math.round(Math.max(H * 0.05, Math.min(marginV, H * 0.94 - mainH)));
-      const mainTop = H - mv - mainH, mainBottom = H - mv;
-      const trBottom = Math.round(ownY * H), trTop = trBottom - trH;
-      const apart = (trBottom <= mainTop || trTop >= mainBottom) && trTop >= H * 0.03;
-      if (apart) marginV = mv;
-      else {
-        place = ownY < s.positionY ? "above" : "below";
-        measure();
-      }
-    }
-    if (ownY === null || place === "below" || place === "above" || !translation || !mainOn) marginV = Math.round(Math.max(H * 0.05, Math.min(marginV, H * 0.94 - total() - pushed(total()))));
+    if (!apart) marginV = Math.round(Math.max(H * 0.05, Math.min(marginV, H * 0.94 - total() - pushed(total()))));
   }
   /**
    * The block in the very middle of the frame (Quran looks, Mi 2026-12-13: «если 9/16, то 16 на 2 разделить и всё
@@ -487,7 +481,7 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
    */
   // The translation over the ayah: in the middle too once it was moved there on the card (`gap` is set); an older style
   // of the user's own keeps its place.
-  const centered = !!s.deco?.center && (!translation || place === "below" || (place === "above" && t.gap !== undefined));
+  const centered = !!s.deco?.center && !(opts.fit && byHand) && (!translation || place === "below" || (place === "above" && t.gap !== undefined));
   /** The extra room between the ayah and a translation tied to it, when the block is laid from its bottom up. */
   const trPush = centered ? 0 : pushed((mainOn ? mainH : 0) + trH);
   /**
@@ -497,7 +491,7 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
    * does on the card (Mi 2026-12-24: «я не могу передвинуть, например, перевод»).
    */
   const blockDy = Z ? Math.round((s.blockDy ?? 0) * H) : 0;
-  if (blockDy && !centered) {
+  if (blockDy && !centered && !apart) {
     const tied = translation && (place === "below" || place === "above") ? trH + trPush : 0;
     const room = (mainOn ? mainH : 0) + tied;
     marginV = Math.round(Math.max(H * 0.02, Math.min(marginV - blockDy, H * 0.98 - room)));
@@ -508,6 +502,11 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
   // A free translation is a layer of its own: its middle across the frame is its own too.
   const trCx = place === "free" ? ownBox.cx : cx;
   const trMl = place === "free" ? ownBox.ml : ml, trMr = place === "free" ? ownBox.mr : mr;
+
+  /** The two texts take their places from the text of each moment (`geomAt`), not from the longest one. */
+  const byMoment = centered || apart;
+  /** Side by side across the frame: such texts do not get in each other's way. */
+  const beside = apart && (trMl >= W - mr || trMr >= W - ml);
 
   /** Where the label of [start, end) goes: ASS alignment, MarginV and the middle of its line (for its \\org). */
   const timedGroups = groupWords(words, s.wordsOnScreen);
@@ -658,7 +657,15 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
     const mL = gt ? visLines(gt, main, W - ml - mr, s.uppercase) : 0;
     const tL = tl ? visLines(tl.text, tr, W - trMl - trMr, !!t.uppercase) : 0;
     const mh = lineH(main) * stackOf(mL, main.fx.scaleY), th = lineH(tr) * stackOf(tL, tr.fx.scaleY);
-    const gap0 = mh && th ? tr.sizePx * (s.deco.line === "between" ? 1.1 : 0.45) : 0;
+    const usual = tr.sizePx * (s.deco.line === "between" ? 1.1 : 0.45), gap0 = mh && th ? usual : 0;
+    if (apart) {
+      const at = placeApart({ H, ar: s.positionY * H + blockDy, tr: ownY! * H, arH: mh, trH: th, arLine: lineH(main), trLine: lineH(tr), usual,
+        ...(place === "free" && t.near !== undefined ? { near: t.near * H } : {}), ...(place === "free" && t.pair ? { pair: t.pair } : {}), beside });
+      return {
+        main: mh ? [at.ar - mh, at.ar] : null, tr: th ? [at.tr - th, at.tr] : null,
+        subMV: Math.round(H - at.ar), trMV: Math.round(H - at.tr), oneMain: mL === 1, oneTr: tL === 1,
+      };
+    }
     const gap = gap0 ? gap0 + pushed(mh + gap0 + th) : 0;
     // Moved with a finger on the card (`blockDy`), the block keeps its moment-by-moment centring and stays inside the frame.
     // In a window between bars of its own the block stands in the window's middle (`centerY`), else in the frame's.
@@ -682,8 +689,8 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
   };
   /** The ayah's and the translation's boxes (top and bottom, px) while [start, end) is on screen; null = not shown. */
   const blockAt = (start: number, end: number, loose = false): { main: [number, number] | null; tr: [number, number] | null } => {
-    if (centered && !loose) return geomAt(start, end);
-    if (centered) {
+    if (byMoment && !loose) return geomAt(start, end);
+    if (byMoment) {
       // A label over a whole ayah: the farthest edges of every moment it covers.
       const times = cutTimes().filter((x) => x > start && x < end);
       const gs = [start, ...times, end].slice(0, -1).map((x, i, arr) => geomAt(x, i + 1 < arr.length ? arr[i + 1]! : end)).filter((x) => x.main || x.tr);
@@ -807,7 +814,11 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
       if (!boxes.length) continue;
       const top = Math.min(...boxes.map((x) => x[0])), bottom = Math.max(...boxes.map((x) => x[1]));
       let lineY: number | null = null;
-      if (centered && d.line === "between" && bk.main && bk.tr) lineY = bk.main[0] <= bk.tr[0] ? (bk.main[1] + bk.tr[0]) / 2 : (bk.tr[1] + bk.main[0]) / 2;
+      if (byMoment && d.line === "between" && bk.main && bk.tr) {
+        // Texts put closer than the line needs (`near`) stand without it: it would cross the letters.
+        const [a1, b1] = bk.main[0] <= bk.tr[0] ? [bk.main[1], bk.tr[0]] : [bk.tr[1], bk.main[0]];
+        if (b1 - a1 >= tr.sizePx * 0.3) lineY = (a1 + b1) / 2;
+      }
       else if (d.line === "between" && bk.main && bk.tr) {
         // Between the letters as they stand: the translation is laid from its bottom up, and the room left for
         // it is measured with a reserve, so its real top is found with a closer width (Manrope ≈ 0.36 em a letter).
@@ -905,7 +916,7 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
   /** A line on layer 1, with its glow copy on layer 0 when the layer glows. */
   const push = (start: number, end: number, style: string, l: Layer, text: (after: string, signGrow: string) => string, extra = "", at?: AnimAt, a: AnimSet = s, side = "0,0") => {
     const glow = glowTags(l);
-    const gm = centered ? geomAt(start, end) : null;
+    const gm = byMoment ? geomAt(start, end) : null;
     const mv = gm ? (style === "Sub" ? gm.subMV : gm.trMV) : 0;
     // A line measured as one line stays one line (libass would otherwise break a line that is a little longer than
     // measured, and the block would no longer be where the card, the line and the label are). A window look with the

@@ -21,7 +21,8 @@ export function ayahFirstStyle(style, fontInfo) {
     translation: {
       font: style.font, sizePx: style.sizePx, color: style.color, outlineColor: style.outlineColor, outlinePx: style.outlinePx, uppercase: style.uppercase, fx: style.fx,
       on: style.mainOn, shadow: style.shadow, align: style.align, lineW: style.lineW,
-      ...(own ? { place: "free", positionX: style.positionX, positionY: style.positionY } : { place: t.place === "below" ? "above" : "below", ...(t.gap ? { gap: t.gap } : {}) }),
+      ...(own ? { place: "free", positionX: style.positionX, positionY: style.positionY, ...(t.near !== undefined ? { near: t.near } : {}), ...(t.pair ? { pair: t.pair === "below" ? "above" : "below" } : {}) }
+        : { place: t.place === "below" ? "above" : "below", ...(t.gap ? { gap: t.gap } : {}) }),
     },
   };
 }
@@ -80,7 +81,7 @@ export function pinPreview(style, fontInfo) {
     tr: { ...fam(tl.font), id: tl.font, color: tl.color, upper: tl.uppercase, on: t.on, size: tl.sizePx,
       ...(t.place === "below" || t.place === "above" ? { place: t.place, ...(t.gap !== undefined ? { gap: t.gap } : {}) } : { place: "free", y: t.place === "free" ? t.positionY : TRANSLATION_PLACE_Y[t.place] }),
       // Its own room across the frame has only a translation put by hand; any other stands in the ayah's.
-      ...(t.place === "free" ? { room: { x: t.positionX, ...(t.lineW !== undefined ? { w: t.lineW } : {}) } } : {}),
+      ...(t.place === "free" ? { room: { x: t.positionX, ...(t.lineW !== undefined ? { w: t.lineW } : {}) }, ...(t.near !== undefined ? { near: t.near } : {}), ...(t.pair ? { pair: t.pair } : {}) } : {}),
       fx: fxOut(tl), ...(t.align && t.align !== "center" ? { al: t.align } : {}) },
     // The label is always straight; its shadow, outline and glow are the line's it follows.
     label: { ...fam(l.font === "auto" ? hd.font : l.font), color: l.color || hd.color, upper: !!l.uppercase, place: l.place, y: l.positionY, size: l.sizePx || Math.max(28, Math.round(hd.sizePx * 0.55)),

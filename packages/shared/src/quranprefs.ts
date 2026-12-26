@@ -17,6 +17,14 @@ const opt = <T extends z.ZodType>(s: T) => s.optional().catch(undefined);
  * «Вид кадра» одной карточки вида (Mi 2026-12-14): у каждой карточки свой, возвращается при её выборе и виден
  * на её превью в ленте (Mi 2026-12-16). Ключ — id вида, а `own` — карточка «Свой стиль».
  */
+/** Место аята и перевода, поставленных порознь: низ их строк, доля высоты кадра; `near`, `pair` — как у TranslationStyle. */
+const PutSchema = z.object({
+  ar: z.number().min(0.02).max(0.98), tr: z.number().min(0.02).max(0.98),
+  near: opt(z.number().min(-0.9).max(0.9)), pair: opt(z.enum(["below", "above"])),
+});
+const keepGoodPuts = (x: unknown) => (x && typeof x === "object" && !Array.isArray(x)
+  ? Object.fromEntries(Object.entries(x).filter(([k, v]) => k.length <= 60 && PutSchema.safeParse(v).success).slice(-MAX_PUTS)) : x);
+
 export const PinFrameSchema = z.object({
   bgLook: z.enum(["cinema", "clean", "warm", "night", "bw"]),
   gradeAmt: z.number().int().min(0).max(200),
@@ -50,6 +58,9 @@ export const PinFrameSchema = z.object({
   trGap: opt(z.number().min(0).max(0.8)),
   /** Перевод, у которого в виде своё место («Квадрат и титры»): низ его строки, доля высоты кадра. */
   trY: opt(z.number().min(0.1).max(0.95)),
+  /** Аят и перевод поставлены порознь (Mi 2026-12-26: «я тащу один, двигается другой»): у вида ключ `look`, у своих стилей,
+   *  у которых настройки карточки общие, — номер карточки `own~<id>`. */
+  put: opt(z.preprocess(keepGoodPuts, z.record(z.string(), PutSchema))),
   /** Куда перенесены подписи кадра (зоны). */
   at: opt(QuranZonesSchema),
   /** QR-код «Стекло» перенесён пальцем влево-вправо (Mi 2026-12-21): его середина, доля ширины кадра. */
@@ -58,6 +69,8 @@ export const PinFrameSchema = z.object({
   qrY: opt(z.number().min(0).max(1)),
 });
 export type PinFrame = z.infer<typeof PinFrameSchema>;
+/** Не больше стольких своих стилей помнят места текста с карточки. */
+const MAX_PUTS = 40;
 /** Одна сломанная карточка не стирает настройки остальных: отбрасывается только она. */
 function keepGoodFrames(x: unknown) {
   if (!x || typeof x !== "object" || Array.isArray(x)) return x;

@@ -9,7 +9,7 @@ import { shotPainter } from "./shotpaint.js?v=20261224speed";
 import { gradeCss } from "./lookstudio.js?v=20261216cut";
 import { rowLabel } from "./drum.js?v=20261224speed";
 import { frameBars, logoBaseY, logoDesignY, SOURCE_LOOK, sourcePlace, sourceRuleColor } from "./zones.js?v=20261224text";
-import { fitLen, fitTexts, realLines, roughLines, stackOf, wrapAt } from "./textfit.js?v=20261225sign";
+import { fitLen, fitTexts, placeApart, realLines, roughLines, stackOf, wrapAt } from "./textfit.js?v=20261226pair";
 import { logoPad } from "../logostyle.js";
 import { SIGN_ADV, signKeep, signStretch } from "../ayahsign.js?v=20261225sign";
 import { shotPlan } from "./shotplan.js?v=20261226every";
@@ -425,7 +425,7 @@ export function initFrame(H) {
     return numMark(p, { a: n, num: m[1] }, mk).trim();
   }
   /** Настройки перевода карточки: «Заглавные», размер, над аятом ли, насколько дальше обычного, своё место. */
-  const TR_KEYS = ["trCaps", "trPx", "trUp", "trGap", "trY"], r4 = (v) => Math.round(v * 1e4) / 1e4;
+  const TR_KEYS = ["trCaps", "trPx", "trUp", "trGap", "trY", "put"], r4 = (v) => Math.round(v * 1e4) / 1e4;
   const fontBy = (list, id) => (id ? list.find((f) => f.id === id) : undefined);
 
   // ---------- буквы, как их ставит ролик ----------
@@ -546,10 +546,21 @@ export function initFrame(H) {
    * перенесли отдельно от аята. Те же правила, что у ролика (`quranLookTr` в shared/quran-looks.ts). У своих стилей
    * настройки кадра общие, поэтому размер и буквы у них задаёт только редактор.
    */
+  const putKey = (l) => (l.own ? OWN_PRE + (l.sid || "") : "look");
+  /** Места аята и перевода, поставленных на карточке порознь: у вида свои, у каждого своего стиля свои. */
+  const putOf = (l, p) => (l.scene ? null : p.put?.[putKey(l)]) || null;
+  function setPut(l, v) {
+    const p = P(l.id), all = { ...p.put };
+    if (v) all[putKey(l)] = v; else delete all[putKey(l)];
+    if (Object.keys(all).length) p.put = all; else delete p.put;
+  }
   function trOf(l, p) {
     const t = l.pv.tr, own = !!l.own;
     const o = { size: (!own && p.trPx) || t.size, upper: !own && typeof p.trCaps === "boolean" ? p.trCaps : !!t.upper };
-    if (t.place === "free") return { ...o, place: "free", y: typeof p.trY === "number" ? p.trY : t.y, gap: 0, set: false };
+    // Поставлен рукой на своё место (`put`, Mi 2026-12-26): и аят, и перевод стоят там, где их отпустили.
+    const at = putOf(l, p);
+    if (at) return { ...o, place: "free", y: at.tr, ar: at.ar, near: at.near, pair: at.pair, gap: 0, set: false };
+    if (t.place === "free") return { ...o, place: "free", y: typeof p.trY === "number" ? p.trY : t.y, near: t.near, pair: t.pair, gap: 0, set: false };
     const up = typeof p.trUp === "boolean", gap = typeof p.trGap === "number" ? p.trGap : t.gap;
     return { ...o, place: (up ? p.trUp : t.place === "above") ? "above" : "below", y: 0, gap: gap || 0, set: up || gap !== undefined };
   }
@@ -678,7 +689,7 @@ export function initFrame(H) {
     const mainOn = S.arOn && pv.mainOn !== false, trUse = pv.tr.on !== false && (S.trOn || smp.tf || !!TL.tail);
     const room = roomPx(pv.ar, W), own = roomPx(pv.tr.room, W);
     const avail = Math.max(200, W - room.l - room.r - 40);
-    let place = t.place;
+    const place = t.place;
     const trAvail = () => (place === "free" ? Math.max(200, W - own.l - own.r - 40) : avail);
     const A1 = { px: Math.round(arBase), em: arF.em || 0.603, k: arF.k || 1, adv: arF.adv, sx: arX.sx || 100, sy: arX.sy || 100, sp: arX.sp || 0, box: !!arX.box, upper: false, num: signStretch(arX).x / ((arX.sx || 100) / 100) };
     const T1 = { px: t.size || 40, em: trF.em || 1, k: trF.k || 1, adv: trF.adv, sx: trX.sx || 100, sy: trX.sy || 100, sp: trX.sp || 0, box: !!trX.box, upper: t.upper };
@@ -686,30 +697,36 @@ export function initFrame(H) {
     const now = smp.words.join(" ") + (smp.words.length && smp.last && p.num ? ` \u06DD${smp.num}` : "");
     const far = smp.longest || { ar: "", tr: "" }, farAr = p.num ? far.ar : far.ar.replace(NUM_RE, "");
     const mainTexts = [now, farAr].filter(Boolean), trTexts = [smp.tr, far.tr].filter(Boolean);
-    const inMiddle = () => !!d.center && (!trUse || place === "below" || (place === "above" && t.set));
+    // Поставленные рукой (`near`, `pair`) стоят на своих местах, и с выключенным переводом аят остаётся на своём.
+    const byHand = place === "free" && (t.near !== undefined || !!t.pair);
+    const inMiddle = () => !!d.center && !byHand && (!trUse || place === "below" || (place === "above" && t.set));
     const f = fitTexts({ H, main: mainOn ? A1 : null, tr: trUse ? T1 : null, mainTexts, trTexts, mainRoom: avail, trRoom: trAvail(), centered: inMiddle(), between: d.line === "between" });
     A1.px = f.main || A1.px; T1.px = f.tr || T1.px;
     const most = (list, n) => Math.min(n, Math.max(1, ...list));
     const mainH = mainOn ? Math.round(A1.px * 1.65 * stackOf(most(mainTexts.map((x) => roughLines(x, A1, avail)), 10), A1.sy) + (A1.box ? A1.px * 0.4 : 0)) : 0;
     const trHOf = () => (trUse ? Math.round(T1.px * 1.5 * stackOf(most(trTexts.map((x) => roughLines(x, T1, trAvail())), 14), T1.sy) + (T1.box ? T1.px * 0.4 : 0)) : 0);
-    let trH = trHOf(), mv = Math.round((1 - pv.ar.y) * H);
+    const trH = trHOf();
+    let mv = Math.round((1 - pv.ar.y) * H);
     const pushed = (h) => (trUse && mainOn && place !== "free" ? Math.max(0, Math.min(Math.round(t.gap * H), Math.round(H * 0.94 - h))) : 0);
-    // Перевод на своём месте держит его, пока не наезжает на аят; наехал — встаёт вплотную к нему, со своей стороны.
-    if (trUse && mainOn && place === "free") {
-      const m = Math.round(Math.max(H * 0.05, Math.min(mv, H * 0.94 - mainH))), bottom = Math.round(t.y * H), top = bottom - trH;
-      if ((bottom <= H - m - mainH || top >= H - m) && top >= H * 0.03) mv = m;
-      else { place = t.y < pv.ar.y ? "above" : "below"; trH = trHOf(); }
-    }
-    if (place !== "free" || !trUse || !mainOn) mv = Math.round(Math.max(H * 0.05, Math.min(mv, H * 0.94 - mainH - trH - pushed(mainH + trH))));
+    // Перевод на своём месте: оба текста стоят там, где их поставили, каждый момент считается по своему тексту (`apart` в ass.ts).
+    const apart = place === "free" && (trUse || byHand);
+    if (!apart) mv = Math.round(Math.max(H * 0.05, Math.min(mv, H * 0.94 - mainH - trH - pushed(mainH + trH))));
     const centered = inMiddle(), arOn = mainOn && smp.words.length > 0, trOn = trUse && !!smp.tr;
     const mL = arOn ? realLines(now, A1, W - room.l - room.r) : 0, tL = trOn ? realLines(smp.tr, T1, place === "free" ? W - own.l - own.r : W - room.l - room.r) : 0;
     const lineA = Math.round(A1.px * A1.k), lineT = Math.round(T1.px * T1.k);
     const out = { ar: A1.px, tr: T1.px, upper: t.upper, place, centered, room, own, arOn, trOn, lineA, lineT };
     // Строка, посчитанная одной, не переносится и в ролике (\q2).
-    const strict = centered || fb.window;
+    const strict = centered || fb.window || apart, usual = T1.px * (d.line === "between" ? 1.1 : 0.45);
     out.arOne = strict && mL === 1; out.trOne = strict && tL === 1;
-    if (centered) {
-      const mh = lineA * stackOf(mL, A1.sy), th = lineT * stackOf(tL, T1.sy), gap0 = mh && th ? T1.px * (d.line === "between" ? 1.1 : 0.45) : 0, gap = gap0 ? gap0 + pushed(mh + gap0 + th) : 0;
+    Object.assign(out, { usual, up: place === "above" });
+    if (apart) {
+      const mh = lineA * stackOf(mL, A1.sy), th = lineT * stackOf(tL, T1.sy);
+      const beside = own.l >= W - room.r || own.r >= W - room.l, dy = t.ar === undefined ? p.dy || 0 : 0;
+      const at = placeApart({ H, ar: ((t.ar ?? pv.ar.y) + dy) * H, tr: t.y * H, arH: mh, trH: th, arLine: lineA, trLine: lineT, usual, ...(t.near !== undefined ? { near: t.near * H } : {}), ...(t.pair ? { pair: t.pair } : {}), beside });
+      // Сдвиг `dy` уже в местах, второй раз карточка его не прибавляет (dyMin = dyMax = 0).
+      Object.assign(out, { apart, beside, up: at.up, arT: at.ar - mh, arB: at.ar, trT: at.tr - th, trB1: at.tr, arH: mh, trH: th, mainB: H - at.ar, trB: H - at.tr, gapMax: 0, dyMin: 0, dyMax: 0 });
+    } else if (centered) {
+      const mh = lineA * stackOf(mL, A1.sy), th = lineT * stackOf(tL, T1.sy), gap0 = mh && th ? usual : 0, gap = gap0 ? gap0 + pushed(mh + gap0 + th) : 0;
       const h = mh + gap + th, mid = fb.centerY * H - h / 2, top = fb.window ? mid : Math.max(H * 0.02, Math.min(mid, H * 0.98 - h));
       const above = place === "above", arT = top + (above ? th + gap : 0), trT = top + (above ? 0 : mh + gap);
       Object.assign(out, { arT, arB: arT + mh, trT, trB1: trT + th, arH: mh, trH: th, gap, h, top, gapMax: gap0 ? Math.max(0, H * 0.94 - mh - gap0 - th) : 0, dyMin: Math.min(0, H * 0.02 - top), dyMax: Math.max(0, H * 0.98 - h - top) });
@@ -769,36 +786,115 @@ export function initFrame(H) {
     if (p.trPx) t.sizePx = p.trPx;
     if (o.set) { t.place = o.place; t.gap = o.gap; }
     if (o.place === "free" && typeof p.trY === "number") { t.place = "free"; t.positionY = p.trY; }
+    const at = putOf(l, p);
+    if (at) placeStyle(st, at);
     return st;
+  }
+  /** Места, поставленные рукой на карточке, — в стиль (`quranLookTr` на сервере делает то же): слои встают порознь.
+   *  `flip` — главный слой стиля и есть перевод, а аят — слой перевода. */
+  function placeStyle(st, at, flip) {
+    const t = st.translation, y = (v) => clamp(v, 0.1, 0.95);
+    if (t.place !== "free") { t.positionX = st.positionX ?? 0.5; if (st.lineW !== undefined) t.lineW = st.lineW; }
+    t.place = "free"; t.positionY = y(flip ? at.ar : at.tr); st.positionY = y(flip ? at.tr : at.ar);
+    for (const k of ["gap", "near", "pair"]) delete t[k];
+    if (at.near !== undefined) t.near = at.near;
+    if (at.pair) t.pair = (at.pair === "above") !== !!flip ? "above" : "below";
   }
   /** Раскладка карточки с этим текстом; `over` — другие настройки перевода (куда его несут пальцем). */
   function measure(l, smp, over) {
     const b = textBase(l);
     return layout(l, { ...b.p, ...over }, smp, b.F, b.arF, b.trF, b.arBase, b.fb);
   }
+  /** Пустота над буквами и под ними внутри своих строк, px кадра: по ней видно, коснулись ли буквы двух текстов. */
+  function slackOf(f, px, fx, text) {
+    const em = px * (f.em || 1), sy = (fx?.sy || 100) / 100, box = px * (f.k || 1), wd = f.wd ?? 0.25;
+    let a = 0.8, d = 0.25;
+    if (text && lettersIn(f.family, f.weight, text)) {
+      emWidth(f.family, f.weight, text); // ставит шрифт линейке
+      if (!ruler) ruler = document.createElement("canvas").getContext("2d");
+      ruler.font = `${f.weight || 400} 100px '${f.family}'`;
+      const m = ruler.measureText(text); a = m.actualBoundingBoxAscent / 100; d = m.actualBoundingBoxDescent / 100;
+    }
+    return { top: box - (wd + a) * em * sy, bottom: (wd - d) * em * sy };
+  }
+  /** Магнит между аятом и переводом (Mi 2026-12-26): «когда они очень близко… слегка», доля высоты кадра. */
+  const MAGNET = 0.01;
   /**
-   * Перенос перевода пальцем отдельно от аята (Mi 2026-12-24: «я не могу передвинуть перевод»), карточка и редактор одним
-   * счётом. Аят остаётся где стоял: блок собирается заново с новым промежутком, а его сдвиг (`dy`) это возмещает.
-   * Перевод уехал выше аята — встаёт над ним. Ответ `to(d)`: d — ход пальца, доля высоты кадра.
-   *  {y} — у перевода со своим местом, {up, gap, dy} — у стоящего при аяте; `home` — он снова там, где задумано в виде
-   *  (к этому месту и вплотную к аяту перевод прилипает на 1,2 % высоты кадра).
+   * Аят и перевод двигаются каждый сам (Mi 2026-12-26: «я тащу один, двигается другой… он внезапно прыгает наверх… не может
+   * подойти близко к арабскому»), карточка и редактор одним счётом. Ведомый текст идёт за пальцем точно, другой стоит. Рядом
+   * с обычным просветом под аятом или над ним перевод слегка примагничивается (`pair`): дальше за аятом они едут вместе, а
+   * потянуть перевод — он отходит. Отпустили буквами на буквах — ведомый встаёт на магнит с ближней стороны.
+   *  who — «ar» или «tr». Ответ:
+   *  to(d, exact) — d: ход пальца, доля высоты кадра; exact — без магнита. {ar, tr, near, pair} — низы строк (доли высоты
+   *  кадра) и что запомнить; {dy} — пара, как она стоит в виде, едет целиком.
+   *  end(r) — что остаётся, когда палец отпустили.
    */
-  function trDrag(l, smp) {
+  function pairDrag(l, smp, who) {
     const H1 = fmtOf().h, dy0 = P(l.id).dy || 0, A0 = measure(l, smp), clampDy = (L, v) => clamp(v, L.dyMin / H1, L.dyMax / H1);
-    if (!A0.trOn) return null;
-    if (l.pv.tr.place === "free") { const y0 = A0.trB1 / H1; return { free: true, to: (d) => ({ y: r4(clamp(y0 + d, 0.05, 0.98)) }) }; }
-    // Аята на экране нет: перевод и есть весь текст, он двигается блоком.
-    if (!A0.arOn) return { block: true, to: (d) => ({ dy: r4(clampDy(A0, clampDy(A0, dy0) + d)) }) };
-    const sh = clampDy(A0, dy0) * H1, ar = { t: A0.arT + sh, b: A0.arB + sh }, trT = A0.trT + sh, th = A0.trB1 - A0.trT;
-    const near = [false, true].map((up) => measure(l, smp, { trUp: up, trGap: 0 })), homeUp = l.pv.tr.place === "above", homeGap = l.pv.tr.gap || 0;
+    if (!A0.arOn && !A0.trOn) return null;
+    const b = textBase(l), T = trOf(l, b.p), sh = A0.apart ? 0 : clampDy(A0, dy0) * H1, both = A0.arOn && A0.trOn, pair0 = (A0.apart && T.pair) || "";
+    // Чего сейчас нет на экране, стоит на месте из стиля.
+    const ar = { b: A0.arOn ? A0.arB + sh : (T.ar ?? l.pv.ar.y + dy0) * H1, h: A0.arOn ? A0.arH : 0 }, tr = { b: A0.trOn ? A0.trB1 + sh : (T.y || 0) * H1, h: A0.trOn ? A0.trH : 0 };
+    const upTxt = (t) => (A0.upper ? t.toUpperCase() : t);
+    const sa = slackOf(b.arF, A0.ar, l.pv.ar.fx, smp.words.join(" ")), st = slackOf(b.trF, A0.tr, l.pv.tr.fx, upTxt(smp.tr || ""));
+    // Как близко строки могут стоять, не касаясь буквами, и просвет магнита: обычный, а где буквам в нём тесно (перевод над
+    // огласовками, вытянутые буквы) — не меньше 0,6 размера перевода от букв до букв.
+    const touch = (up) => (up ? -(sa.top + st.bottom) : -(sa.bottom + st.top)) + A0.tr * 0.06;
+    const pull = (up) => Math.max(A0.usual, touch(up) + A0.tr * 0.54);
+    const sideOf = (a, t) => t - A0.lineT / 2 < a - A0.lineA / 2, gapAt = (a, t, up) => (up ? a - ar.h - t : t - tr.h - a);
+    const lim = (v, h) => clamp(v, Math.max(H1 * 0.1, H1 * 0.02 + h), H1 * 0.95);
+    // Стоят парой: на магните или так, как их держит вид, если между ними обычный просвет. Дальше друг от друга — каждый сам.
+    const up0 = pair0 ? pair0 === "above" : tr.b - tr.h / 2 < ar.b - ar.h / 2;
+    const joined = !both || !!pair0 || (!A0.apart && gapAt(ar.b, tr.b, up0) <= A0.usual + H1 * 0.03);
+    const say = (a, t, pair) => {
+      const o = { ar: r4(a / H1), tr: r4(t / H1) };
+      if (!both) return { ...o, ...(pair ? { pair } : {}), ...(T.near !== undefined ? { near: T.near } : pair ? {} : { near: 0 }) };
+      if (pair) { const g = pull(pair === "above"); return { ...o, pair, ...(g > A0.usual + 0.5 ? { near: r4(g / H1) } : {}) }; }
+      // Насколько близко их поставили; округление вниз, чтобы место не сдвинулось и на пиксель.
+      return { ...o, near: clamp(Math.floor((Math.min(A0.usual, gapAt(a, t, sideOf(a, t))) / H1) * 1e4) / 1e4, -0.9, 0.9) };
+    };
+    /** Место ведомого на магните со стороны `up`; null — там ему не хватает кадра. */
+    const spot = (up) => {
+      const v = who === "tr" ? (up ? ar.b - ar.h - pull(up) : ar.b + pull(up) + tr.h) : up ? tr.b + pull(up) + ar.h : tr.b - tr.h - pull(up);
+      return Math.abs(lim(v, who === "tr" ? tr.h : ar.h) - v) < 1 ? v : null;
+    };
+    const pairAt = (up) => { const v = spot(up); return v === null ? null : who === "tr" ? say(ar.b, v, up ? "above" : "below") : say(v, tr.b, up ? "above" : "below"); };
+    /** Один ли текст двигается, или пара (или единственный текст на экране) целиком. */
+    const whole = joined && (who === "ar" || !both);
     return {
-      to(d) {
-        const t = trT + d * H1, up = t + th / 2 < (ar.t + ar.b) / 2, L0 = near[up ? 1 : 0], touch = up ? L0.arT - L0.trB1 : L0.trT - L0.arB;
-        let gap = clamp(((up ? ar.t - t - th : t - ar.b) - touch) / H1, 0, Math.min(0.8, L0.gapMax / H1));
-        const home = up === homeUp && Math.abs(gap - homeGap) < 0.012;
-        gap = home ? homeGap : gap < 0.012 ? 0 : r4(gap);
-        const L = measure(l, smp, home ? { trUp: undefined, trGap: undefined } : { trUp: up, trGap: gap });
-        return { up, gap, home, dy: r4(clampDy(L, (ar.b - L.arB) / H1)) };
+      whole, tied: !A0.apart, both,
+      /** Как стоят сейчас, но каждый на своём месте. */
+      still: () => (pair0 ? say(ar.b, tr.b, pair0) : both && Math.abs((spot(up0) ?? -1e9) - (who === "tr" ? tr : ar).b) < 1.5 ? pairAt(up0) : say(ar.b, tr.b)),
+      to(d, exact) {
+        const px = d * H1;
+        if (whole && !A0.apart) {
+          const v = r4(clampDy(A0, clampDy(A0, dy0) + d));
+          // Своё место вида ловит блок только в 2–3 px экрана от него.
+          return { dy: !exact && Math.abs(v) < 0.004 ? 0 : v };
+        }
+        if (whole && pair0) {
+          const top = Math.min(ar.b - ar.h, tr.b - tr.h), low = Math.max(ar.b, tr.b), m = clamp(px, H1 * 0.02 - top, H1 * 0.95 - low);
+          return say(ar.b + m, tr.b + m, pair0);
+        }
+        const mine = who === "tr" ? tr : ar, v = lim(mine.b + px, mine.h);
+        if (both && !exact && !A0.beside) for (const up of [false, true]) { const s = spot(up); if (s !== null && Math.abs(v - s) < MAGNET * H1) return { ...pairAt(up), stuck: true }; }
+        return who === "tr" ? say(ar.b, v) : say(v, tr.b);
+      },
+      end(r) {
+        if (!r || r.dy !== undefined || r.pair || !both || A0.beside) return r;
+        const a = r.ar * H1, t = r.tr * H1, up = t - tr.h / 2 < a - ar.h / 2;
+        return gapAt(a, t, up) >= touch(up) ? r : pairAt(up) || pairAt(!up) || r;
+      },
+      /**
+       * Пара снова там, где её держит вид с блоком по центру (`over` — его перевод под аятом или над ним): тогда блок опять
+       * центрируется по каждому тексту. null — вид ставит их иначе, пара остаётся на своих местах.
+       */
+      home(r, look, over) {
+        if (!r?.pair || !both) return null;
+        const L = measure(look, smp, over);
+        if (!L.centered || L.up !== (r.pair === "above")) return null;
+        const dy = r4((r.ar * H1 - L.arB) / H1);
+        return clampDy(L, dy) === dy && Math.abs(L.trB1 + dy * H1 - r.tr * H1) < H1 * 0.002 ? { dy } : null;
       },
     };
   }
@@ -858,18 +954,28 @@ export function initFrame(H) {
     const ar = arOn ? `<div class="pk-par" data-k="ar" style="${fontCss(arF, Y.ar, `color:${pv.ar.color};${fxCss(arX, cq, true)}${shapeCss(arX, cq, pv.ar.al)}`)}">${lineHTML(arF, arX, arHTML(), flat)}</div>` : "";
     const tr = trOn ? `<div class="pk-ptr" data-k="tr" style="${fontCss(trF, Y.tr, `color:${pv.tr.color};${Y.upper ? "text-transform:uppercase;" : ""}${fxCss(trX, cq)}${shapeCss(trX, cq, pv.tr.al)}`)}">${lineHTML(trF, trX, trText, flat)}</div>` : "";
     // Линия между аятом и переводом стоит серединой промежутка (decoLines в ass.ts).
-    const between = d.line === "between" && arOn && trOn && Y.place !== "free" ? line(d.width) : "";
+    // У текстов, поставленных теснее, чем нужно линии, её нет: она легла бы на буквы.
+    const apartGap = Y.apart && arOn && trOn ? (Y.up ? Y.arT - Y.trB1 : Y.trT - Y.arB) : 0;
+    const between = d.line === "between" && arOn && trOn && (!Y.apart || apartGap >= Y.tr * 0.3) ? line(d.width) : "";
     const under = d.line === "under" ? `<div class="pk-under" style="top:calc(100% - ${cq(plateBox.bottom - Y.tr * 0.6)})">${line(d.width)}</div>` : "";
-    const frees = Y.place === "free" && trOn;
+    const frees = Y.apart && trOn;
     let rows = "", place;
     if (Y.centered) {
       const gap = Y.gap ? `<div class="pk-gap" style="height:${cq(Y.gap)}">${between}</div>` : "";
       const a1 = arOn ? slot(Y.arH, Y.arOne, ar) : "", t1 = trOn ? slot(Y.trH, Y.trOne, tr) : "";
       rows = Y.place === "above" ? t1 + gap + a1 : a1 + gap + t1;
       place = `top:${(((Y.top + Y.h / 2) / F.h) * 100).toFixed(2)}%;transform:translateY(calc(-50% + var(--dy, 0px)))`;
+    } else if (Y.apart) {
+      // Каждый на своём месте. Блок охватывает оба текста (как blockAt в ass.ts): подпись у аята, карточка и линия стоят,
+      // как у обычной пары, а место перевода внутри него пустое — сам перевод лежит поверх в своей комнате строк.
+      const a1 = arOn ? slot(Y.arH, Y.arOne, ar) : "", t1 = trOn ? `<div class="pk-hold" style="height:${cq(Y.trH)}"></div>` : "";
+      const mid = a1 && t1 ? `<div class="pk-gap" style="height:${cq(Math.max(0, apartGap))};margin-top:${cq(Math.min(0, apartGap))}">${between}</div>` : "";
+      rows = Y.up ? t1 + mid + a1 : a1 + mid + t1;
+      const lo = !arOn ? Y.trB : !trOn || Y.up ? Y.mainB : Y.trB;
+      place = `bottom:${cq(lo - plateBox.bottom - (d.plate ? 2 : 0))}`;
     } else {
       // Места считаются снизу, как у ролика: между строками остаётся запас под самый длинный текст.
-      const lo = !arOn ? Y.trB : frees || !trOn ? Y.mainB : Math.min(Y.mainB, Y.trB), a1 = arOn ? slot(Y.arH, Y.arOne, ar) : "", t1 = trOn && !frees ? slot(Y.trH, Y.trOne, tr) : "";
+      const lo = !arOn ? Y.trB : !trOn ? Y.mainB : Math.min(Y.mainB, Y.trB), a1 = arOn ? slot(Y.arH, Y.arOne, ar) : "", t1 = trOn ? slot(Y.trH, Y.trOne, tr) : "";
       const gap = a1 && t1 ? Math.max(0, Y.place === "above" ? Y.trB - Y.mainB - Y.arH : Y.mainB - Y.trB - Y.trH) : 0;
       const mid = gap || between ? `<div class="pk-gap" style="height:${cq(gap)}">${between}</div>` : "";
       rows = Y.place === "above" ? t1 + mid + a1 : a1 + mid + t1;
@@ -1116,6 +1222,6 @@ export function initFrame(H) {
   }
 
   return { D, S, P, per, forget, I, RATIO, BG_LOOKS, looks, FMT, $, mk, esc, clamp, calm, digits, plural, mmss, svg, lookOf, recOf, shortName, surahName, letters, topicOf,
-    buildTL, tl: () => TL, editorTL, itemAt, limit, at, cur: () => cur, setCur: (c) => { cur = c; }, auzuOk, basmalaOk, hlCan, fmtOf, framed, geom, sample, sampleFor, selLabel, headText, textHTML, lookStyle, measure, trDrag, qrLayer, zonesOf, zoneOf,
+    buildTL, tl: () => TL, editorTL, itemAt, limit, at, cur: () => cur, setCur: (c) => { cur = c; }, auzuOk, basmalaOk, hlCan, fmtOf, framed, geom, sample, sampleFor, selLabel, headText, textHTML, lookStyle, measure, pairDrag, putOf, setPut, placeStyle, qrLayer, zonesOf, zoneOf,
     GRAIN_URL, vigUrl, setLive, shotsReady, shotAt, shotNo, shotCount, shotSpan, shotsIn, drawShot, cookShot, dropShot: painter.drop, drawCover, shotKey, fontBy, logoBox, cardId, labelLook, labelHTML };
 }
