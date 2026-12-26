@@ -143,7 +143,7 @@ test("роликов в день от одного до пяти (Mi 2026-12-24)
   assert.equal(listTimes(DAY_TIMES[2]), "09:00, 14:00 и 20:00");
   assert.deepEqual([1, 2, 5].map(perDay), ["По одному в день", "По два в день", "По пять в день"]);
   // Те же строки у нового раздела, у «Нового треда» и на странице созданного треда.
-  assert.equal([...cyc.matchAll(/planRows\((?:M\.defaults|d|s)\.times[,)]/g)].length, 3);
+  assert.equal([...cyc.matchAll(/planRows\((?:M\.defaults|d|s)\.times\)/g)].length, 4, "на странице треда — строками или группой, по виду треда");
   assert.match(cyc, /days = Math\.ceil\(p\.n \/ many\)/, "счёт «на сколько дней» идёт по выбранному числу");
   assert.equal([...cyc.matchAll(/ planError\((?:on)?\)/g)].length, 3, "два ролика на одно время не сохраняются");
 });
@@ -152,22 +152,26 @@ test("память формы (Mi 2026-12-24: «то, что я настраив
   const sel = (id, value, list, data = {}) => ({ id, tagName: "SELECT", type: "select-one", value, options: list.map((v) => ({ value: v })), dataset: { ...data } });
   const inp = (id, type, value, data = {}) => ({ id, tagName: "INPUT", type, value, checked: type === "checkbox" ? value : undefined, dataset: { ...data } });
   const form = (reciters = ["ar.alafasy", "own.neizvestnyy2"], topics = ["1", "6"]) => [
-    sel("sSurah", "78", ["78", "79"]), sel("sTopic", "1", topics), sel("nReciter", "ar.alafasy", reciters), sel("perDay", "1", ["trial", "1", "3"], { was: "1" }),
+    sel("sSurah", "78", ["78", "79"]), sel("sTopic", "1", topics), sel("nReciter", "ar.alafasy", reciters), sel("perDay", "1", ["1", "3"], { was: "1" }), inp("runMode", "hidden", "trial"),
     inp("", "time", "12:00", { slot: "0" }), inp("", "time", "", { slot: "1" }), inp("nCheck", "checkbox", true), inp("newName", "text", ""),
   ];
   const by = (f, id) => f.find((x) => x.id === id || `slot${x.dataset.slot}` === id);
-  // Mi выбрал пробный ролик, до этого стояло 3 в день со своим временем.
+  // Mi оставил тестовый режим, до этого стояло 3 в день со своим временем.
   const a = form();
-  by(a, "sSurah").value = "79"; by(a, "sTopic").value = "6"; by(a, "nReciter").value = "own.neizvestnyy2"; by(a, "perDay").value = "trial"; by(a, "perDay").dataset.was = "3";
+  by(a, "sSurah").value = "79"; by(a, "sTopic").value = "6"; by(a, "nReciter").value = "own.neizvestnyy2"; by(a, "perDay").value = "3"; by(a, "perDay").dataset.was = "3";
   by(a, "slot0").value = "10:30"; by(a, "slot1").value = "15:45"; by(a, "nCheck").checked = false;
   const kept = JSON.parse(JSON.stringify(readForm(a))), b = form();
   fillForm(b, kept);
   assert.deepEqual(readForm(b), readForm(a), "форма открывается такой, какой её оставили");
-  assert.equal(by(b, "perDay").dataset.was, "3", "и число роликов, с которым тред потом запустят");
+  assert.deepEqual([by(b, "runMode").value, by(b, "perDay").value, by(b, "perDay").dataset.was], ["trial", "3", "3"], "и число роликов, с которым тред потом запустят");
   // Чтеца за это время убрали, тему разбили иначе: в этих строках стандартное, остальное на месте.
   const c = form(["ar.alafasy"], ["1", "9"]);
   fillForm(c, kept);
-  assert.equal(by(c, "nReciter").value, "ar.alafasy"); assert.equal(by(c, "sTopic").value, "1"); assert.equal(by(c, "perDay").value, "trial");
+  assert.equal(by(c, "nReciter").value, "ar.alafasy"); assert.equal(by(c, "sTopic").value, "1"); assert.equal(by(c, "perDay").value, "3");
+  // Черновик, где «Пробный ролик» ещё стоял в «Роликов в день» (до 2026-12-26): режим стандартный, то есть тестовый.
+  const d = form();
+  fillForm(d, { ...kept, perDay: "trial", runMode: undefined });
+  assert.deepEqual([by(d, "runMode").value, by(d, "perDay").value], ["trial", "1"]);
   // Память телефона: записали, прочли, стёрли; испорченная или закрытая не ломает форму.
   const store = new Map(), was = globalThis.localStorage;
   const put = (v) => Object.defineProperty(globalThis, "localStorage", { value: v, configurable: true, writable: true });
@@ -199,17 +203,54 @@ test("«Назад» из «Публикаций» и админки — ров�
   for (const no of ["https://evil.example/app/", "//evil.example/app/", "javascript:alert(1)", "/admin/", "/app/\\evil", ""]) assert.ok(!re.test(no), no);
 });
 
-test("«Пробный ролик» (Mi 2026-12-24): стоит первым в том же выборе, только у «Коран по темам»; понравился — «Запустить тред» теми же настройками", () => {
-  assert.equal([...cyc.matchAll(/planRows\([^)]*, true\)/g)].length, 1, "форма раздела предлагает его всегда");
-  assert.match(cyc, /\$\{planRows\(d\.times\)\}/, "у «Нового треда» пробного нет");
-  assert.match(cyc, /Роликов в день<\/span><select id="perDay" [^>]*>\$\{opt\(\[\.\.\.\(trial \? \[\[TRIAL, "Пробный ролик"\]\] : \[\]\), \.\.\.DAY_TIMES\.map/, "рядом с числами от 1 до 5");
+test("«Тестовый режим | Каждый день» (Mi 2026-12-26: «где это можно включить? Тестовый режим, допустим»): первым в форме «Коран по темам» и на странице её треда", () => {
+  const form = cyc.slice(cyc.indexOf("async function showNewTopics("), cyc.indexOf("const TOPICS_AHEAD")), page = cyc.slice(cyc.indexOf("async function showCycle("), cyc.indexOf("// ---------- переходы ----------"));
+  assert.match(form, /<\/p>`\n    \+ modeSeg\(true\)\n/, "новый тред начинается с тестового: без слова владельца ряд роликов не соберётся");
+  assert.match(page, /\(topics \? `<p class="lead">\$\{nb\(c\.topics\.place\)\} · \$\{born\(c\.createdAt\)\}<\/p>\$\{modeSeg\(trial\)\}` : ""\)\n    \+ road/, "на странице треда он над путём и показывает, как тред живёт на самом деле");
+  assert.equal([...cyc.matchAll(/modeSeg\(/g)].length, 2, "у «Нового треда» тестового режима нет");
+  assert.match(cyc, /\[\[TRIAL, "Тестовый режим"\], \[DAILY, "Каждый день"\]\]/);
+  assert.match(cyc, /const isTrial = \(\) => \$\("runMode"\)\?\.value === TRIAL;/);
+  assert.ok(!/opt\([^)]*"Пробный ролик"/.test(cyc), "в «Роликов в день» остались только числа");
   assert.match(cyc, /once: null, pick: false, trial: isTrial\(\) \}/, "форма отдаёт пометку пробного");
   assert.match(cyc, /const p = place\(\), many = paintPlan\(\)[^;]*trial = isTrial\(\);/);
-  assert.match(cyc, /n = isTrial\(\) \? 0 : planN\(\)[\s\S]{0,400}li\.hidden = i >= n;/, "время выхода у пробного убирается");
+  assert.match(cyc, /shown = isTrial\(\) \? 0 : n,[\s\S]{0,420}li\.hidden = i >= shown;/, "время выхода у пробного убирается");
   assert.match(cyc, /const TRIAL_TO = "Пробный сам никуда не уходит\. Когда он соберётся, вы выберете, на какие площадки его отправить\."/);
   assert.match(cyc, /id="toNote">\$\{TRIAL_TO\}</, "площадки остаются, под ними сказано про сам пробный");
   assert.match(cyc, /\$\("toNote"\)\.hidden = !trial;/);
   assert.match(cyc, /const threads = all\.filter\(\(c\) => !c\.trial\);/, "темы пробного треда свободны");
+  // Идущий тред переходит сразу и после вопроса, незапущенному режим задаёт кнопка внизу.
+  assert.match(page, /if \(idle\) \{ setMode\(v\); paint\(\); dirty\(\); \} else if \(!c\.canTrial\) toast\(ERR\.series_on\); else commit\(true\);/);
+  // Под переключателем словами сказано, что тред соберёт сам.
+  const words = new Function(`${/const runWords = [\s\S]+?;\n(?=\/\*\*)/.exec(cyc)[0]} return runWords;`)();
+  assert.match(words({ trial: true }), /^Соберётся один пробный ролик/); assert.match(words({ trial: true, built: true }), /^Один пробный ролик собран/);
+  assert.match(words({ paused: true, check: true }), /^Тред на паузе и ничего не собирает/); assert.match(words({ idle: true, check: true }), /^После запуска тред сам собирает/);
+  assert.match(words({ check: true }), /^Тред сам собирает[^]+скажете «да»\.$/); assert.match(words({ check: false }), /без вашего «да»\.$/);
+});
+
+test("треды с одним названием различаются (Mi 2026-12-26: «четыре темы появилось, и какую я сейчас создал, фиг его знает»): когда создан и «Тестовый режим»", () => {
+  const src = [/const two = [^\n]+/, /const dayNo = [^\n]+/, /function when\(ms\) \{[\s\S]+?\n\}/, /function born\(ms\) \{[\s\S]+?\n\}/].map((re) => re.exec(cyc)[0]).join("\n");
+  const NOW = new Date(2026, 11, 26, 14, 0).getTime(), Clock = class extends Date { constructor(...a) { super(...(a.length ? a : [NOW])); } static now() { return NOW; } };
+  const born = new Function("Date", `${src}\nreturn born;`)(Clock);
+  assert.equal(born(NOW - 30e3), '<b class="fresh">создан только что</b>'); assert.equal(born(NOW - 5.5 * 6e4), '<b class="fresh">создан 5 мин. назад</b>');
+  assert.equal(born(new Date(2026, 11, 26, 8, 8).getTime()), "создан сегодня в 08:08"); assert.equal(born(new Date(2026, 11, 25, 19, 31).getTime()), "создан вчера в 19:31");
+  assert.equal(born(new Date(2026, 11, 21, 9, 0).getTime()), "создан 21 декабря");
+  assert.match(cyc, /\$\{c\.trial \? '<i class="tag">Тестовый режим<\/i>' : ""\}<span>\$\{born\(c\.createdAt\)\}<\/span>/);
+  assert.match(cyc, /<small>\$\{nb\(topicsLine\(c\)\)\}<\/small>\$\{topicsBorn\(c\)\}<\/span>/, "в строке списка");
+  assert.match(readFileSync(new URL("../apps/worker/src/factory/api.ts", import.meta.url), "utf8"), /status: c\.status, createdAt: c\.createdAt,/);
+});
+
+test("настройки нового треда остаются на его странице, а редкое лежит в «Ещё» (Mi 2026-12-26: «больше я этого окна не увижу», «собрать ролик заново, удалить… а нахрена мне это надо»)", () => {
+  const page = cyc.slice(cyc.indexOf("async function showCycle("), cyc.indexOf("// ---------- переходы ----------"));
+  const at = ["${modeSeg(trial)}", "+ road +", '<div id="planBox"><div class="sec">Выход роликов</div>', '<div class="sec">Настройки</div>', 'fold("etc", "Ещё"'].map((x) => page.indexOf(x));
+  assert.ok(at.every((x, i) => x > 0 && (!i || x > at[i - 1])), String(at));
+  assert.match(page, /id="planBox"><div class="sec">Выход роликов<\/div><div class="grp">\$\{planRows\(s\.times\)\}\$\{aheadRow\}\$\{autoRow\}\$\{checkRow\}/, "те же строки, что в форме, раскрытыми");
+  assert.match(page, /\$\("planBox"\)\.hidden = tryOut;/);
+  const etc = page.slice(at[4]);
+  for (const id of ["again", "more", "restart", "copy", "del"]) assert.ok(etc.includes(`id="${id}"`) && !page.slice(0, at[4]).includes(`id="${id}"`), `${id} только в «Ещё»`);
+  assert.match(page, /\$\("restart"\)\.hidden = !\(held \+ k\.wait \+ k\.preparing \+ k\.failed \+ \(k\.making \?\? 0\)\);/, "собирать заново нечего — строки нет");
+});
+
+test("у каждого шага пробного ролика свои слова (Mi 2026-12-24)", () => {
   // У каждого состояния сервера есть свои слова на странице и в списке.
   const steps = /step: ("new"[^;]+);/.exec(readFileSync(new URL("../apps/worker/src/factory/trial.ts", import.meta.url), "utf8"))[1].match(/\w+/g);
   const words = cyc.slice(cyc.indexOf("const TRIAL_STEP = {"), cyc.indexOf("};", cyc.indexOf("const TRIAL_STEP = {")));
@@ -218,13 +259,10 @@ test("«Пробный ролик» (Mi 2026-12-24): стоит первым в 
 
 test("«Пробный ролик» и в настройках уже созданного треда (Mi 2026-12-24: «вот здесь пробного нету… здесь, наверное, тоже надо добавить»)", () => {
   const page = cyc.slice(cyc.indexOf("async function showCycle("), cyc.indexOf("// ---------- переходы ----------"));
-  assert.match(page, /planRows\(s\.times, c\.canTrial, trial\)/, "та же строка, что в форме; у пробного треда он и выбран");
-  assert.match(cyc, /on \? TRIAL : times\.length\)/);
   assert.match(readFileSync(new URL("../apps/worker/src/factory/api.ts", import.meta.url), "utf8"), /canTrial: c\.settings\.trial \|\| c\.status === "draft" \|\| !\(await seriesOn\(env, c\)\)/, "можно ли его выбрать, решает сервер");
   assert.match(page, /const collect = \(trialOn = isTrial\(\)\) =>[\s\S]*?auto: read && \(trialOn \|\| \$\("auto"\)\.checked\)[\s\S]*?lib: \$\("lib"\)\.checked, trial: trialOn,/, "что выбрано, то и сохраняется; пробный всегда собирает сам тред");
-  assert.match(page, /for \(const elId of \["ahead", "auto"\]\) \$\(elId\)\.closest\("\.li"\)\.hidden = tryOut;/, "вместе со временем убирается и запас");
   assert.match(page, /if \(st\.trial && made\) await api\(`\/factory\/cycles\/\$\{id\}\/restart`/, "не понравился — собирается ещё раз с сохранёнными настройками");
-  assert.match(page, /if \(st\.trial && !idle && !\(await ask\("Вернуть тред к пробному ролику\?/, "у идущего треда ролики серии уходят из очереди: сначала вопрос");
+  assert.match(page, /if \(st\.trial && !idle && !\(await ask\("Включить тестовый режим\?/, "у идущего треда ролики серии уходят из очереди: сначала вопрос");
   assert.match(cyc, /series_on: "/, "ролик серии одобрили, пока страница была открыта: сказано, почему нельзя");
   // Вопрос показывает Telegram, в его окошко помещается 256 знаков.
   for (const [, text] of page.matchAll(/ask\("([^"]+)"\)/g)) assert.ok(text.length <= 256, `${text.length}: ${text}`);
@@ -233,7 +271,7 @@ test("«Пробный ролик» и в настройках уже созда
 test("кнопки «Отправить пробный» и «Запустить тред» на странице треда всегда на виду (Mi 2026-12-24: «самой кнопки „Отправить“ или „Запустить“ нету»)", () => {
   const page = cyc.slice(cyc.indexOf("async function showCycle("), cyc.indexOf("// ---------- переходы ----------"));
   assert.match(page, /<div class="savebar\$\{idle \? " show" : ""\}" id="savebar"><div><button type="button" id="save" class="make"><\/button><button type="button" id="send" class="make" hidden><\/button>/, "у нижнего края, пока тред не запущен, и золотая справа");
-  assert.match(page, /\$\("save"\)\.textContent = tryOut && !made \? "Собрать пробный ролик" : idle \? "Запустить тред" : "Сохранить настройки";/, "пробный уже собран — запуск виден, что бы ни стояло в «Роликов в день»");
+  assert.match(page, /\$\("save"\)\.textContent = tryOut && !made \? "Собрать пробный ролик" : idle \? "Запустить тред" : "Сохранить настройки";/, "пробный уже собран — запуск виден, какой бы режим ни стоял");
   assert.match(page, /\$\("save"\)\.onclick = \(\) => commit\(!made && isTrial\(\)\);/);
   assert.match(page, /\$\("send"\)\.onclick = \(\) => \(c\.trial\.step === "failed" \? commit\(true\) : choose\(\)\);/);
   // Что предлагается на каждом шаге пробного. Пока он собирается или уже ушёл, отправлять нечего.
@@ -297,8 +335,8 @@ test("новые треды появляются снизу, а текущая �
   assert.match(css, /\.fzp \.fold-h:has\(\.one\) \{ padding-top: 0; padding-bottom: 0; \}/, "заголовок остаётся ростом с соседние");
   // Названия у тредов могут совпасть: строкой ниже стоят суры.
   const line = new Function("TRIAL_STEP", `${cyc.slice(cyc.indexOf("const topicsLine = "), cyc.indexOf("async function showTopics("))} return topicsLine;`)({ ready: [0, 0, "готов"] });
-  const topics = { place: "Суры 78–114", total: 100 }, counts = { out: 3 };
-  assert.deepEqual([{ topics, counts, trial: { step: "ready" } }, { topics, counts, status: "active" }, { topics, counts, status: "draft" }].map(line), ["Суры 78–114 · пробный ролик готов", "Суры 78–114 · идёт · вышло 3 из 100", "Суры 78–114 · не запущен"]);
+  const topics = { place: "Суры 78–114", total: 100 }, counts = { out: 3 }, hasTemplate = true;
+  assert.deepEqual([{ topics, counts, hasTemplate, trial: { step: "ready" } }, { topics, counts, hasTemplate, status: "active" }, { topics, counts, hasTemplate, status: "draft" }, { topics, counts, status: "draft", trial: { step: "ready" } }].map(line), ["Суры 78–114 · пробный ролик готов", "Суры 78–114 · идёт · вышло 3 из 100", "Суры 78–114 · не запущен", "Суры 78–114 · вид не выбран"]);
 });
 
 test("готовый «Пробный ролик» раскрывается прямо на странице треда (Mi 2026-12-24: «такой же кликабельный раздел… и там был ролик… данные… верхний правый угол можно полностью открыть на весь экран»)", () => {
@@ -413,9 +451,9 @@ test("пробный собран до смены вида (Mi 2026-12-24: «т�
   assert.match(send, /anew\.onclick = \(\) => \{ sheet\?\.close\(\); rebuild\(\); \};/);
 });
 
-test("«Автоподбор фото» стоит в настройках треда между темами и расписанием (Mi 2026-12-24: «где-то вот между этих настроек поставить») и сохраняется сразу", async () => {
+test("«Автоподбор фото» стоит в настройках треда после тем (Mi 2026-12-24: «где-то вот между этих настроек поставить») и сохраняется сразу", async () => {
   const page = cyc.slice(cyc.indexOf("async function showCycle("), cyc.indexOf("// ---------- переходы ----------"));
-  const at = ['fold("ayahs", topics ? `Темы', '(topics && M.stock ? `<div class="grp">${toggle("meaning", c.meaning, "Автоподбор фото")}</div>` : "")', 'fold("plan", "Расписание"'].map((x) => page.indexOf(x));
+  const at = ['fold("ayahs", topics ? `Темы', '(topics && M.stock ? `<div class="grp">${toggle("meaning", c.meaning, "Автоподбор фото")}</div>` : "")', 'fold("etc", "Ещё"'].map((x) => page.indexOf(x));
   assert.ok(at.every((x) => x > 0) && at[0] < at[1] && at[1] < at[2], String(at));
   const src = page.slice(page.indexOf('const auto = $("meaning");'), page.indexOf("  /**\n   * Настройки уходят к боту")), update = /function update\(c2, pipe\) \{\n([\s\S]+?)\n    if \(topics/.exec(page)[1];
   const open = (answer) => {

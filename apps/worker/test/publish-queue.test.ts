@@ -166,7 +166,7 @@ test("тред: строго по номерам постов, неготовы�
   await enqueue(s.env, UID, "one", { lane: "cy", ord: 1, postId: "p1" });
   await s.auto(true);
   const v = await s.json();
-  assert.deepEqual(v.queue.map((q: any) => [q.jobId, q.from, q.ready]), [["one", "Джуз Амма · №1", false], ["two", "Джуз Амма · №2", true]]);
+  assert.deepEqual(v.queue.map((q: any) => [q.jobId, q.from, q.n, q.ready]), [["one", "Джуз Амма", 1, false], ["two", "Джуз Амма", 2, true]]);
   await publishTick(s.env, v.queue[0].at + 1000);
   assert.deepEqual(s.pubs(), [], "первый ещё собирается, второй ждёт его");
   s.db.prepare(`UPDATE jobs SET status = 'done', output_key = 'users/100/one.mp4' WHERE id = 'one'`).run();
@@ -218,13 +218,13 @@ test("ролик убирают из «Готовых» и возвращают,
   const ids = (list: any[]) => list.map((r) => r.jobId);
   const jobs = () => (s.db.prepare(`SELECT COUNT(*) AS n FROM jobs WHERE output_key IS NOT NULL`).get() as any).n;
   let v = await s.json("/ready", { hidden: true, jobId: "b" }, "PUT");
-  assert.deepEqual([ids(v.ready), v.removed], [["c", "a"], 1]);
+  assert.deepEqual([ids(v.ready), v.removed], [["a", "c"], 1], "сверху вниз: первый собранный наверху (Mi 2026-12-26)");
   // Чужой ролик не трогается, повтор ничего не меняет.
   await s.json("/ready", { hidden: true, jobId: "alien" }, "PUT");
   v = await s.json("/ready", { hidden: true }, "PUT");
   assert.deepEqual([ids(v.ready), v.removed], [[], 3]);
   assert.equal((s.db.prepare(`SELECT COUNT(*) AS n FROM publish_hidden WHERE job_id = 'alien'`).get() as any).n, 0);
-  assert.deepEqual(ids((await s.json("/ready/hidden")).reels), ["c", "b", "a"]);
+  assert.deepEqual(ids((await s.json("/ready/hidden")).reels), ["a", "b", "c"]);
   assert.equal(jobs(), 4, "ролики и файлы на месте");
   // Собрали новую версию — она в «Готовых», а поставленный в очередь убранным быть перестаёт.
   s.reel("a2", { project: "p-a" });
@@ -232,9 +232,9 @@ test("ролик убирают из «Готовых» и возвращают,
   v = await s.json();
   assert.deepEqual([ids(v.ready), ids(v.queue), v.removed], [["a2"], ["b"], 1]);
   v = await s.json(`/queue/${v.queue[0].id}`, undefined, "DELETE");
-  assert.deepEqual(ids(v.ready), ["a2", "b"]);
+  assert.deepEqual(ids(v.ready), ["b", "a2"]);
   v = await s.json("/ready", { hidden: false, jobId: "c" }, "PUT");
-  assert.deepEqual([ids(v.ready), v.removed], [["a2", "c", "b"], 0]);
+  assert.deepEqual([ids(v.ready), v.removed], [["b", "c", "a2"], 0]);
   assert.equal((await s.call("/ready", {}, "PUT")).status, 400);
 });
 
@@ -413,9 +413,9 @@ test("«Проверка перед выходом» (Mi 2026-12-23): ролик
   await enqueue(s.env, UID, "c", { lane: "cy", ord: 3 });
   await s.auto(true);
   let v = await s.json();
-  assert.deepEqual(v.queue.map((q: any) => [q.jobId, q.hold, q.at === null]), [["a", true, true], ["b", true, true], ["c", false, false]], "ждущие наверху и без времени; одобренный занял ближайшее время");
+  assert.deepEqual(v.queue.map((q: any) => [q.jobId, q.hold, q.at === null]), [["c", false, false], ["a", true, true], ["b", true, true]], "одобренный выйдет первым и стоит наверху, ждущие под ним по номерам и без времени (Mi 2026-12-26)");
   const sum = (await queueSummary(s.env, UID))!;
-  assert.deepEqual([sum.queued, sum.hold, sum.lanes.cy], [3, 2, { queued: 3, hold: 2, nextAt: v.queue[2].at }]);
+  assert.deepEqual([sum.queued, sum.hold, sum.lanes.cy], [3, 2, { queued: 3, hold: 2, nextAt: v.queue[0].at }]);
   // Время «пришло» — ждущий ролик всё равно никуда не уходит.
   s.db.prepare(`UPDATE publish_queue SET slot_at = ? WHERE id = ?`).run(Date.now() - MIN, a!);
   await publishTick(s.env); await runRelease(s.env, a!);
@@ -423,14 +423,57 @@ test("«Проверка перед выходом» (Mi 2026-12-23): ролик
   assert.equal((s.db.prepare(`SELECT slot_at FROM publish_queue WHERE id = ?`).get(a!) as any).slot_at, null, "время у ждущего ролика снимается");
   // «Одобрить» второй: он встаёт перед третьим, по номеру поста.
   v = await s.json(`/queue/${b}/approve`, {});
-  assert.deepEqual(v.queue.map((q: any) => [q.jobId, q.hold]), [["a", true], ["b", false], ["c", false]]);
-  assert.ok(v.queue[1].at < v.queue[2].at, "порядок треда — по номерам постов");
+  assert.deepEqual(v.queue.map((q: any) => [q.jobId, q.hold]), [["b", false], ["c", false], ["a", true]]);
+  assert.ok(v.queue[0].at < v.queue[1].at, "порядок треда — по номерам постов");
   assert.equal((await s.call(`/queue/${b}/approve`, {})).status, 409, "второй раз одобрять нечего");
   // «Одобрить все».
   v = await s.json("/queue/all/approve", {});
   assert.ok(v.queue.every((q: any) => !q.hold && q.at > Date.now()));
   assert.deepEqual(v.queue.map((q: any) => q.jobId), ["a", "b", "c"]);
   assert.equal(await approve(s.env, UID, null), 0);
+});
+
+test("карточка ролика (Mi 2026-12-26): тема, сура с аятами и номер в треде; «Готовые» стоят по номерам, а не по времени сборки", async () => {
+  const s = setup();
+  await s.channel();
+  const quran = (surah: number, from: number, to: number) => ({ quran: { reciter: "ar.husary", ranges: [{ surah, from, to }], ayahs: Array.from({ length: to - from + 1 }, (_, i) => ({ key: `${surah}:${from + i}`, n: 1, ar: "x", tr: "y" })) } });
+  await putLane(s.env, UID, "cy", { name: "Коран по темам", times: ["12:00"], tz: 180 });
+  s.post("p1", 1); s.post("p2", 2);
+  for (const [id, spec] of [["two", quran(78, 6, 16)], ["one", quran(78, 1, 5)], ["lone", quran(103, 1, 3)]] as const) { s.reel(id); s.db.prepare(`UPDATE jobs SET text_spec = ? WHERE id = ?`).run(JSON.stringify(spec), id); }
+  const b = await enqueue(s.env, UID, "two", { lane: "cy", ord: 2, postId: "p2", hold: true }), a = await enqueue(s.env, UID, "one", { lane: "cy", ord: 1, postId: "p1", hold: true });
+  let v = await s.json();
+  assert.deepEqual(v.queue.map((q: any) => [q.n, q.place, q.from, q.goes, q.last]), [[1, "Сура 78 Ан-Наба, аяты 1–5", "Коран по темам", false, false], [2, "Сура 78 Ан-Наба, аяты 6–16", "Коран по темам", false, false]]);
+  assert.ok(v.queue.every((q: any) => q.name && !q.name.includes("Ан-Наба")), "место стоит своей строкой, в теме его нет");
+  assert.deepEqual([v.ready[0].n, v.ready[0].place, v.ready[0].from], [null, "Сура 103 Аль-Аср, целиком", null]);
+  await s.json(`/queue/${b}`, undefined, "DELETE");
+  v = await s.json(`/queue/${a}`, undefined, "DELETE");
+  assert.equal(v.paused, undefined, "тред сам ничего не собирает, и на паузу ставить нечего");
+  assert.deepEqual(v.ready.map((r: any) => [r.jobId, r.n]), [["one", 1], ["two", 2], ["lone", null]], "первый по номеру наверху, хотя собран позже");
+  await s.json("/ready", { hidden: true, jobId: "two" }, "PUT");
+  assert.deepEqual((await s.json("/ready/hidden")).reels.map((r: any) => [r.jobId, r.n, r.from]), [["two", 2, "Коран по темам"]], "среди убранных номер тот же");
+  // Своё название: место из его хвоста на карточке второй раз не пишется.
+  const id = await enqueue(s.env, UID, "lone");
+  v = await s.json(`/queue/${id}`, { title: "Терпение · Аль-Аср" }, "PUT");
+  assert.deepEqual([v.queue[0].name, v.queue[0].title], ["Терпение", "Терпение · Аль-Аср"]);
+  v = await s.json(`/queue/${id}`, { title: "Время · и человек" }, "PUT");
+  assert.equal(v.queue[0].name, "Время · и человек", "чужая точка в названии ничего не отрезает");
+});
+
+test("тред, который собирает ролики сам: убрали из очереди последний — тред встаёт на паузу и новых не делает (Mi 2026-12-26: «ты мне здесь уже собираешь ряды»)", async () => {
+  const s = setup();
+  await s.channel();
+  const cycle = (id: string, status: string, settings: object) => s.db.prepare(`INSERT INTO factory_cycles (id, user_id, name, status, settings, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 0, 0)`).run(id, UID, "Коран по темам", status, JSON.stringify(settings));
+  cycle("cy", "active", { read: true, auto: true });
+  await putLane(s.env, UID, "cy", { name: "Коран по темам", times: ["12:00"], tz: 180 });
+  s.post("p1", 1); s.post("p2", 2);
+  s.reel("one"); s.reel("two");
+  const a = await enqueue(s.env, UID, "one", { lane: "cy", ord: 1, postId: "p1", hold: true }), b = await enqueue(s.env, UID, "two", { lane: "cy", ord: 2, postId: "p2", hold: true });
+  const status = () => (s.db.prepare(`SELECT status FROM factory_cycles WHERE id = 'cy'`).get() as any).status;
+  assert.deepEqual((await s.json()).queue.map((q: any) => [q.goes, q.last]), [[true, false], [true, false]]);
+  let v = await s.json(`/queue/${a}`, undefined, "DELETE");
+  assert.deepEqual([v.paused, status(), v.queue[0].last], [undefined, "active", true], "в очереди остался ещё один: тред идёт дальше");
+  v = await s.json(`/queue/${b}`, undefined, "DELETE");
+  assert.deepEqual([v.paused, status(), v.queue.length], ["Коран по темам", "paused", 0]);
 });
 
 test("«Опубликовать сейчас» и своё время у ждущего ролика — это и есть «да» владельца", async () => {

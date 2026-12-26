@@ -8,7 +8,7 @@
  */
 import { planLane } from "@montazher/shared";
 import type { Env } from "../env.ts";
-import { postOutcome, reelRefused } from "../factory/outcome.ts";
+import { pauseThread, postOutcome, reelRefused } from "../factory/outcome.ts";
 import {
   accessToken, getAccount, getPublication, listAccounts, newPubId, panelUrl, PLATFORM_ICONS, PLATFORM_NAMES, PLATFORMS, postTexts, publishEnabled,
   type AccountRow, type Platform, type PublicationRow,
@@ -114,8 +114,9 @@ export async function syncQueue(env: Env, uid: number, now = Date.now()): Promis
     }
   }
   if (save.length) await env.DB.batch(save);
-  // The reels that wait for «да» come first (they need the owner), then the rest by their times.
-  return items.sort((a, b) => (b.hold - a.hold) || (a.slot_at ?? 0) - (b.slot_at ?? 0) || a.lane.localeCompare(b.lane) || a.ord - b.ord);
+  // From the first to go out to the last (Mi 2026-12-26: «сначала хвост, а самый первый там внизу»): the approved ones by
+  // their times, then the ones that wait for «да», by their numbers.
+  return items.sort((a, b) => (a.hold - b.hold) || (a.slot_at ?? 0) - (b.slot_at ?? 0) || a.lane.localeCompare(b.lane) || a.ord - b.ord);
 }
 /** «Одобрить» (one reel, or every waiting reel of the owner): the reel takes its time in the schedule. Returns how many. */
 export async function approve(env: Env, uid: number, id: string | null, now = Date.now()): Promise<number> {
@@ -125,12 +126,18 @@ export async function approve(env: Env, uid: number, id: string | null, now = Da
   if (r.meta.changes) await syncQueue(env, uid, now);
   return r.meta.changes ?? 0;
 }
-/** «Убрать из очереди»: the reel stays in «Готовые»; a thread that builds its reels itself goes on without it. */
-export async function refuse(env: Env, uid: number, id: string, now = Date.now()): Promise<boolean> {
-  const q = await getItem(env, uid, id);
+/**
+ * «Убрать из очереди»: the reel stays in «Готовые»; a thread that builds its reels itself goes on without it. `pause`:
+ * with the last reel of such a thread the thread itself stops, and its name comes back.
+ */
+export async function refuse(env: Env, uid: number, id: string, o: { pause?: boolean } = {}, now = Date.now()): Promise<boolean | string> {
+  const q = await env.DB.prepare(`SELECT post_id, lane FROM publish_queue WHERE id = ? AND user_id = ?`).bind(id, uid).first<Pick<QueueItem, "post_id" | "lane">>();
   const r = await env.DB.prepare(`UPDATE publish_queue SET status = 'removed', updated_at = ? WHERE id = ? AND user_id = ? AND status = 'queued'`).bind(now, id, uid).run();
-  if (r.meta.changes && q?.post_id) await reelRefused(env, q.post_id);
-  return Boolean(r.meta.changes);
+  if (!r.meta.changes || !q) return false;
+  if (!q.post_id) return true;
+  await reelRefused(env, q.post_id);
+  const left = o.pause && await env.DB.prepare(`SELECT 1 AS x FROM publish_queue WHERE user_id = ? AND lane = ? AND status = 'queued' LIMIT 1`).bind(uid, q.lane).first();
+  return (o.pause && !left && await pauseThread(env, uid, q.lane)) || true;
 }
 /**
  * «Собрать заново» of a thread that builds its reels itself: the ones that still wait for «да» leave the queue, a build

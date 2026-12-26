@@ -188,6 +188,8 @@ body { background: #08080A; padding-bottom: var(--tg-bottom); }
 .pb-th i { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .18); border-top-color: var(--accent); animation: spin .9s linear infinite; }
 .fzp .reel .rb { flex: 1; min-width: 0; min-height: 85px; display: flex; flex-direction: column; gap: 3px; }
 .fzp .reel .rt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 16px; line-height: 1.3; font-weight: 500; }
+/* Номер ролика в треде мелко перед темой, один на странице треда и в «Публикациях» (Mi 2026-12-26: «мелким шрифтом нумеровать»). */
+.fzp .reel .rt .no { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--accent-light); }
 .fzp .reel small { font-size: 13px; line-height: 1.3; color: var(--hint); }
 .fzp .mr { min-height: 0; overflow: hidden; }
 .fzp .mr .reel { padding: 10px 14px 10px 46px; }
@@ -383,7 +385,15 @@ body { background: #08080A; padding-bottom: var(--tg-bottom); }
 .fzp .seg { display: flex; margin-top: 24px; padding: 2px; border-radius: 9px; background: rgba(118, 118, 128, .26); }
 .fzp .seg button { flex: 1; min-height: 40px; padding: 0 6px; border-radius: 7px; font-size: 15px; font-weight: 500; text-align: center; white-space: nowrap; color: rgba(255, 255, 255, .85); transition: background .15s; }
 .fzp .seg button.on { background: rgba(255, 255, 255, .2); box-shadow: 0 1px 3px rgba(0, 0, 0, .25); font-weight: 600; color: #fff; }
+/* «Тестовый режим | Каждый день» первым на странице треда (Mi 2026-12-26). */
+.fzp .seg.mode { margin-top: 0; }
+.fzp .seg.mode + .note { margin-bottom: 16px; }
 .fzp .seg .pb-ic { margin: 0 auto; }
+/* Строка треда в списке: метка режима и когда он создан. */
+.fzp .li .nm small.born { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 4px; }
+.fzp .li .born span { white-space: nowrap; }
+.fzp .li .born .tag { padding: 2px 7px; border-radius: 6px; font-size: 12px; font-weight: 600; font-style: normal; line-height: 16px; background: rgba(197, 160, 89, .18); color: var(--accent-light); }
+.fzp .fresh { font-weight: 600; color: var(--accent-light); }
 .fzp .seg button:not(.on) .pb-ic { opacity: .5; }
 .pb-scroll .seg { margin-top: 0; }
 /* Пример поста, каким он выйдет (Mi 2026-12-24), как «пузырь» текста: отступы 12/14 px и 15 px текста, как у строк групп.

@@ -121,8 +121,8 @@ export interface ThreadPost { name: string | null; theme: string | null; title: 
 export const reciterNow = (id: string) => `COALESCE((SELECT name_ru FROM own_reciters WHERE id = ${id}),
   (SELECT COALESCE(NULLIF(name_ru, ''), NULLIF(name_ar, ''), 'Своя запись') FROM quran_recordings WHERE reciter_id = ${id}),
   (SELECT COALESCE(NULLIF(name_ru, ''), NULLIF(name_ar, ''), 'Запись из коллекции') FROM quran_collection WHERE reciter_id = ${id}))`;
-/** SQL: the thread a job `j` was made in: by its place in the queue, or by its trial upload. */
-const QUEUED = (col: string) => `(SELECT q.${col} FROM publish_queue q WHERE q.job_id = j.id AND q.post_id IS NOT NULL ORDER BY q.created_at DESC LIMIT 1)`;
+/** SQL: the thread a job `j` was made in (`lane`), its number there (`ord`), its post: by its place in the queue, also a former one. */
+export const QUEUED = (col: "lane" | "ord" | "post_id"): string => `(SELECT q.${col} FROM publish_queue q WHERE q.job_id = j.id AND q.post_id IS NOT NULL ORDER BY q.created_at DESC LIMIT 1)`;
 const REEL_AT = (part: string) => `json_extract(j.text_spec, '$.quran.ranges[0].${part}')`;
 const JOB_THREAD = `(SELECT json_object('name', c.name, 'title', json_extract(c.settings, '$.post.title'), 'text', json_extract(c.settings, '$.post.text'),
     'tafsir', json_extract(c.settings, '$.tafsir'),
@@ -150,7 +150,7 @@ export function ownReciterOf(job: ReelJob): { id: string; was: string; now: stri
 }
 
 /**
- * Who recites in a Quran reel, for the cards of «Публикации» (Mi 2026-12-23: «почему там разные чтецы, если выбран только
+ * Who recites in a Quran reel, for «Публикации» (Mi 2026-12-23: «почему там разные чтецы, если выбран только
  * один» — the reciter is now seen on every card, before the reel goes out). Null: not a Quran reel, or no recitation.
  * The panel is the owner's own, so the name of an uploaded file («Неизвестный исполнитель 2») is shown as it is.
  */
@@ -160,6 +160,25 @@ export function reelReciter(job: ReelJob): string | null {
     const q = quranOf(job);
     if (!q?.ayahs?.length || q.read === "tr") return null;
     return reciterOf(q, job.reciter_now) || null;
+  } catch { return null; }
+}
+
+/**
+ * What a card of «Публикации» says about its reel (Mi 2026-12-26: «где сура, какие аяты… чтобы карточка была
+ * информативной»): the topic and «Сура 78 Ан-Наба, аяты 6–16». `own`: the title the reel was given by hand or by its
+ * thread, without the place that stands beside it. Null: not a Quran reel.
+ */
+export function reelCard(job: ReelJob, own?: string | null): { name: string; place: string } | null {
+  if (!job.text_spec) return null;
+  try {
+    const q = quranOf(job);
+    if (!q?.ayahs?.length) return null;
+    const ayahs = reelAyahs(q.ayahs), at = places(ayahs), title = (own ?? "").trim(), cutAt = title.lastIndexOf(" · ");
+    const tail = cutAt > 0 && at.some((x) => title.slice(cutAt + 3).replace(/^Сур[аы] /, "").startsWith(x.name));
+    return {
+      name: title ? (tail ? title.slice(0, cutAt) : title) : (threadPost(job)?.theme || themeName(q, q.ayahs, ayahs)).replace(/\s+/g, " ").trim(),
+      place: `${surahWord(at)} ${at.map((x) => `${x.n} ${x.name}${x.ayahs ? `, ${x.ayahs}` : at.length > 1 ? "" : ", целиком"}`).join(" и ")}`,
+    };
   } catch { return null; }
 }
 

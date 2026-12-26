@@ -15,3 +15,9 @@ export async function reelRefused(env: Env, postId: string): Promise<void> {
   await env.DB.prepare(`UPDATE factory_posts SET state = 'skipped', updated_at = ? WHERE id = ? AND state IN ('rendering', 'ready')
     AND EXISTS (SELECT 1 FROM factory_cycles c WHERE c.id = factory_posts.cycle_id AND json_extract(c.settings, '$.read') = 1 AND json_extract(c.settings, '$.auto') = 1)`).bind(Date.now(), postId).run();
 }
+/** Владелец убрал из очереди последний ролик такого треда: тред встаёт на паузу. Возвращает его название; null — тред и так не шёл. */
+export async function pauseThread(env: Env, uid: number, cycleId: string): Promise<string | null> {
+  const c = await env.DB.prepare(`UPDATE factory_cycles SET status = 'paused', updated_at = ? WHERE id = ? AND user_id = ? AND status = 'active'
+    AND json_extract(settings, '$.read') = 1 AND json_extract(settings, '$.auto') = 1 AND COALESCE(json_extract(settings, '$.trial'), 0) = 0 RETURNING name`).bind(Date.now(), cycleId, uid).first<{ name: string }>();
+  return c?.name ?? null;
+}
