@@ -26,7 +26,7 @@ test("сила цвета, виньетка, зерно, движение и п�
 });
 
 test("ролик получает вид кадра, сохранённый выбор возвращается", () => {
-  assert.match(js, /slowmo: \$\("slowmo"\)\.value \|\| "blend", fit: mean \? "ayah" : \$\("fit"\)\.value \|\| "ayah",\s*\.\.\.bgLookParts\(\),/);
+  assert.match(js, /slowmo: \$\("slowmo"\)\.value \|\| "blend", fit: \$\("fit"\)\.value \|\| "ayah",\s*\.\.\.bgLookParts\(\),/);
   assert.match(js, /bgLook: S\.bgLook, \.\.\.bgLookParts\(\)/);
   assert.match(js, /pickBgLook\(p\.bgLook \|\| "cinema", true\)/);
 });
@@ -111,8 +111,10 @@ test("«Ещё настройки» без повторов «Вида кадр�
 
 test("при «Новый кадр на каждом аяте» строка «Смена кадра сама» спрятана: она там ничего не решает (Mi 2026-12-14)", () => {
   assert.match(html, /<label id="autoRow" class="q sm"><span class="qt"><b>Смена кадра сама<\/b>/);
-  assert.match(js, /\$\("autoRow"\)\.classList\.toggle\("hidden", byAyah\)/);
-  assert.match(js, /\$\("shotBox"\)\.classList\.toggle\("hidden", auto \|\| byAyah\)/);
+  // Mi 2026-12-26: «Каждые N секунд» стало своим режимом, поэтому строка осталась только у видео подряд (длина фото среди них).
+  assert.match(js, /clips = fit === "length" \|\| fit === "last";/);
+  assert.match(js, /\$\("autoRow"\)\.classList\.toggle\("hidden", !clips\)/);
+  assert.match(js, /\$\("shotBox"\)\.classList\.toggle\("hidden", fit !== "every" && \(auto \|\| !clips\)\)/);
 });
 
 test("настройка карточки: без свайпов, кадр в корпусе телефона, ползунки по кадрам экрана, выбор помнится за карточкой (Mi 2026-12-14)", () => {

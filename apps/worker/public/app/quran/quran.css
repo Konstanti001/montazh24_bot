@@ -1245,6 +1245,16 @@ html.tfp-open, html.tfp-open body { overflow: hidden; }
 .qpick-r.on .qpick-n { color: var(--accent-light); }
 .qpick-r.on::after { content: ""; position: absolute; right: 18px; top: 50%; width: 6px; height: 12px; margin-top: -8px; border-right: 2px solid var(--accent); border-bottom: 2px solid var(--accent); transform: rotate(45deg); }
 
+/* «Каждые N секунд» (Mi 2026-12-26): сколько держится кадр. Бегунок 28 px, как у iOS: у системного на iPhone 16 px, пальцем
+   не поймать; дорожка 5 px ловит палец на 44 px. */
+.acc-in label.qshot:not(.q) { margin: 4px 0 8px; font-size: 15px; color: var(--text); }
+.qshot b { color: var(--accent-light); font-variant-numeric: tabular-nums; }
+.acc-in .qshot input[type=range] { -webkit-appearance: none; appearance: none; height: 44px; margin: 0; background: none; touch-action: pan-y; }
+.qshot input::-webkit-slider-runnable-track { height: 5px; border-radius: 3px; background: rgba(118, 118, 128, .36); }
+.qshot input::-webkit-slider-thumb { -webkit-appearance: none; width: 28px; height: 28px; margin-top: -11.5px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .35); }
+.qshot input::-moz-range-track { height: 5px; border-radius: 3px; background: rgba(118, 118, 128, .36); }
+.qshot input::-moz-range-thumb { width: 28px; height: 28px; border: 0; border-radius: 50%; background: #fff; }
+
 /* «Текст для диктора» (Mi 2026-12-23, saytext.js): страница поверх тафсира и экрана. Текст 19 px с строкой 1,7: по слову
    попадает палец (высота строки 32 px, у кнопок панели 44); знаки 13 px, поля 16 px. Числа — design-foundations.md. */
 .sy { position: fixed; inset: 0; z-index: 96; display: flex; flex-direction: column; background: var(--bg); color: var(--text); padding: var(--tg-top) 0 var(--tg-bottom);

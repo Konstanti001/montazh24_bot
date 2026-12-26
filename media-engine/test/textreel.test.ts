@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { parseBrandbook, parseTextReelSpec, TAFSIR_GAP_SEC } from "@montazher/shared";
 import { parseRate, probe } from "../src/ffmpeg.ts";
 import { LEAD_SEC, autoMotion, autoShotSec, glowFilter, gradeFilter, lookChain, overlapFor, beatDurations, buildMp3, buildSource, joinTafsir, lastDurations, naturalDurations, tafsirSentenceStarts, photoFilter, pingpongParts, shotPlan, slowFilter, stretchPlan, voiceTafsir, voiceText, xfadeOffsets } from "../src/textreel.ts";
@@ -226,6 +226,24 @@ test("«По длине видео»: клипы идут своей длино�
   const many = naturalDurations(Array(20).fill(10), 6, 0);
   assert.equal(many.length, 4);
   assert.ok(many.every((x) => x >= 1.5));
+});
+
+test("«Каждые N секунд» с кадрами по смыслу: в готовом видео кадр меняется по времени, а стоит кадр звучащего аята (Mi 2026-12-26)", { skip: !hasFfmpeg, timeout: 300_000 }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), "every-test-"));
+  try {
+    const colours = ["red", "lime", "blue", "white"];
+    for (const c of colours) ff("-f", "lavfi", "-i", `color=c=${c}:s=320x320`, "-frames:v", "1", join(dir, `${c}.png`));
+    ff("-f", "lavfi", "-i", "sine=f=300:d=9", join(dir, "v.wav"));
+    // Четыре аята: 0–1, 1–4, 4–5 и 5–9 с, кадр держится 4 с. В первые 4 с дольше звучит второй аят, потом четвёртый.
+    const spec = parseTextReelSpec({ text: "x", voice: { provider: "openai", id: "alloy" }, visuals: { transition: "cut", motion: "none", fit: "every", shotSec: 4 } });
+    const out = await buildSource(dir, colours.map((c, i) => ({ path: join(dir, `${c}.png`), type: "image" as const, beat: i })), join(dir, "v.wav"), 9, spec, parseBrandbook({ format: "1:1" }),
+      { beats: [0, 1, 4, 5], words: [], ids: [[0], [1], [2], [3]] });
+    assert.ok(Math.abs((await probe(out)).duration - 9) < 0.15);
+    const at = (t: number) => { const [r, g, b] = [...execFileSync("ffmpeg", ["-v", "error", "-ss", String(t), "-i", out, "-frames:v", "1", "-vf", "scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])].map((x) => x > 128); return r && g && b ? "white" : r ? "red" : g ? "lime" : b ? "blue" : "?"; };
+    assert.deepEqual([0.5, 2, 3.8, 4.2, 6, 8.7].map(at), ["lime", "lime", "lime", "white", "white", "white"]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test("клипы «по длине видео» склеиваются в ролик точной длины", { skip: !hasFfmpeg, timeout: 300_000 }, async () => {

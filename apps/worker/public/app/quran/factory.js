@@ -676,6 +676,10 @@ export async function openFactory({ id, tpl, post, page, prefs }) {
         t.topicSrc = "qul";
         // «Автоподбор фото» в настройках треда и «Подбор кадров по смыслу» в «Фоне» — один переключатель (Mi 2026-12-24).
         if (typeof cycle.meaning === "boolean") t.byMeaning = cycle.meaning;
+        // Как менялись кадры роликов, собранных с этим видом: до 2026-12-26 кадры по смыслу всегда шли «С каждым аятом»,
+        // что бы ни стояло в «Смене кадров» (тред с подбором, включённым в его настройках, так и собирает: threadVisuals).
+        const shown = data.template?.render?.visuals;
+        if (shown && t.byMeaning) t.fit = (shown.meaning && shown.fit) || "ayah";
         // «Перевод голосом» треда (Mi 2026-12-25) и «Озвучить» на странице вида — одна и та же настройка.
         const v = cycle.settings.voice;
         if (v) Object.assign(t, { read: v.tr ? "both" : "ar", trWhen: v.when, trVoice: v.by });

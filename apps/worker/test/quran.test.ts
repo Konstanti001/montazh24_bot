@@ -1141,7 +1141,10 @@ test("«Подбор кадров по смыслу» (Mi 2026-12-24): реша�
       return JSON.parse((db.prepare(`SELECT text_spec FROM jobs WHERE id = ?`).get(((await r.json()) as any).jobId) as any).text_spec).visuals;
     };
     const on = await visuals(OWNER, { meaning: true, query: "clouds sky" });
-    assert.deepEqual([on.meaning, on.fit, on.shuffle], [true, "ayah", false], "что бы ни стояло в «Смене кадров»");
+    assert.deepEqual([on.meaning, on.fit, on.shuffle], [true, "length", false], "как менять кадры, выбирает человек (Mi 2026-12-26), перемешать их нельзя");
+    const every = await visuals(OWNER, { meaning: true, query: "clouds sky", fit: "every", shotSec: 10 });
+    assert.deepEqual([every.meaning, every.fit, every.shotSec], [true, "every", 10], "«Каждые 10 секунд» работает и с подбором");
+    assert.equal((await visuals(OWNER, { meaning: true, query: "clouds sky", fit: undefined })).fit, "ayah", "не выбирали — с каждым аятом");
     const off = await visuals(OWNER, { query: "Небо" });
     assert.deepEqual([off.meaning, off.fit, off.shuffle, off.query], [false, "length", true, "Небо"]);
     const picked = await visuals(OWNER, { meaning: true, picked: [{ url: "https://images.pexels.com/photos/1/a.jpeg", type: "image" }] });

@@ -1650,7 +1650,7 @@ export async function renderQuran(env: Env, user: UserRow, body: QuranRenderBody
   const qrStyle = qrShown ? qrStyleOf((await readUiPrefs(env, user0.id)).qr) : undefined;
   const v = body.visuals ?? {};
   // «Подбор кадров по смыслу» (Mi 2026-12-24): the switch of the page or of the thread, only for the owner so far. Frames
-  // the person picked come first: then they go as «Смена кадров» says.
+  // the person picked come first.
   const byMeaning = v.meaning === true && isOwner(env, user.id) && !(Array.isArray(v.picked) && v.picked.length);
   // «Затихание на стыках» (Mi 2026-12-20 вечером: «открой для всех»).
   const fade = AyahFadeSchema.safeParse(body.stopFade);
@@ -1678,11 +1678,12 @@ export async function renderQuran(env: Env, user: UserRow, body: QuranRenderBody
         motion: v.motion ?? (v.grade === undefined ? "mix" : "auto"), transition: v.transition ?? "fade",
         grade: typeof v.grade === "string" && v.grade in PICTURE_GRADES ? v.grade : "none",
         gradeAmt: clampInt(v.gradeAmt, 0, 200, 60), vignette: clampInt(v.vignette, 0, 100, 0), grain: v.grain === true, dim: clampInt(v.dim, 0, 80, 0), shotSec: Number(v.shotSec) || 5, autoShot: v.autoShot !== false,
-        // A frame found for an ayah stands under that ayah: whatever «Смена кадров» and «Перемешать» say.
+        // Frames found for the ayahs go in the order of the reading, never shuffled; how often they change is up to
+        // «Смена кадров» (Mi 2026-12-26; until then they always changed with the ayah and the setting was locked).
         shuffle: v.shuffle === true && !byMeaning,
         slowmo: v.slowmo ?? "blend",
         // In the Quran each clip keeps its own length by default: nothing to slow down or speed up.
-        fit: byMeaning ? "ayah" : v.fit ?? "ayah",
+        fit: v.fit ?? "ayah",
         // A reel of a thread goes on from the stock frames its earlier reels took.
         skip: clampInt(v.skip, 0, 100_000, 0),
       },

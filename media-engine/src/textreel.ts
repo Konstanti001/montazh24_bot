@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beatPicks,
+import { beatPicks, everyStarts, slotPicks,
   frameSize, parseBrandbook, pieceWords, spreadWords, textPieces, ttsPiece,
   QURAN_RECITERS, QURAN_RECITERS_AR, type BuiltinReciter, QURAN_TRANSLATIONS, type ReelLabel, TAFSIR_GAP_SEC, tafsirLang, tafsirLines, tafsirPieces, tafsirSaid, type Brandbook, type Phrase, type RenderCallback, type RenderRequest, type TextReelRequest, type TextReelSpec, type SlowMotion, SLOW_MAX, type ApiTtsProvider, type TtsKeys, type TtsOut, type Piece, type VoiceRef, type Word,
   ttsErrorText, ttsParallel, restSpeed, reelQr,
@@ -300,6 +300,12 @@ export function beatDurations(beats: number[], total: number, overlap: number, w
   return cuts.map((t, i) => round3((cuts[i + 1] ?? total) - t + (i < cuts.length - 1 ? overlap : 0)));
 }
 
+/** «Каждые N секунд» (Mi 2026-12-26): a new shot at 0, N, 2N…, each transition over its change, whatever is being read. */
+export function everyDurations(total: number, every: number, overlap: number): number[] {
+  const at = everyStarts(total, every).map((t) => (t > 0 ? t - overlap / 2 : 0));
+  return at.map((t, i) => round3((at[i + 1] ?? total) - t + (i < at.length - 1 ? overlap : 0)));
+}
+
 /**
  * «По длине видео»: each shot keeps its own length at normal speed, in order. When together they are longer than
  * the reel, the longest are cut to one common length (short clips stay whole); with very many shots the last ones
@@ -451,6 +457,12 @@ export async function buildSource(dir: string, media: MediaFile[], voicePath: st
       const picks = beatPicks(items.map((m) => m.beat), beats, timing.ids, starts);
       pickAt = (i) => items[picks[i] ?? -1] ?? (items.length ? items[i % items.length]! : null);
     }
+  } else if (v.fit === "every") {
+    durs = everyDurations(total, v.shotSec, overlap);
+    // Frames found by meaning: each stretch of time takes the frame of the ayah that is heard longest in it.
+    const picks = timing?.ids && !v.shuffle && items.some((m) => m.beat !== undefined)
+      ? slotPicks(items.map((m) => m.beat), timing.beats, timing.ids, everyStarts(total, v.shotSec), total) : null;
+    pickAt = (i) => (items.length ? items[picks?.[i] ?? i % items.length]! : null);
   } else if (natural) {
     durs = natural;
     pickAt = (i) => items[i] ?? null;

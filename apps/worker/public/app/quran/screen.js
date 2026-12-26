@@ -9,7 +9,7 @@ import { SRC_MARK } from "./themes.js?v=20261220fzm";
 import { softGlow } from "./softglow.js?v=20261224speed";
 import { sameVoices, timelineVoice } from "./tlvoice.js?v=20261223voiced";
 import { pinPreview } from "./lookpv.js?v=20261224orn";
-import { mountSwap } from "./frameswap.js?v=20261224swap";
+import { mountSwap } from "./frameswap.js?v=20261226every";
 
 /** Подпись разметки тем в строке темы барабана. */
 const TOPIC_SRC_LABEL = { ruku: "руку", qul: "подтемы", zuhayli: "аз-Зухайли" };
@@ -279,7 +279,7 @@ export function mountScreen(A, H) {
   function freshen(pin) {
     const old = pin._old; if (!old) return;
     pin._old = 0;
-    if (old & OLD_BG) paintBg(pin, pin === curPin() ? A.cur().i : 0, "soft");
+    if (old & OLD_BG) paintBg(pin, pin === curPin() ? nowShot() : 0, "soft");
     if (old & OLD_TEXT) { paintText(pin); if (pin === curPin()) hlWord(); }
   }
   /** Соседи выбранной карточки готовы целиком, содержимое дальних браузер пропускает. */
@@ -312,7 +312,7 @@ export function mountScreen(A, H) {
   }
   // В ленте цикла у каждой карточки свой пост: соседние показывают свой первый аят (`H.postSample`), выбранная — время полоски.
   function paintAllText() { paintNear(OLD_TEXT, (list) => paintTexts(list, A.sample())); hlWord(); }
-  function paintAllBg(how) { paintNear(OLD_BG, (list) => list.forEach((pin) => { pin._old &= ~OLD_BG; paintBg(pin, pin === curPin() ? A.cur().i : 0, how); })); }
+  function paintAllBg(how) { paintNear(OLD_BG, (list) => list.forEach((pin) => { pin._old &= ~OLD_BG; paintBg(pin, pin === curPin() ? nowShot() : 0, how); })); }
   /** Подсветка звучащего слова на выбранной карточке. */
   function hlWord() {
     const pin = curPin(); if (!pin) return;
@@ -342,11 +342,11 @@ export function mountScreen(A, H) {
     // «soft» — та же карточка чётче или в новом цвете: проявляется, когда картинка готова. Переход ролика начинается сразу.
     A.drawShot(off.firstChild, shot, p, sharp, { sync: how !== "soft", done: () => {
       crossTo(pin, on, off, how); cur?.();
-      if (how === "soft" && S.playing && pin === curPin()) moveShot(pin, A.cur().i, shotDur(A.cur().i) * 1000);
+      if (how === "soft" && S.playing && pin === curPin()) moveShot(pin, nowShot(), shotDur(nowShot()) * 1000);
     } });
   }
   /** Следующий кадр ролика красится заранее, пока идёт этот: переход к нему не ждёт. */
-  function cookNext(i) { if (i < A.tl().items.length || S.plate === "trans") A.cookShot(A.shotAt(look(), i), P(), true); }
+  function cookNext(i) { if (i < A.shotCount() || S.plate === "trans") A.cookShot(A.shotAt(look(), i), P(), true); }
   function crossTo(pin, from, to, kind) {
     const fx = pin.querySelector(".fxv");
     to.classList.add("on"); from.classList.remove("on");
@@ -492,13 +492,21 @@ export function mountScreen(A, H) {
     const said = `${mmss(S.t)} из ${mmss(A.limit())}${tfTail && !A.tl().tail ? `, потом тафсир ≈ ${mmss(tfTail)}` : ""}`;
     if (knobSaid !== said) { knobSaid = said; track.setAttribute("aria-valuetext", said); }
   }
+  /** Кадр, который стоит на экране сейчас, и последний нарисованный. */
+  const nowShot = () => A.shotNo(S.t, A.cur().i);
+  let shotOn = 0;
   /** Показать кадр в момент S.t: текст части аята, фон аята, подсветка слова. */
   function renderAt(force) {
     const c = A.at(S.t), o = A.cur();
+    // Кадр меняет аят или, при другой «Смене кадров», время (Mi 2026-12-26: «каждые 10 секунд»): текст и кадр меняются врозь.
+    const n = A.shotNo(S.t, c.i);
+    if (force || n !== shotOn) {
+      shotOn = n;
+      const pin = curPin(); paintBg(pin, n, S.playing && !force ? P().transition : null);
+      if (S.playing) { moveShot(pin, n, shotDur(n) * 1000); cookNext(n + 1); } else stopMove(pin);
+    }
     if (force || c.i !== o.i || c.part !== o.part) {
-      const shot = force || c.i !== o.i;
       A.setCur(c); paintAllText();
-      if (shot) { const pin = curPin(); paintBg(pin, c.i, S.playing && !force ? P().transition : null); if (S.playing) { moveShot(pin, c.i, shotDur(c.i) * 1000); cookNext(c.i + 1); } else stopMove(pin); }
     } else if (c.word !== o.word || c.wordTo !== o.wordTo) { o.word = c.word; o.wordTo = c.wordTo; hlWord(); }
     knob();
   }
@@ -524,7 +532,7 @@ export function mountScreen(A, H) {
   // Запись собирается заранее, пока человек смотрит экран: первый ▶ звучит сразу.
   let warmTimer = 0;
   const warmSoon = () => { clearTimeout(warmTimer); warmTimer = setTimeout(() => tv.warm(), 1500); };
-  const shotDur = (i) => { const it = A.tl().items; return (i < it.length - 1 ? it[i + 1].t0 : A.tl().total) - it[i].t0; };
+  const shotDur = (n) => { const [from, to] = A.shotSpan(n); return Math.max(0.1, to - from); };
   let raf = 0, lastT = 0;
   function play() {
     if (S.playing) return;
@@ -532,8 +540,9 @@ export function mountScreen(A, H) {
     H.stopListen();
     S.playing = true; app.classList.add("playing"); lastT = performance.now();
     cr.querySelector(".cr-play").setAttribute("aria-label", "Пауза");
-    moveShot(curPin(), A.cur().i, (shotDur(A.cur().i) - (S.t - A.tl().items[A.cur().i].t0)) * 1000);
-    hlWord(); cookNext(A.cur().i + 1);
+    const n = nowShot(), [, till] = A.shotSpan(n);
+    moveShot(curPin(), n, Math.max(0.1, till - S.t) * 1000);
+    hlWord(); cookNext(n + 1);
     voiceStart();
     raf = requestAnimationFrame(tick);
   }
@@ -669,8 +678,8 @@ export function mountScreen(A, H) {
   }
   function finishSelect(pin, soft) {
     commitLook();
-    paintBg(pin, A.cur().i, soft ? "soft" : null); paintStencil(); knob(); sumPaint(); ambient(); hlWord();
-    if (S.playing) moveShot(pin, A.cur().i, shotDur(A.cur().i) * 1000);
+    paintBg(pin, nowShot(), soft ? "soft" : null); paintStencil(); knob(); sumPaint(); ambient(); hlWord();
+    if (S.playing) moveShot(pin, nowShot(), shotDur(nowShot()) * 1000);
     if (S.plate) { plateFill(); preview(); }
   }
   function select(id) {
@@ -1110,7 +1119,7 @@ export function mountScreen(A, H) {
         return inFrame(() => {
           smp = { ...A.sampleFor(T.items[i] || T.items[0], o.ar ?? c.ar, o.tr ?? c.tr, false), longest: T.longest };
           paintTexts([pin], smp);
-          paintBg(pin, i, pin._bg ? "soft" : null); pin._bg = true;
+          paintBg(pin, A.shotNo(o.t ?? S.t, i), pin._bg ? "soft" : null); pin._bg = true;
           fr.querySelectorAll(".w.hl").forEach((w) => w.classList.remove("hl"));
           if (o.act) for (let n = o.act[0]; n <= o.act[1]; n++) fr.querySelector(`.w[data-w="${n}"]`)?.classList.add("hl");
           // Тема без заголовка стоит на его месте и переносится сама; под заголовком она висит на нём.
@@ -1378,6 +1387,8 @@ export function mountScreen(A, H) {
   const MOTION_T = { auto: "Авто", zoomin: "Приближение", zoomout: "Отдаление", pan: "Панорама", none: "Без движения" };
   // Короткие названия для строк «Менять кадры» и «Если видео короче» (полные — в списках страницы «Кадры и фото»).
   const FIT_T = { ayah: "с каждым аятом", last: "видео целиком", length: "длинные подрезать", equal: "равномерно" };
+  /** Как меняются кадры, коротко: «с каждым аятом», «каждые 10 с». */
+  const fitWord = () => (S.fit === "every" ? `каждые ${S.every} с` : FIT_T[S.fit] || "");
   const SLOW_T = { blend: "замедлить", flow: "замедлить чётче", off: "повторять" };
   // Кадры со стоков по теме вида: готовая подборка с сервера, общая для всех (один поиск на вид раз в полдня).
   const lookShots = new Map();
@@ -1403,8 +1414,15 @@ export function mountScreen(A, H) {
     return meaning;
   }
   // Замена отдельных кадров этого ряда: галочка, «Обновить» и дискета (Mi 2026-12-24).
-  const swap = mountSwap({ H, meaning, mk, esc, svg, plural, sheet, toast, thumbNode, ready: A.shotsReady, row: () => plBody.querySelector('[data-a="stock"]'),
+  const swap = mountSwap({ H, meaning, mk, esc, svg, plural, sheet, toast, thumbNode, ready: A.shotsReady, row: () => plBody.querySelector('[data-a="stock"]'), idle: () => fitNote(),
     redraw() { liveNow(); if (S.plate === "bg") plateKeep(); } });
+  /** Что будет с кадрами по смыслу в ролике: строка над их рядом. */
+  function fitNote() {
+    if (S.fit === "ayah") return "Под каждый аят свой кадр";
+    if (S.fit !== "every") return "Кадры по смыслу, по порядку аятов";
+    const n = A.shotsIn(), all = meaning.shots.length;
+    return `По смыслу, каждые ${S.every} с${n && n < all ? `: в ролик войдёт ≈ ${n} из ${all}` : ""}`;
+  }
   // Выбрали переключатель «Подбор кадров по смыслу» или тему «Что в кадре» — телефон показывает эти же кадры, как
   // показывает выбранные нажатием (Mi 2026-12-24). Пока ничего не выбирали, у каждого вида своё фото, как было.
   let liveKey = "", liveT = 0;
@@ -1524,7 +1542,7 @@ export function mountScreen(A, H) {
       };
       const front = frontOfRow(), inFront = new Set(front.map(keyOf));
       const frontTile = (x) => tile(x, x, x.photo ? (x.type === "video" ? "Моё видео" : "Моё фото") : "Выбранный кадр");
-      // Кадры ролика по смыслу аятов: каждый стоит под своим аятом, поэтому «Смена кадров» тогда не нужна.
+      // Кадры ролика по смыслу аятов.
       const by = H.byMeaning();
       if (S.bgSrc === "stock") {
         if (H.canMean()) add(`<div class="pr"><span>Подбор кадров по смыслу</span><button type="button" class="sw${by ? " on" : ""}" data-sw="meaning" role="switch" aria-checked="${by}" aria-label="Подбор кадров по смыслу аятов"></button></div>`);
@@ -1583,11 +1601,11 @@ export function mountScreen(A, H) {
         });
       }
       plBody.append(slider({ label: "Затемнение фона", min: 0, max: 80, value: p.dim, onInput: (v) => { p.dim = v; curPin().querySelector(".pk-pdim").style.background = `rgba(0,0,0,${v / 100})`; } }));
-      add(`<button type="button" class="pr lnk${by ? " dimmed" : ""}" data-go="shots" style="width:100%"${by ? " disabled" : ""}><span>Смена кадров</span><span style="display:flex;align-items:center;gap:6px"><small>${FIT_T[by ? "ayah" : S.fit] || ""}</small>${chev}</span></button>`
+      add(`<button type="button" class="pr lnk" data-go="shots" style="width:100%"><span>Смена кадров</span><span style="display:flex;align-items:center;gap:6px"><small>${fitWord()}</small>${chev}</span></button>`
         + `<button type="button" class="pr lnk" data-go="frames" style="width:100%"><span>Все кадры и фото</span>${chev}</button>`);
     } else if (id === "color") {
       add(`<div class="pr"><div class="sg wide" data-seg="look" role="tablist">${Object.entries(BG_LOOKS).map(([k, b]) => `<button type="button" role="tab" data-v="${k}" aria-selected="${p.bgLook === k}" class="${p.bgLook === k ? "on" : ""}">${b.name}</button>`).join("")}</div></div>`);
-      if (BG_LOOKS[p.bgLook].grade !== "none") plBody.append(slider({ label: "Сила цвета", min: 0, max: 200, value: p.gradeAmt, mark: 100, onInput: (v) => { p.gradeAmt = v; paintBg(curPin(), A.cur().i); ambientSoon(); } }));
+      if (BG_LOOKS[p.bgLook].grade !== "none") plBody.append(slider({ label: "Сила цвета", min: 0, max: 200, value: p.gradeAmt, mark: 100, onInput: (v) => { p.gradeAmt = v; paintBg(curPin(), nowShot()); ambientSoon(); } }));
     } else if (id === "edges") {
       plBody.append(slider({ label: "Виньетка", min: 0, max: 100, value: p.vignette, onInput: (v) => { p.vignette = v; paintFx(curPin()); } }));
       add(`<div class="pr"><span>Зерно</span><button type="button" class="sw${p.grain ? " on" : ""}" data-sw="grain" role="switch" aria-checked="${p.grain}" aria-label="Зерно"></button></div>`);
@@ -1611,7 +1629,7 @@ export function mountScreen(A, H) {
     else if (d.sw === "hl") { S.hl = !S.hl; hlWord(); plateKeep(); }
     else if (d.sw === "meaning") { H.setMeaning(!H.byMeaning()); plateKeep(); liveSoon(); }
     else if (d.sw === "grain") { p.grain = !p.grain; paintFx(pin); plateKeep(); }
-    else if (sg === "look") { const L = BG_LOOKS[d.v]; Object.assign(p, { bgLook: d.v, gradeAmt: L.amt, vignette: L.vig, grain: L.grain }); paintBg(pin, A.cur().i); ambientSoon(); plateFill(); }
+    else if (sg === "look") { const L = BG_LOOKS[d.v]; Object.assign(p, { bgLook: d.v, gradeAmt: L.amt, vignette: L.vig, grain: L.grain }); paintBg(pin, nowShot()); ambientSoon(); plateFill(); }
     else if (d.motion) { p.motion = d.motion; plateFill(); preview(); }
     else if (d.tr) { p.transition = d.tr; plateFill(); preview(); }
     else if (d.own != null) H.addPhotos();
@@ -1635,8 +1653,8 @@ export function mountScreen(A, H) {
     if (S.playing) return;
     stopMove(pin);
     if (S.plate === "camera") moveShot(pin, 0, 3600, true);
-    else if (S.plate === "trans") { prevI = A.cur().i; cookNext(prevI + 1); prevT = setInterval(() => { if (S.playing || S.plate !== "trans") return; prevI++; paintBg(curPin(), prevI, P().transition); cookNext(prevI + 1); }, 1900); }
-    else paintBg(pin, A.cur().i);
+    else if (S.plate === "trans") { prevI = nowShot(); cookNext(prevI + 1); prevT = setInterval(() => { if (S.playing || S.plate !== "trans") return; prevI++; paintBg(curPin(), prevI, P().transition); cookNext(prevI + 1); }, 1900); }
+    else paintBg(pin, nowShot());
   }
 
   // ---------- низ: сводка, «Ещё», «Сделать» ----------
@@ -1675,7 +1693,7 @@ export function mountScreen(A, H) {
       + (owner ? `<div class="li"><span class="nm">Затихание на стыках</span>${sw("stopFade", H.stopFade().on)}</div>` : "") + `</div>`
       + (owner ? `<div class="os-grp sf-box"${H.stopFade().on ? "" : " hidden"}></div><div class="os-note sf-note"${H.stopFade().on ? "" : " hidden"}>Где чтец остановился, конец аята затихает, а не обрывается на эхе, а после паузы начало входит плавно. Сила — насколько тише на самом краю, затухание в начале и в конце — за сколько секунд (каждое не больше половины аята). Слышно на полоске под телефоном и в ролике.</div>` : "")
       + `<div class="os-sec">Кадры</div><div class="os-grp">`
-      + `<button type="button" class="li${by ? " dimmed" : ""}" data-cyc="fit"${by ? " disabled" : ""}><span class="nm">Менять кадры</span><span class="val">${FIT_T[by ? "ayah" : S.fit] || ""}</span></button>`
+      + `<button type="button" class="li" data-cyc="fit"><span class="nm">Менять кадры</span><span class="val">${fitWord()}</span></button>`
       + `<div class="li${by ? " dimmed" : ""}"><span class="nm">Перемешать</span>${sw("shuffle", S.shuffle && !by)}</div>`
       + `<button type="button" class="li" data-cyc="slow"><span class="nm">Если видео короче</span><span class="val">${SLOW_T[S.slow] || ""}</span></button>`
       + `<button type="button" class="li" data-go="frames"><span class="nm">Все кадры и фото</span>${chev}</button></div>`
@@ -1704,7 +1722,7 @@ export function mountScreen(A, H) {
         sh.body.querySelectorAll(".sf-box, .sf-note").forEach((n) => { n.hidden = !on; });
         if (on) sfBox?.querySelectorAll(".ls-sl").forEach((n) => n.dispatchEvent(new Event("repaint")));
       } else if (d.sw) { S[d.sw] = !S[d.sw]; if (d.sw === "istiadha" || d.sw === "basmala") { refreshTL(false); dxPaint(); } b.classList.toggle("on", !!S[d.sw]); b.setAttribute("aria-checked", !!S[d.sw]); }
-      else if (d.cyc === "fit") { S.fit = cyc(H.cfg().fits, S.fit); b.querySelector(".val").textContent = FIT_T[S.fit] || ""; if (S.plate === "bg") plateFill(); }
+      else if (d.cyc === "fit") { S.fit = cyc(H.cfg().fits, S.fit); b.querySelector(".val").textContent = fitWord(); if (S.plate === "bg") plateFill(); }
       else if (d.cyc === "slow") { S.slow = cyc(H.cfg().slowmos, S.slow); b.querySelector(".val").textContent = SLOW_T[S.slow] || ""; }
       else if (d.go) { sh.close(); pause(); PAGES[d.go](); }
     });
@@ -1742,7 +1760,7 @@ export function mountScreen(A, H) {
         + chipList().map(([k, t]) => swRow(`f:${k}`, t, !!flag(k))).join("") + `</div>`
         + `<div class="os-sec">Кадры</div><div class="os-grp">`
         + row("frames", "Кадры и фото", picked ? `выбрано ${picked}` : H.framesWord())
-        + `<button type="button" class="li${by ? " dimmed" : ""}" data-cyc="fit"${by ? " disabled" : ""}><span class="nm">Менять кадры</span><span class="val ck-v">${FIT_T[by ? "ayah" : S.fit] || ""}</span></button></div>`);
+        + `<button type="button" class="li" data-cyc="fit"><span class="nm">Менять кадры</span><span class="val ck-v">${fitWord()}</span></button></div>`);
     const sh = sheet("Ролик", "Проверьте перед сборкой", body);
     const foot = mk("div", "ck-foot", `<button type="button" class="make ck-go"><span></span></button>`);
     sh.root.querySelector(".os-box").append(foot);
@@ -1772,7 +1790,7 @@ export function mountScreen(A, H) {
           H.setTafsir(on).then(() => { refreshTL(false); refresh(); }); dxPaint();
         } else { S[d.sw] = !S[d.sw]; set(!!S[d.sw]); refreshTL(false); dxPaint(); }
         refresh();
-      } else if (d.cyc === "fit") { S.fit = cyc(H.cfg().fits, S.fit); b.querySelector(".val").textContent = FIT_T[S.fit] || ""; refresh(); }
+      } else if (d.cyc === "fit") { S.fit = cyc(H.cfg().fits, S.fit); b.querySelector(".val").textContent = fitWord(); refresh(); }
       else if (d.go) {
         sh.close(); pause();
         if (d.go === "ayahs") drum.show();
@@ -1909,7 +1927,7 @@ export function mountScreen(A, H) {
     A.setCur(A.at(S.t));
     // Одна новость приходит сюда несколько раз подряд (поменялись аяты, пришёл их текст, встал пост): надписи пишутся один раз
     // в ближайшем кадре.
-    repaint(); paintTL(); sumPaint(); paintBg(curPin(), A.cur().i);
+    repaint(); paintTL(); sumPaint(); paintBg(curPin(), shotOn = nowShot());
     liveSoon();
   }
   let dxBack = null;
@@ -1985,7 +2003,7 @@ export function mountScreen(A, H) {
     if (bgRaf) return;
     bgRaf = requestAnimationFrame(() => {
       bgRaf = 0;
-      paintAllBg("soft"); sc?._paint(); if (S.playing) cookNext(A.cur().i + 1);
+      paintAllBg("soft"); sc?._paint(); if (S.playing) cookNext(nowShot() + 1);
       if (S.format === "mp3") showMp3();
       ambientSoon();
     });

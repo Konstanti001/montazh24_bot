@@ -12,6 +12,7 @@ import { frameBars, logoBaseY, logoDesignY, SOURCE_LOOK, sourcePlace, sourceRule
 import { fitLen, fitTexts, realLines, roughLines, stackOf, wrapAt } from "./textfit.js?v=20261225sign";
 import { logoPad } from "../logostyle.js";
 import { SIGN_ADV, signKeep, signStretch } from "../ayahsign.js?v=20261225sign";
+import { shotPlan } from "./shotplan.js?v=20261226every";
 import { qrArFont, qrGen, qrGeom, qrHTML, qrInfo, qrLayoutOfStyle, qrLinesFor, qrMeasure, qrModuleFor, qrRuFont, qrSpot } from "./qrlook.js?v=20261224fx";
 
 /** Аят и перевод на карточках, пока текст выбранных аятов не пришёл (94:5, как в прежней ленте видов). */
@@ -234,6 +235,8 @@ export function initFrame(H) {
     get learn() { return ck("learnOn"); }, set learn(v) { setCk("learnOn", v); },
     get shuffle() { return ck("shuffle"); }, set shuffle(v) { setCk("shuffle", v); },
     get fit() { return $("fit").value || "ayah"; }, set fit(v) { setVal("fit", v); },
+    /** «Каждые N секунд»: сколько держится кадр. */
+    get every() { return Number($("shot").value) || 10; },
     get slow() { return $("slowmo").value || "blend"; }, set slow(v) { setVal("slowmo", v); },
     get name() { return $("name").value; }, set name(v) { $("name").value = v; },
     get picked() { return H.picked(); },
@@ -285,7 +288,7 @@ export function initFrame(H) {
   }
 
   // ---------- шкала времени ----------
-  let TL = { total: 1, items: [], words: [], phrases: [], audio: [], real: false };
+  let TL = { total: 1, items: [], words: [], phrases: [], audio: [], real: false, rest: 0 };
   function buildTL() {
     const real = H.timeline();
     let d = real && real.words?.length && real.duration > 0 ? real : roughTimeline(joinRough(H.ayahs(), H.joinTogether?.(), H.numOn?.()), S.show);
@@ -304,6 +307,8 @@ export function initFrame(H) {
     // всегда, на обычной странице — когда он озвучен (Mi 2026-12-23).
     const tail = H.tailLines && H.tailLines();
     TL.tail = tail && tail.sec > 0 && tail.lines.length ? tail : null;
+    // Тафсир, который ещё не листается: на сколько секунд он длиннее полоски (кадры по времени делят весь ролик).
+    TL.rest = TL.tail ? 0 : Math.max(0, Number(H.tailSec?.()) || 0);
     TL.longest = longestOf(TL);
     // Тафсир озвучен: он звучит на хвосте (страница даёт куски диктора по ключу `fz-tf`). `url` — какая это запись, а не
     // адрес; `ready` — ссылки уже на руках, звук можно собрать заранее, до ▶.
@@ -967,7 +972,7 @@ export function initFrame(H) {
   // Кадры, которые ролик возьмёт сам: по теме «Что в кадре» по порядку или по смыслу, каждый под своим аятом
   // (`byAyah`). Ставит их экран (screen.js), когда человек выбрал тему или переключатель (Mi 2026-12-24).
   let live = null;
-  const asShots = (list) => list.map((x) => ({ id: x.photo ? `p:${x.photo}` : x.url, url: x.type === "video" ? "" : x.url, thumb: x.thumb || "", ayah: x.ayah })).filter((x) => x.url || x.thumb);
+  const asShots = (list) => list.map((x) => ({ id: x.photo ? `p:${x.photo}` : x.url, url: x.type === "video" ? "" : x.url, thumb: x.thumb || "", ayah: x.ayah, clip: x.type === "video", dur: x.type === "video" ? H.clipSec?.(x) || x.dur || 0 : 0 })).filter((x) => x.url || x.thumb);
   /** Картинки этих кадров скачаны (или прошло 2,5 с): кадр на экране тогда меняется сразу на новый, без пустого фона между ними. */
   const shotsReady = (list) => Promise.race([Promise.all(asShots(list).map((x) => pic(x.thumb || x.url).got)), new Promise((ok) => setTimeout(ok, 2500))]);
   let liveN = 0;
@@ -997,7 +1002,40 @@ export function initFrame(H) {
     const b = H.lookBg(l.id);
     return [b ? { id: b.url, url: b.url, thumb: b.thumb || "" } : { id: "calm", url: "", thumb: "" }];
   }
-  const shotAt = (l, i) => { const s = shotsOf(l); return s[((i % s.length) + s.length) % s.length]; };
+  /**
+   * «Смена кадров» не с каждым аятом: кадры по времени, как в ролике (shotplan.js). null — кадр меняет аят или кадр один.
+   * Спрашивают на каждом кадре экрана, поэтому план считается заново, только когда поменялось то, из чего он сложен.
+   */
+  let plan = { list: null };
+  function planOf() {
+    const fit = S.fit;
+    if (fit === "ayah") return null;
+    const pk = S.picked, raw = pk.length ? pk : live ? live.list : [];
+    if (raw.length < 2) return null;
+    const every = S.every, slow = S.slow, n = raw.length, end = raw[n - 1];
+    if (plan.tl === TL && plan.raw === raw && plan.n === n && plan.end === end && plan.fit === fit && plan.every === every && plan.slow === slow) return plan.list;
+    const total = limit() + TL.rest;
+    // Кадров темы на экране больше, чем возьмёт ролик: он берёт по одному на 5 секунд («Каждые N» — на N секунд).
+    const all = pk.length ? asShots(pk) : live.byAyah ? live.list : live.list.slice(0, Math.max(3, Math.ceil(total / (fit === "every" ? every : 5))));
+    const at = new Map(TL.items.map((it, i) => [it.key, i]));
+    // Аяты, прочитанные без остановки, — один блок: кадр каждого из них стоит под этим блоком.
+    const beat = (key) => { const [s, a] = String(key).split(":").map(Number); return at.get(key) ?? TL.items.findIndex((it) => it.s === s && a >= it.a && a <= (it.a2 || it.a)); };
+    const list = shotPlan({ fit, sec: every, total, beats: TL.items.map((it, i) => (i ? it.t0 : 0)), stretch: slow !== "off", shots: all.map((x) => ({ beat: live?.byAyah && !pk.length && x.ayah ? beat(x.ayah) : undefined, clip: x.clip, dur: x.dur })) })
+      .map((x) => ({ ...x, shot: all[x.k] }));
+    plan = { tl: TL, raw, n, end, fit, every, slow, list };
+    return list;
+  }
+  /** Номер кадра в момент t; `i` — аят на экране: «С каждым аятом» номер кадра это он. */
+  function shotNo(t, i) {
+    const p = planOf(); if (!p) return i;
+    let n = 0; while (n < p.length - 1 && t >= p[n + 1].t0) n++;
+    return n;
+  }
+  /** Сколько кадров сменится за ролик, когда кадр стоит на экране и сколько разных в него войдёт. */
+  const shotCount = () => (planOf() || TL.items).length;
+  const shotSpan = (n) => { const p = planOf(), it = p || TL.items; return [it[n]?.t0 || 0, n < it.length - 1 ? it[n + 1].t0 : p ? limit() : TL.total]; };
+  const shotsIn = () => { const p = planOf(); return p ? new Set(p.map((x) => x.k)).size : 0; };
+  const shotAt = (l, i) => { const p = planOf(), s = p ? p.map((x) => x.shot) : shotsOf(l); return s[((i % s.length) + s.length) % s.length]; };
   // Картинки кадров. Чтобы красить пиксели, браузер должен получить фото с разрешением (CORS): сначала прямо со стока,
   // потом мимо кеша, потом через наш адрес; не вышло — фото грузится как обычно, и цвет ему даёт запасной CSS-фильтр
   // (тот же порядок, что в окошке «Вид кадра», loadPic в lookstudio.js).
@@ -1079,5 +1117,5 @@ export function initFrame(H) {
 
   return { D, S, P, per, forget, I, RATIO, BG_LOOKS, looks, FMT, $, mk, esc, clamp, calm, digits, plural, mmss, svg, lookOf, recOf, shortName, surahName, letters, topicOf,
     buildTL, tl: () => TL, editorTL, itemAt, limit, at, cur: () => cur, setCur: (c) => { cur = c; }, auzuOk, basmalaOk, hlCan, fmtOf, framed, geom, sample, sampleFor, selLabel, headText, textHTML, lookStyle, measure, trDrag, qrLayer, zonesOf, zoneOf,
-    GRAIN_URL, vigUrl, setLive, shotsReady, shotAt, drawShot, cookShot, dropShot: painter.drop, drawCover, shotKey, fontBy, logoBox, cardId, labelLook, labelHTML };
+    GRAIN_URL, vigUrl, setLive, shotsReady, shotAt, shotNo, shotCount, shotSpan, shotsIn, drawShot, cookShot, dropShot: painter.drop, drawCover, shotKey, fontBy, logoBox, cardId, labelLook, labelHTML };
 }

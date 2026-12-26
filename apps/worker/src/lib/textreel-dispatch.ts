@@ -44,7 +44,8 @@ export async function dispatchTextJob(env: Env, job: JobRow, project: ProjectRow
       const q0 = spec.quran;
       const need = q0 && spec.visuals.fit === "ayah"
         ? Math.min(30, Math.max(1, q0.ayahs.length + (q0.tafsir ? Math.ceil(estimateSeconds(tafsirShown(q0.tafsir), spec.speed, spec.pauseSec) / spec.visuals.shotSec) : 0)))
-        : Math.min(30, Math.max(3, Math.ceil(est / spec.visuals.shotSec) - media.length));
+        // «Каждые N секунд»: the reciter may be slower than the estimate, one frame too many is better than one seen twice.
+        : Math.min(30, Math.max(3, Math.ceil((q0 && spec.visuals.fit === "every" ? est * 1.4 : est) / spec.visuals.shotSec) - media.length));
       const [w, h] = brandbook.format === "16:9" ? [16, 9] : [9, 16];
       // «По смыслу аятов» (Mi 2026-12-20): each ayah and tafsir sentence its own shot by what it speaks of.
       const byMeaning = q0 && spec.visuals.meaning
