@@ -51,7 +51,7 @@ async function sampleReel(env: Env, cy: Cycle): Promise<Sample> {
   return reelOfTopic(env, cy, (cy.settings.trial ? undefined : ahead(cy.cursor)) ?? ahead(null)!);
 }
 /** A reel built before its topic had a tafsir gets its page of sources when it goes out (`syncTopicDalil`): shown with it. */
-function withPage(job: Sample): Sample {
+export function withPage<T extends ReelJob>(job: T): T {
   const spec = JSON.parse(job.text_spec!) as { quran: { dalil?: string } };
   return spec.quran.dalil || !reelTafsir(job)?.sources.length ? job : { ...job, text_spec: JSON.stringify({ ...spec, quran: { ...spec.quran, dalil: SAMPLE_PAGE } }) };
 }

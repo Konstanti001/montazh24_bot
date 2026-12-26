@@ -996,6 +996,58 @@ test("роликов в день больше (Mi 2026-12-24): число мен
   } finally { restore(); }
 });
 
+test("«Автомонтаж» показывает собранные ролики треда и пост каждого (Mi 2026-12-26: «нажимаю сейчас монтаж 3, открывается Аль-Фатиха»)", async () => {
+  const asked = { quotes: 0, pick: 0, write: 0, system: [] as string[] } as any;
+  const restore = withFetch(asked);
+  try {
+    const { json, call, sent, env, db } = setup({ R2_ACCOUNT_ID: "acc", R2_ACCESS_KEY_ID: "k", R2_SECRET_ACCESS_KEY: "s", R2_BUCKET_NAME: "b" });
+    const settings = { read: true, auto: true, cut: "topics", start: { surah: 78, ayah: 1 }, end: { surah: 79, ayah: 46 }, ahead: 3, times: ["12:00"], tz: 180, reciter: "ar.husary" };
+    const c = await json("/factory/cycles", { name: "Коран по темам", settings }), at = `/factory/cycles/${c.id}`;
+    assert.deepEqual((await json(`${at}/reels`)).reels, []);
+    await json(`${at}/template`, { prefs: { reciter: "ar.husary" }, render: { reciter: "ar.husary", translation: "ru.kuliev", format: "9:16", subtitles: { enabled: true } } }, "PUT");
+    // Два собраны, третий ещё собирается.
+    for (let i = 0; i < 4; i++) {
+      for (const m of sent.splice(0)) if (m.factory) await runFactoryMessage(env, m.factory);
+      if ((db.prepare(`SELECT COUNT(*) AS n FROM jobs`).get() as any).n === 3) break;
+      db.prepare(`UPDATE jobs SET status = 'done', duration_sec = 42, output_key = 'users/100/' || id || '.mp4' WHERE status = 'queued'`).run();
+      await factoryTick(env);
+    }
+    const list = async () => (await json(`${at}/reels`)).reels as any[], brief = (r: any) => [r.n, r.place, r.state];
+    let l = await list();
+    assert.deepEqual(l.map(brief), [[1, "Ан-Наба 1–5", "hold"], [2, "Ан-Наба 6–16", "hold"], [3, "Ан-Наба 17–20", "build"]]);
+    assert.ok(l.every((r) => r.name), "у роликов по темам есть тема");
+    assert.deepEqual([l[0].sec, l[2].url], [42, null]); assert.match(l[0].url, /^https:\/\/acc\.r2\.cloudflarestorage\.com\/b\/users\/100\/.+\.mp4\?/);
+    const k = (await json(at)).counts;
+    assert.deepEqual([k.ready, k.making], [3, 1], "ролик, который ещё собирается, в «собрано» не входит");
+    // Лента постов при этом пуста: шаг пути больше туда не ведёт.
+    assert.deepEqual((await json(`${at}/feed`)).posts, []);
+
+    // Пост каждого ролика — слово в слово тот, что уйдёт: с тафсиром темы, а у поправленного в «Публикациях» с его словами.
+    const post = async (job: string) => Object.fromEntries((await json(`${at}/reels/${job}`)).posts.map((p: any) => [p.id, p]));
+    const p1 = await post(l[0].job);
+    assert.deepEqual(Object.keys(p1), ["youtube", "telegram", "instagram", "pinterest"]);
+    assert.match(p1.youtube.title, /^Коран по темам: .+ · Сура 78 Ан-Наба, аяты 1–5$/); assert.match(p1.youtube.html, /#Тафсир .*#Shorts$/); assert.ok(p1.youtube.html.length > 400, "описание с тафсиром");
+    db.prepare(`UPDATE publish_queue SET title = 'Моё название', description = 'Моё <описание>' WHERE job_id = ?`).run(l[1].job);
+    const p2 = await post(l[1].job);
+    assert.deepEqual([p2.youtube.title, p2.telegram.title, p2.telegram.html], ["Моё название", "Моё название", "Моё описание"]);
+    assert.notEqual((await post(l[0].job)).youtube.title, "Моё название");
+
+    // Вышедший стоит выше тех, что ждут; одобренный — со временем; ролик, который убрали, из списка ушёл.
+    await approve(env, OWNER, null);
+    db.prepare(`UPDATE publish_queue SET status = 'out', slot_at = 5 WHERE job_id = ?`).run(l[0].job);
+    l = await list();
+    assert.deepEqual(l.map((r) => [r.n, r.state]), [[1, "out"], [2, "queue"], [3, "build"]]); assert.equal(l[0].at, 5); assert.ok(l[1].at > Date.now());
+    db.prepare(`UPDATE publish_queue SET status = 'removed' WHERE job_id = ?`).run(l[1].job);
+    assert.deepEqual((await list()).map((r) => r.n), [1, 3]);
+    assert.equal((await call(`${at}/reels/${l[1].job}`, OWNER)).status, 404);
+    assert.equal((await call(`${at}/reels`, USER)).status, 403, "завод только у владельца");
+    // Чужой тред чужих роликов не отдаёт.
+    const other = await json("/factory/cycles", { name: "Другой", settings });
+    assert.deepEqual((await json(`/factory/cycles/${other.id}/reels`)).reels, []);
+    assert.equal((await call(`/factory/cycles/${other.id}/reels/${l[0].job}`, OWNER)).status, 404);
+  } finally { restore(); }
+});
+
 test("«Коран по темам»: убранный из очереди ролик освобождает место в запасе; «Собрать заново» берёт ролики без «да», одобренная тема второй раз не выходит", async () => {
   const asked = { quotes: 0, pick: 0, write: 0, system: [] as string[] } as any;
   const restore = withFetch(asked);

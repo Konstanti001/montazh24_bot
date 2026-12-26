@@ -7,6 +7,7 @@ import { goPage, setPageBack } from "../backstack.js";
 import { authHeader, webLogin, webReady } from "../webpass.js";
 import { openViewer } from "../mediaviewer.js?v=20261224post";
 import { icon, NAMES } from "../platforms.js?v=20261224trial";
+import { fillThumbs, thumbBox } from "../reelthumb.js?v=20261226made";
 import { openSheet as bottomSheet, sheet } from "../sheet.js?v=20261224trial";
 
 const tg = window.Telegram?.WebApp;
@@ -55,27 +56,6 @@ function day(ms) {
 /** Время из расписания («18:00» в поясе расписания) по часам этого телефона: карточки показывают время так же. */
 const here = (t, tz) => { const [h, m] = t.split(":").map(Number), x = (h * 60 + m - tz - new Date().getTimezoneOffset() + 2880) % 1440; return `${two(Math.floor(x / 60))}:${two(x % 60)}`; };
 const localValue = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}T${clock(ms)}`; };
-
-// ---------- кадры роликов ----------
-// Кадр — сам ролик без звука, остановленный на первой секунде. Элемент живёт между перерисовками: иначе кадр мигал бы
-// при каждом ответе сервера. Адрес ставится, только когда карточка подошла к экрану.
-const thumbs = new Map();
-const eye = "IntersectionObserver" in window ? new IntersectionObserver((list) => { for (const e of list) if (e.isIntersecting) { load(e.target); eye.unobserve(e.target); } }, { rootMargin: "300px" }) : null;
-const load = (v) => { if (!v.src) v.src = `${v.dataset.src}#t=1`; };
-function thumb(key, url) {
-  let v = thumbs.get(key);
-  if (!v) {
-    v = document.createElement("video");
-    v.muted = true; v.playsInline = true; v.preload = "metadata"; v.tabIndex = -1; v.setAttribute("playsinline", ""); v.setAttribute("aria-hidden", "true");
-    v.dataset.src = url;
-    thumbs.set(key, v);
-  }
-  if (eye && !v.src) eye.observe(v); else load(v);
-  return v;
-}
-const thumbBox = (r) => `<span class="pb-th${/^(\d+):(\d+)$/.test(r.format) && Number(r.format.split(":")[0]) > Number(r.format.split(":")[1]) ? " wide" : ""}" ${r.url ? `data-job="${esc(r.jobId)}" data-url="${esc(r.url)}"` : ""}>${r.url ? "" : "<i></i>"}</span>`;
-/** У шторки (`where`) свой кадр: один элемент не может стоять и на карточке, и в шторке. */
-function fillThumbs(box, where = "") { for (const s of box.querySelectorAll(".pb-th[data-job]")) if (!s.querySelector("video")) s.prepend(thumb(where + s.dataset.job, s.dataset.url)); }
 
 // ---------- страница ----------
 // Вкладку можно назвать в адресе (?tab=out): так сюда ведёт конвейер «Контент-завода».

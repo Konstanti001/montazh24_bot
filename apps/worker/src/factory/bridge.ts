@@ -8,6 +8,7 @@ import { getJob } from "../lib/db.ts";
 import { cancelJob } from "../lib/job-cancel.ts";
 import { ownRecitersFor } from "../lib/own-reciters.ts";
 import { qfConfigured } from "../lib/quran.ts";
+import { presign } from "../lib/r2.ts";
 export type { Env, RenderMessage } from "../env.ts";
 export { getUser, isAdmin, isOwner, lastReciter, type UserRow } from "../lib/db.ts";
 export { findQuotes } from "../lib/tafsir-quotes.ts";
@@ -32,7 +33,11 @@ export { meaningMedia } from "../lib/stock-meaning.ts";
 export { parsePicked, type PickedFrame } from "../lib/drafts.ts";
 export { photoViews, saveStockPhoto, stockLinkExpires } from "../lib/photos.ts";
 /** Очередь публикаций (Mi 2026-12-22): смонтированный пост встаёт в неё сам, время выхода — из настроек треда. */
-export { enqueue as queueReel, laneChanged, putLane, queueSummary, refuseHeld } from "../lib/publish-queue.ts";
+export { enqueue as queueReel, itemReady, laneChanged, putLane, queueSummary, refuseHeld, syncQueue } from "../lib/publish-queue.ts";
+/** Описание, которое владелец поправил в «Публикациях» у одного ролика: с нынешним именем чтеца. */
+export { ownWords } from "../lib/publish-reciter.ts";
+/** Готовый файл ролика для страницы: ссылка живёт шесть часов, как в «Публикациях». */
+export const reelUrl = (env: Env, key: string): Promise<string> => presign(env, key, "GET", 6 * 3600);
 /** «Отменить сборку» ролика, который тред собирает заново. */
 export const stopJob = async (env: Env, jobId: string): Promise<void> => { const j = await getJob(env, jobId); if (j) await cancelJob(env, j); };
 export { JOB_POST, postValues, quranPost, reciterNow, reelTafsir, reelTitle, topicBookNames, type PostText, type ReelJob } from "../lib/publish-caption.ts";

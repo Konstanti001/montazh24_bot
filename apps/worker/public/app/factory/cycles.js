@@ -11,8 +11,9 @@ import { DAY_TIMES, dayTimes, listTimes, ownTimes, perDay } from "./daytimes.js?
 import { fillForm, loadForm, readForm, saveForm } from "./draft.js?v=20261224draft";
 import { postTexts } from "./posttexts.js?v=20261224name";
 import { tafsirBlock, tafsirSum } from "./tafsir.js?v=20261225comment";
-import { buildRun, paintRun, reelStep, wireReel } from "./trialreel.js?v=20261225voice";
+import { buildRun, paintRun, reelStep, wireReel } from "./trialreel.js?v=20261226made";
 import { openSend, outNames, publicTrials, trialPosts } from "./trialsend.js?v=20261224auto";
+import { madeStep, reelsPart } from "./reels.js?v=20261226made";
 import { hush, voicePart } from "./voice.js?v=20261225voice";
 import { NAMES as PLATFORM } from "../platforms.js?v=20261224trial";
 
@@ -618,7 +619,8 @@ function roadHtml(c, pipe, M, V) {
   const k = c.counts, fresh = c.status === "draft", read = !!c.settings.read;
   const lane = pipe?.lanes?.[c.id] || { queued: 0, hold: 0, nextAt: null };
   const times = listTimes(c.settings.times);
-  const todo = k.check + k.failed;
+  // `making`: ролик уже в очереди, но ещё собирается; среди собранных его не считаем, в списке он с кружком.
+  const todo = k.check + k.failed, made = k.ready + k.out - (k.making ?? 0);
   const posts = fresh ? ["", "появятся после запуска"]
     : todo ? ["now", `${todo} ${plural(todo, "ждёт", "ждут", "ждут")} вас${k.preparing ? ` · готовится ${k.preparing}` : ""}`]
       : k.preparing ? ["", `бот готовит ${k.preparing} ${plural(k.preparing, "пост", "поста", "постов")}`]
@@ -631,8 +633,13 @@ function roadHtml(c, pipe, M, V) {
         : c.autoError ? ["warn", esc(c.autoError)]
           : c.status === "paused" ? ["warn", "тред на паузе: ролики не собираются"]
             : todo ? ["now", `${todo} ${plural(todo, "пост ждёт", "поста ждут", "постов ждут")} вас в ленте`]
-              : k.wait || k.preparing ? ["now", `собирает ролики по одному${k.ready ? ` · собрано ${k.ready}` : ""}`]
-              : [k.ready + k.out ? "done" : "", k.ready + k.out ? `собрано ${k.ready + k.out}` : "тред сам собирает ролики"];
+              : k.wait || k.preparing || k.making ? ["now", `собирает ролики по одному${made ? ` · собрано ${made}` : ""}`]
+              : [made ? "done" : "", made ? `собрано ${made}` : "тред сам собирает ролики"];
+  // Шаг открывает то, о чём говорит: посты, которые ждут вас, — ленту, собранные ролики — их список на месте (reels.js). Ни
+  // того, ни другого нет — открывать нечего: пустая лента показала бы чужие аяты (Mi 2026-12-26).
+  const [mk, words] = auto ?? posts, title = auto ? "Автомонтаж" : read ? "Монтаж" : "Проверка, озвучка, монтаж", feed = `/app/quran/?cycle=${esc(c.id)}`;
+  const build = fresh ? step(mk, title, words) : auto && !c.autoReady ? step(mk, title, words, `${feed}&tpl=1`)
+    : k.ready + k.out && (auto || !todo) ? madeStep(stepHead(mk, title, words)) : step(mk, title, words, todo || (!auto && k.preparing) ? feed : "");
   const queue = lane.hold ? ["now", `${lane.hold} ${plural(lane.hold, "ждёт", "ждут", "ждут")} вашего «да»${lane.queued > lane.hold ? ` · одобрено ${lane.queued - lane.hold}` : ""}`]
     : lane.queued ? ["done", `${lane.queued} ${plural(lane.queued, "ролик", "ролика", "роликов")}${lane.nextAt ? ` · ближайший ${when(lane.nextAt)}` : ""}`] : [k.out ? "done" : "", c.auto && c.settings.check ? "здесь вы смотрите ролик и говорите «да»" : "сюда встают смонтированные ролики"];
   const out = !pipe ? ["", `каждый день в ${times}`]
@@ -642,7 +649,7 @@ function roadHtml(c, pipe, M, V) {
   return `<div class="road">${lookStep(c, M)}${V?.steps(c) ?? ""}`
     + step(fresh ? (c.hasTemplate ? "now" : "") : "done", "Настройки", fresh ? "проверьте ниже и запустите тред" : `${STATUS[c.status][1].toLowerCase()}${c.topics?.next[0]?.name ? ` · дальше тема «${esc(c.topics.next[0].name)}»` : c.next ? ` · следующий пост с аята ${esc(c.next)}` : ""}`, "",
       c.status === "active" ? `<button type="button" class="pill" id="pauseTop">Пауза</button>` : c.status === "paused" ? `<button type="button" class="pill gold" id="resumeTop">Продолжить</button>` : "")
-    + (auto ? step(auto[0], "Автомонтаж", auto[1], fresh ? "" : `/app/quran/?cycle=${esc(c.id)}`) : step(posts[0], read ? "Монтаж" : "Проверка, озвучка, монтаж", posts[1], fresh ? "" : `/app/quran/?cycle=${esc(c.id)}`))
+    + build
     + step(queue[0], c.auto && c.settings.check ? "Проверка перед выходом" : "Очередь", queue[1], fresh ? "" : "/app/publish/?from=factory&tab=queue")
     + step(out[0], "Выход в соцсети", out[1], pipe ? "/app/publish/?from=factory" : "")
     + `</div>`;
@@ -655,8 +662,8 @@ function paintRoad(road, html) {
   next.forEach((el, i) => {
     const was = now[i];
     if (el.matches(".run")) return;
-    // Раскрытый шаг голоса остаётся раскрытым, меняются только его слова.
-    if (el.dataset.voice && was.dataset.voice) { if (was.children[0].innerHTML !== el.children[0].innerHTML) was.children[0].innerHTML = el.children[0].innerHTML; return; }
+    // Раскрытый шаг голоса и список роликов остаются раскрытыми, меняются только слова шага.
+    if ((el.dataset.voice && was.dataset.voice) || (el.dataset.made && was.dataset.made)) { if (was.children[0].innerHTML !== el.children[0].innerHTML) was.children[0].innerHTML = el.children[0].innerHTML; return; }
     if (!el.dataset.reel || el.dataset.reel !== was.dataset.reel) { if (el.outerHTML !== was.outerHTML) was.replaceWith(el); return; }
     was.children[0].innerHTML = el.children[0].innerHTML;
     was.children[1].hidden = el.children[1].hidden;
@@ -726,6 +733,8 @@ async function showCycle(id) {
   // «Перевод голосом» и «Тафсир голосом» (Mi 2026-12-25): есть у копии с переводом, у треда с одним чтением путь прежний.
   let last = c, pipeNow = home?.pipe ?? null;
   const voice = s.voice ? voicePart(id, { api, toast, head: stepHead, changed: (c2) => update(c2, pipeNow), repaint: () => { if (my === turn) repaint(); } }) : null;
+  /** Собранные ролики под шагом «Автомонтаж» или «Монтаж» (Mi 2026-12-26). */
+  const reels = reelsPart(id, { api, when, leave, info: () => ({ todo: last.counts.check + last.counts.failed, auto: Boolean(pipeNow?.auto) }) });
   let road = roadHtml(c, pipeNow, M, voice), posts = trialPosts(c.trial);
   root.innerHTML = head(c.name)
     + road + `<div id="trialOut">${posts}</div>`
@@ -995,7 +1004,7 @@ async function showCycle(id) {
     // Готовый пробный раскрывается под своей строкой; уже раскрытый не трогаем.
     const x = root.querySelector(".rsx[data-reel]");
     if (x && reel && !x.dataset.on) { x.dataset.on = "1"; x.querySelector("[data-rebuild]").onclick = () => commit(true, true); wireReel(x, reel, { api, when, post }); x.addEventListener("click", placePost, { once: true }); }
-    placePost(); voice?.wire(root.querySelector(".road"));
+    placePost(); voice?.wire(root.querySelector(".road")); reels.wire(root.querySelector(".road"));
     // Mi 2026-12-20: пауза сразу под рукой, в строке состояния.
     act("pauseTop", async () => { await api(`/factory/cycles/${id}`, { method: "PUT", body: JSON.stringify({ status: "paused" }) }); toast("Тред на паузе: новые посты не готовятся, готовые остались в ленте"); await again(); });
     act("resumeTop", async () => { await api(`/factory/cycles/${id}`, { method: "PUT", body: JSON.stringify({ status: "active" }) }); await again(); });
@@ -1011,7 +1020,7 @@ async function showCycle(id) {
     c.trial = c2.trial; c.meaning = c2.meaning; c.tafsir = c2.tafsir;
     if (auto && !sending) auto.checked = c.meaning;
     if (topics && JSON.stringify(c2.topics) !== JSON.stringify(c.topics)) { c.topics = c2.topics; $("topicNow").innerHTML = topicNow(c); $("topicsNext").innerHTML = topicsNext(c); voice?.refresh(); }
-    last = c2; pipeNow = pipe; repaint();
+    last = c2; pipeNow = pipe; repaint(); reels.refresh();
     if (trial) paintRun(root.querySelector(".road"), c.trial);
     const out = trialPosts(c.trial);
     if (out !== posts) { $("trialOut").innerHTML = posts = out; wirePosts(); }
@@ -1049,6 +1058,11 @@ async function showCycle(id) {
   if (new URLSearchParams(location.search).has("send")) {
     history.replaceState(null, "", `?cycle=${encodeURIComponent(id)}`);
     if (made) choose();
+  }
+  // Вернулись из «Публикаций», где смотрели один из роликов: список снова раскрыт.
+  if (new URLSearchParams(location.search).has("reels")) {
+    history.replaceState(null, "", `?cycle=${encodeURIComponent(id)}`);
+    reels.open();
   }
   // Mi 2026-12-20: сбросить очередь и собрать посты по-новому (руку по темам, три шага). Готовые к выходу не трогаются.
   const restart = $("restart");

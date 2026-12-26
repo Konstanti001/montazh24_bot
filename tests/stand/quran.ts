@@ -6,6 +6,8 @@
 // Фото видов: файлы из папки (jpg, png, webp, svg) по кругу; без папки — рисунок tests/stand/page/mount.svg.
 // Стоки (Pixabay, Pexels) из сессии закрыты: с STAND_STOCK=1 их ответы подделаны, на каждом кадре написано, что искали и какой
 // он по счёту, поэтому видно, какие кадры и под каким аятом встали. Там же семь фото в «Свои фото и видео».
+// STAND_THREAD=1 — идущий тред «Коран по темам» (/app/factory/?cycle=standth): четыре ролика собраны сами, один ещё
+// собирается, подключены YouTube и Telegram. Ролики — градиенты (нужен ffmpeg); там же работают «Публикации».
 // STAND_STOCK_MS=800 — картинки стоков приходят через столько мс: видно, не моргает ли телефон, пока они грузятся.
 import http from "node:http";
 import fs from "node:fs";
@@ -21,6 +23,10 @@ import { recStyles } from "../../media-engine/src/recording.ts";
 import { quran } from "../../apps/worker/src/api/quran.ts";
 import { addMyLook, deleteMyLook, fontsAnswer, getTextStyle, listMyLooks, saveTextStyle, updateMyLook } from "../../apps/worker/src/lib/textstyle.ts";
 import { factory } from "../../apps/worker/src/factory/api.ts";
+import { postAyahs } from "../../apps/worker/src/factory/ayahs.ts";
+import { publish } from "../../apps/worker/src/api/publish.ts";
+import { enqueue, putLane } from "../../apps/worker/src/lib/publish-queue.ts";
+import { saveAccount } from "../../apps/worker/src/lib/publish.ts";
 import { admin } from "../../apps/worker/src/api/admin.ts";
 import { textReels } from "../../apps/worker/src/api/text-reels.ts";
 import { library } from "../../apps/worker/src/api/library.ts";
@@ -383,8 +389,39 @@ const MY_STYLES = process.env.STAND_MY_STYLES ? (() => {
 })() : [];
 if (MY_STYLES.length) db.prepare(`UPDATE users SET text_presets = ? WHERE id = ?`).run(JSON.stringify(MY_STYLES), USER);
 
+// Идущий тред с автомонтажом (Mi 2026-12-26: шаг «Автомонтаж» показывает собранные ролики и пост каждого).
+const CLIPS = [["0x1b2a3a", "0xc9a35a"], ["0x0f2b24", "0x7fb59b"], ["0x2a1b33", "0xd08c6a"], ["0x10202f", "0x6fa3c9"]];
+if (process.env.STAND_THREAD) {
+  const now = Date.now(), id = "standth", times = ["12:00"], tz = 180, prefs = { reciter: "ar.husary" };
+  await saveAccount(env as never, USER, "youtube", { access: "a", refresh: "r", expiresIn: 3600 }, { name: "Басаир", handle: "@basair_tafsir", remoteId: "UC1" });
+  await saveAccount(env as never, USER, "telegram", null, { name: "Басаир | بصائر", handle: "@BASAIR_tafsir", remoteId: "-1001" });
+  const settings = { read: true, auto: true, check: true, cut: "topics", start: { surah: 78, ayah: 1 }, end: { surah: 114, ayah: 6 }, ahead: 3, times, tz, reciter: "ar.husary" };
+  db.prepare(`INSERT INTO factory_cycles (id, user_id, name, settings, status, template, cursor, created_at, updated_at) VALUES (?, ?, 'Коран по темам', ?, 'active', ?, '79:15', ?, ?)`)
+    .run(id, USER, JSON.stringify(settings), JSON.stringify({ ...prefs, render: { reciter: "ar.husary", format: "9:16" } }), now, now);
+  await putLane(env as never, USER, id, { name: "Коран по темам", times, tz });
+  const dir = fs.mkdtempSync(path.join(process.env.TMPDIR ?? "/tmp", "stand-thread-"));
+  const topics: [string, number, number, number, string][] = [["Спор о великой вести", 78, 1, 5, "out"], ["Знамения творения земли", 78, 6, 16, "queue"], ["День воздаяния", 78, 17, 20, "hold"], ["Геенна для преступивших", 78, 21, 30, "hold"], ["Награда богобоязненных", 78, 31, 36, "build"]];
+  for (const [i, [theme, surah, from, to, state]] of topics.entries()) {
+    const n = i + 1, job = `th${n}`, key = `users/${USER}/outputs/${job}.mp4`, ready = state !== "build";
+    if (ready) {
+      const file = path.join(dir, `${n}.webm`), [a, b] = CLIPS[i % CLIPS.length]!;
+      execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", `gradients=s=270x480:c0=${a}:c1=${b}:x0=0:y0=0:x1=60:y1=480:d=8:r=10:speed=0.00001`, "-pix_fmt", "yuv420p", "-c:v", "libvpx", "-b:v", "200k", file]);
+      stored.set(key, fs.readFileSync(file));
+    }
+    const ayahs = (await postAyahs(env as never, { surah, from, to }).catch(() => [])).map((x) => ({ key: `${surah}:${x.n}`, ar: x.ar, tr: x.tr }));
+    db.prepare(`INSERT INTO factory_posts (id, cycle_id, user_id, n, surah, ayah_from, ayah_to, state, content, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(`tp${n}`, id, USER, n, surah, from, to, state === "out" ? "published" : "ready", JSON.stringify({ theme: { title: theme } }), now, now);
+    db.prepare(`INSERT INTO projects (id, user_id, source_key, title, created_at) VALUES (?, ?, 'k', ?, ?)`).run(`pr${n}`, USER, `Коран по темам №${n}`, now);
+    db.prepare(`INSERT INTO jobs (id, project_id, user_id, chat_id, status, brandbook, text_spec, paid_with, output_key, output_bytes, duration_sec, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'plan', ?, ?, ?, ?, ?)`)
+      .run(job, `pr${n}`, USER, USER, ready ? "done" : "rendering", JSON.stringify({ format: "9:16" }), JSON.stringify({ output: "reel", quran: { reciter: "ar.husary", ranges: [{ surah, from, to }], ayahs } }), ready ? key : null, ready ? 48e6 + n : null, ready ? 40 + n * 13 : null, now - (6 - n) * 36e5, now - (6 - n) * 36e5 + 212e3);
+    await enqueue(env as never, USER, job, { lane: id, ord: n, postId: `tp${n}`, hold: state === "hold" || state === "build" });
+    if (state === "out") db.prepare(`UPDATE publish_queue SET status = 'out', slot_at = ? WHERE job_id = ?`).run(now - 864e5, job);
+  }
+}
+
 const api = new Hono<any>();
 api.use("*", async (c, next) => { c.set("user", { id: USER }); await next(); });
+if (process.env.STAND_THREAD) api.route("/publish", publish);
 // Длину ролика страница считает сама, когда сервер не ответил: файлы чтецов со стенда недоступны.
 api.post("/quran/timeline", (c) => c.json({ error: "stand" }, 502));
 api.route("/quran", quran);
@@ -417,7 +454,9 @@ api.put("/ui-prefs", async (c) => {
 api.get("/jobs/:id", async (c) => {
   const j = await getJob(env as never, c.req.param("id"));
   if (!j) return c.json({ error: "not_found" }, 404);
-  return c.json({ id: j.id, status: j.status === "error" && j.error === JOB_CANCELLED ? "cancelled" : j.status });
+  const key = j.status === "done" ? j.output_key : null;
+  return c.json({ id: j.id, status: j.status === "error" && j.error === JOB_CANCELLED ? "cancelled" : j.status,
+    ...(key && stored.has(key) ? { downloadUrl: `/stand-r2/${key}`, durationSec: j.duration_sec, buildSec: 212, file: { ext: "mp4", width: 1080, height: 1920, fps: 30, bytes: j.output_bytes } } : {}) });
 });
 api.post("/jobs/:id/cancel", async (c) => {
   const j = await getJob(env as never, c.req.param("id"));
@@ -486,7 +525,7 @@ http.createServer(async (req, res) => {
       const v = stored.get(u.slice("/stand-r2/".length));
       if (!v) return send(res, 404, "text/plain", "not found");
       const buf = typeof v === "string" ? Buffer.from(v) : Buffer.from(v as ArrayBuffer);
-      const type = u.endsWith(".png") ? "image/png" : u.endsWith(".mp3") ? "audio/mpeg" : u.endsWith(".json") ? "application/json" : u.endsWith(".svg") ? "image/svg+xml" : buf.toString("latin1", 4, 8) === "ftyp" ? "video/mp4" : "image/jpeg";
+      const type = u.endsWith(".png") ? "image/png" : u.endsWith(".mp3") ? "audio/mpeg" : u.endsWith(".json") ? "application/json" : u.endsWith(".svg") ? "image/svg+xml" : buf.readUInt32BE(0) === 0x1a45dfa3 ? "video/webm" : buf.toString("latin1", 4, 8) === "ftyp" ? "video/mp4" : "image/jpeg";
       // Куски файла по Range, как отдаёт R2: без них <audio> не перематывает.
       const m = /^bytes=(\d+)-(\d*)$/.exec(String(req.headers.range ?? ""));
       if (m) {

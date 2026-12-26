@@ -12,22 +12,12 @@
 .pb button.pb-sw::before { content: ""; position: absolute; inset: -7px -4px; }
 .pb button.pb-sw:disabled { opacity: .4; }
 .pb .day { padding: 20px 4px 6px; font-size: 17px; font-weight: 600; }
-/* Ролик: кадр 9:16, название, откуда, куда. */
-.pb button.reel { position: relative; display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 12px 14px 12px 12px; }
-.pb .reel + .reel::before { content: ""; position: absolute; top: 0; left: 72px; right: 0; height: .5px; background: rgba(255, 255, 255, .1); }
-.pb button.reel:active { background: rgba(255, 255, 255, .05); }
-.pb-th { position: relative; flex: none; width: 48px; height: 85px; border-radius: 8px; overflow: hidden; background: rgba(255, 255, 255, .07); }
-.pb-th video { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
-.pb-th.wide video { object-fit: contain; }
-.pb-th i { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .18); border-top-color: var(--accent); animation: spin .9s linear infinite; }
-.pb .reel .rb { flex: 1; min-width: 0; min-height: 85px; display: flex; flex-direction: column; gap: 3px; }
-.pb .reel .rt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 16px; line-height: 1.3; font-weight: 500; }
-.pb .reel small { font-size: 13px; line-height: 1.3; color: var(--hint); }
 .pb .reel .to { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: auto; padding-top: 4px; min-height: 24px; font-size: 13px; }
 .pb .reel .tm { flex: none; font-size: 17px; font-variant-numeric: tabular-nums; color: var(--accent-light); }
 .pb .reel .tm.plan { color: var(--hint); }
 .pb .tag { flex: none; padding: 2px 7px; border-radius: 6px; font-size: 12px; font-weight: 600; line-height: 16px; background: rgba(47, 179, 106, .18); color: #6FD79B; }
 .pb .tag.no { background: rgba(233, 161, 91, .16); color: #E9A15B; }
+/* Карточка ролика (.reel, .pb-th) — в factory/cycles.css: она же стоит на странице треда. */
 /* Состояние площадки у вышедшего ролика: точка в углу значка. */
 .pb .st { position: relative; display: inline-grid; }
 .pb .st::after { content: ""; position: absolute; right: -3px; bottom: -3px; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--card); background: #2fb36a; }
@@ -58,7 +48,7 @@
 .pb ol.how .cp { display: flex; align-items: center; gap: 12px; margin-top: 8px; padding: 10px 12px; border-radius: 12px; background: rgba(118, 118, 128, .18); }
 .pb ol.how code { flex: 1; min-width: 0; font: 13px/1.4 ui-monospace, Menlo, monospace; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
 @media (max-width: 359px) { .fzp .li input[type="datetime-local"] { width: 188px; font-size: 16px; } }
-@media (prefers-reduced-motion: reduce) { .pb button.pb-sw, .pb button.pb-sw::after { transition: none; } .pb-th i { animation-duration: 2.4s; } }
+@media (prefers-reduced-motion: reduce) { .pb button.pb-sw, .pb button.pb-sw::after { transition: none; } }
 
 /* Площадки одной строкой: значки подключённых справа, выключенная бледнее; строки раскрываются под ней (.fold из cycles.css). */
 .pb #accs { margin-top: 8px; }

@@ -177,6 +177,34 @@ body { background: #08080A; padding-bottom: var(--tg-bottom); }
 .fzp .rv .gl { height: 44px; border-radius: 12px; font-size: 16px; }
 .fzp .rv .gl:active, .fzp .rv-v.no .pill:active { background: rgba(255, 255, 255, .16); }
 
+/* Собранные ролики треда под «Автомонтажом» (reels.js, Mi 2026-12-26). Карточка та же, что в «Публикациях»: кадр 48×85, слова
+   16 и 13 px; стоит под словами шага (46 px), нить идёт мимо. Что с роликом сейчас — третьей строкой, золотая ждёт человека. */
+.fzp button.reel { position: relative; display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 12px 14px 12px 12px; }
+.fzp .reel + .reel::before { content: ""; position: absolute; top: 0; left: 72px; right: 0; height: .5px; background: rgba(255, 255, 255, .1); }
+.fzp button.reel:active { background: rgba(255, 255, 255, .05); }
+.pb-th { position: relative; flex: none; width: 48px; height: 85px; border-radius: 8px; overflow: hidden; background: rgba(255, 255, 255, .07); }
+.pb-th video { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.pb-th.wide video { object-fit: contain; }
+.pb-th i { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .18); border-top-color: var(--accent); animation: spin .9s linear infinite; }
+.fzp .reel .rb { flex: 1; min-width: 0; min-height: 85px; display: flex; flex-direction: column; gap: 3px; }
+.fzp .reel .rt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 16px; line-height: 1.3; font-weight: 500; }
+.fzp .reel small { font-size: 13px; line-height: 1.3; color: var(--hint); }
+.fzp .mr { min-height: 0; overflow: hidden; }
+.fzp .mr .reel { padding: 10px 14px 10px 46px; }
+.fzp .mr .reel + .reel::before { left: 106px; }
+.fzp .mr .reel .go { margin-top: auto; }
+.fzp .mr .reel .hold { color: var(--accent-light); }
+.fzp .mr .li { padding-left: 46px; }
+.fzp .mr .note { padding: 4px 14px 14px 46px; }
+/* Ролик в шторке: проигрыватель 200 px, чтобы название под ним было видно без листания (во весь экран — уголком на нём).
+   Кнопка стоит у нижнего края, текст уходит под неё. */
+.fzp .rv.one { isolation: isolate; }
+.fzp .rv.one .rv-in { padding: 0; }
+.fzp .rv.one .rv-v { max-width: 200px; }
+.fzp .rv.one .sec { padding: 16px 4px 8px; }
+.fzp .go-b { position: sticky; z-index: 2; bottom: -20px; margin: 0 -16px -20px; padding: 24px 16px 20px; background: linear-gradient(to top, var(--card) 72%, transparent); }
+.fzp .go-b button { margin: 0; }
+
 /* «Перевод голосом» и «Тафсир голосом» (voice.js, Mi 2026-12-25): шаг раскрывается так же, всё внутри стоит под его словами
    (46 px). Строки 44 px, кнопка 44 px и заметка 13 px те же, что в группах ниже. Текст диктора листается в своём окошке:
    шаг не вытягивается на полэкрана. */
@@ -390,4 +418,4 @@ body { background: #08080A; padding-bottom: var(--tg-bottom); }
 @media (max-width: 399px) { .fzp .savebar .make { font-size: 16px; } }
 @media (max-width: 359px) { .fzp .savebar .make { padding: 0 4px; font-size: 15px; } .fzp .li.acc .pill { padding: 0 10px; font-size: 14px; } }
 @media (max-width: 359px) { .fzp a.cell { padding-left: 12px; } .fzp .cell b { font-size: 24px; } }
-@media (prefers-reduced-motion: reduce) { .fzp .run.live b::after { animation: none; } .fz-toast, .fzp .run b, .fzp .run.live b, .fzp .make, .fzp .fold-b, .fzp .fold-h .chev, .fzp .rsx > .rs .chev, .fzp .savebar, .pb-box, .pb-veil, .fzp .sorting .sr, .fzp .sorting .sr.down { transition: none; } .fzp.go, .fzp .tb .gl.live { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .fzp .run.live b::after { animation: none; } .fz-toast, .fzp .run b, .fzp .run.live b, .fzp .make, .fzp .fold-b, .fzp .fold-h .chev, .fzp .rsx > .rs .chev, .fzp .savebar, .pb-box, .pb-veil, .fzp .sorting .sr, .fzp .sorting .sr.down { transition: none; } .fzp.go, .fzp .tb .gl.live { animation: none; } .pb-th i { animation-duration: 2.4s; } }

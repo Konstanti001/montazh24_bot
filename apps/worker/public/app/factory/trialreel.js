@@ -44,16 +44,17 @@ const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const keep = (t) => t.replace(/ /g, "\u00a0");
 
 /**
- * `reel` — { job, name, place, at } от сервера, `when` — дата словами страницы, `post()` — название и описание роликов
- * треда с экраном YouTube.
+ * Ролик внутри `box`: проигрыватель, под ним пост и данные файла. Так стоит и пробный под своим шагом, и собранный ролик
+ * треда в шторке (reels.js). `reel` — { job, name, place, at } от сервера, `when` — дата словами страницы, `post()` —
+ * { el, layer }: что стоит под роликом и экран YouTube с его названием, `gone` — слова, когда файла уже нет. Ответ —
+ * `stop()`: ролик замолкает.
  */
-export function wireReel(step, reel, { api, when, post }) {
-  const head = step.querySelector(".rs"), body = step.querySelector(".fold-b"), box = step.querySelector(".rv");
+export function reelView(box, reel, { api, when, post, gone = "Ролика уже нет в хранилище." }) {
   let video = null;
 
   /** Данные под роликом: что в нём, сколько идёт, какой файл и когда собран. */
   const data = (len, file, took = "") => box.querySelector(".rv-d").replaceChildren(...[
-    ["Тема", reel.name], ["Аяты", reel.place], ["Длина", len], ["Файл", file], ["Собран", [when(reel.at), took].filter(Boolean).map(keep).join(", ")],
+    ["Тема", reel.name], ["Аяты", reel.place], ["Длина", len], ["Файл", file], ["Собран", [reel.at ? when(reel.at) : "", took].filter(Boolean).map(keep).join(", ")],
   ].filter(([, v]) => v).flatMap(([k, v]) => {
     const dt = document.createElement("dt"), dd = document.createElement("dd");
     dt.textContent = k; dd.textContent = v;
@@ -81,8 +82,8 @@ export function wireReel(step, reel, { api, when, post }) {
     v.className = "rv-v load"; v.replaceChildren();
     data("…", "…");
     let j;
-    try { j = await api(`/jobs/${reel.job}`); } catch (e) { return fail(e.code === "not_found" ? GONE : e.message); }
-    if (!j.downloadUrl) return fail(GONE);
+    try { j = await api(`/jobs/${reel.job}`); } catch (e) { return fail(e.code === "not_found" ? gone : e.message); }
+    if (!j.downloadUrl) return fail(["done", "error", "cancelled"].includes(j.status) ? gone : "Ролик ещё собирается.");
     const f = j.file, sec = j.durationSec || 0;
     if (f?.width && f?.height) { v.style.aspectRatio = `${f.width} / ${f.height}`; v.style.maxWidth = f.width > f.height ? "none" : ""; }
     v.className = "rv-v";
@@ -99,6 +100,14 @@ export function wireReel(step, reel, { api, when, post }) {
     save.onclick = () => (canShareVideo() ? saveToGallery(api, reel.job, save) : saveJobFile(api, reel.job));
     save.hidden = false;
   }
+  draw(); load();
+  return { stop: () => video?.pause() };
+}
+
+/** Шаг «Пробный ролик»: раскрывается по нажатию, ролик ставится при первом раскрытии. `reel` и `page` — как у `reelView`. */
+export function wireReel(step, reel, page) {
+  const head = step.querySelector(".rs"), body = step.querySelector(".fold-b"), box = step.querySelector(".rv");
+  let view = null;
   /** Ролик не поместился под строкой — страница подъезжает ровно настолько, чтобы он был виден целиком. */
   const reveal = () => {
     const v = box.querySelector(".rv-v");
@@ -112,8 +121,8 @@ export function wireReel(step, reel, { api, when, post }) {
     const open = step.classList.toggle("open");
     head.setAttribute("aria-expanded", String(open));
     body.toggleAttribute("inert", !open);
-    if (!open) return void video?.pause();
-    if (!box.firstChild) { draw(); load(); }
+    if (!open) return void view?.stop();
+    view ??= reelView(box, reel, { ...page, gone: GONE });
     setTimeout(reveal, calm() ? 0 : OPEN_MS + 20);
   };
 }

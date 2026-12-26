@@ -308,7 +308,7 @@ test("готовый «Пробный ролик» раскрывается пр
   assert.match(tr, /<button type="button" class="rs" aria-expanded="false">\$\{head\}<i class="chev"><\/i><\/button><div class="rs-old"[^\n]+<\/div><div class="fold-b" inert>/, "та же строка, что у «Чтец и вид», закрытая часть недоступна");
   // Файл играет из хранилища по ссылке: предел Telegram (50 МБ) ему не мешает.
   assert.match(tr, /api\(`\/jobs\/\$\{reel\.job\}`\)/); assert.match(tr, /mountPlayer\(v, \{ url: j\.downloadUrl, sec, layer: tall \? post\(\)\.layer : null \}\)/, "у вертикального ролика поверх — экран YouTube");
-  assert.match(tr, /if \(!open\) return void video\?\.pause\(\);/, "закрытый шаг молчит");
+  assert.match(tr, /if \(!open\) return void view\?\.stop\(\);/, "закрытый шаг молчит"); assert.match(tr, /stop: \(\) => video\?\.pause\(\)/);
   assert.deepEqual([...tr.slice(tr.indexOf("const data ="), tr.indexOf("const draw =")).matchAll(/\["([А-Я][а-я]+)",/g)].map((m) => m[1]), ["Тема", "Аяты", "Длина", "Файл", "Собран"]);
   // Проигрыватель общий: те же кнопки, что в просмотре на весь экран, и вход в него справа сверху.
   assert.match(mv, /\.mv-in \.mv-full \{ position: absolute; top: 0; right: 0; [^}]*width: 44px; height: 44px;/);
@@ -605,11 +605,42 @@ test("«Перевод голосом» и «Тафсир голосом» (Mi 2
   assert.match(cyc, /const voice = s\.voice \? voicePart\(id, /);
   assert.match(cyc, /topics \? `<button type="button" class="li" id="copy">/);
   assert.match(cyc, /api\(`\/factory\/cycles\/\$\{id\}\/copy`, \{ method: "POST", body: "\{\}" \}\);\n\s+HOME = null; nav\(`\?cycle=/);
-  assert.match(cyc, /if \(el\.dataset\.voice && was\.dataset\.voice\)/, "раскрытый шаг не закрывается, когда меняются слова пути");
+  assert.match(cyc, /\(el\.dataset\.voice && was\.dataset\.voice\)/, "раскрытый шаг не закрывается, когда меняются слова пути");
   // Голос одного треда не меняет общий.
   const vs = read("voicesettings.js");
   assert.match(vs, /const saved = own \? await own\.put\(b\) : await api\("\/text-reels\/voice-prefs"/);
   assert.match(vs, /if \(!own\) cfg\.prefs = saved;/);
   // «Озвучить» на странице вида и шаг треда — одна настройка.
   assert.match(fz, /if \(v\) Object\.assign\(t, \{ read: v\.tr \? "both" : "ar", trWhen: v\.when, trVoice: v\.by \}\);/);
+});
+
+test("шаг «Автомонтаж» открывает то, о чём говорит (Mi 2026-12-26: «нажимаю сейчас монтаж 3. Открывается Аль-Фатиха. И чё это вообще?»)", () => {
+  const madeStep = new Function(`return ${/const madeStep = [^\n]+/.exec(read("factory/reels.js"))[0].replace("const madeStep = ", "")}`)();
+  const src = [/const chev = [^\n]+/.exec(cyc)[0], cyc.slice(cyc.indexOf("const stepHead ="), cyc.indexOf("function lookStep(")).replace(/\/\*\*[^\n]*\*\/\s*$/, ""), cyc.slice(cyc.indexOf("function roadHtml("), cyc.indexOf("/** Новое на пути")), "return roadHtml;"].join("\n");
+  const road = new Function("esc", "plural", "listTimes", "lookStep", "buildRun", "madeStep", "STATUS", "PLATFORM", "when", "trialRoad", src)((t) => t ?? "", (n, x) => x, listTimes, () => "", "", madeStep, { active: ["", "Идёт"], paused: ["", "На паузе"], draft: ["", "Новый"] }, {}, () => "завтра в 12:00", null);
+  const k = { check: 0, wait: 0, preparing: 0, failed: 0, ready: 0, out: 0, skipped: 0, making: 0 };
+  const thread = (counts, o = {}) => road({ id: "c1", status: "active", auto: true, autoReady: true, hasTemplate: true, counts: { ...k, ...counts }, settings: { read: true, check: true, times: ["12:00"] }, ...o }, null);
+  const at = (html, title) => { const i = html.indexOf(`<span class="nm">${title}<small>`), head = html.slice(0, i).match(/<(a href="[^"]*"|div|button type="button") class="rs"[^>]*><i class="mk \w*"><\/i>$/); return [head[1].replace(/^a href="|"$/g, ""), /<small>(.*?)<\/small>/.exec(html.slice(i))[1]]; };
+  const FEED = "/app/quran/?cycle=c1", FOLD = "button type=\"button";
+  assert.deepEqual(at(thread({ ready: 3 }), "Автомонтаж"), [FOLD, "собрано 3"], "ролики собраны — раскрывается их список, а не пустая лента");
+  assert.deepEqual(at(thread({ ready: 3, making: 1 }), "Автомонтаж"), [FOLD, "собирает ролики по одному · собрано 2"], "тот, что ещё собирается, не считается собранным");
+  assert.deepEqual(at(thread({ out: 4 }, { status: "paused" }), "Автомонтаж")[0], FOLD);
+  assert.deepEqual(at(thread({ preparing: 1 }), "Автомонтаж"), ["div", "собирает ролики по одному"], "показать нечего — строка не нажимается");
+  assert.deepEqual(at(thread({ check: 2 }), "Автомонтаж"), [FEED, "2 пост ждёт вас в ленте"], "посты ждут человека — лента не пуста");
+  assert.deepEqual(at(thread({ check: 2, ready: 1 }), "Автомонтаж")[0], FOLD, "и ролики, и посты: дорога в ленту стоит первой строкой списка");
+  assert.deepEqual(at(thread({ ready: 1 }, { autoReady: false }), "Автомонтаж")[0], `${FEED}&tpl=1`, "просит одобрить вид — ведёт на вид");
+  const hand = { auto: false };
+  assert.deepEqual([at(thread({ check: 1, ready: 2 }, hand), "Монтаж")[0], at(thread({ ready: 2 }, hand), "Монтаж")[0], at(thread({ preparing: 1 }, hand), "Монтаж")[0], at(thread({}, hand), "Монтаж")[0]], [FEED, FOLD, FEED, "div"]);
+  // Раскрытый список не закрывается, когда путь узнаёт новое; из «Публикаций» возвращаются к нему же.
+  assert.match(cyc, /\(el\.dataset\.made && was\.dataset\.made\)/); assert.match(cyc, /\.has\("reels"\)\) \{\n\s+history\.replaceState/);
+  const rl = read("factory/reels.js");
+  assert.match(rl, /`\/app\/publish\/\?from=factory&job=\$\{encodeURIComponent\(r\.job\)\}`/, "«да» ролику говорят в одном месте"); assert.match(read("publish/publish.js"), /const job = q\.get\("job"\)/);
+});
+
+test("пустая лента постов не показывает чужие аяты (Mi 2026-12-26)", () => {
+  assert.match(fz, /if \(!first\) paintEmpty\(\);\n  return \{/, "видно сразу, до того как собрался экран");
+  assert.match(fz, /function paintDock\(\) \{\n    paintEmpty\(\);/, "последний пост ушёл или подошёл первый");
+  assert.match(fz, /none = !tpl && !cur;/, "на странице вида лента обычная");
+  assert.match(css, /#app\.fz-empty \.q1m > :not\(\.amb\) \* \{ visibility: hidden !important; pointer-events: none; \}/, "телефон с аятами, строка суры и кнопки скрыты, место за ними остаётся");
+  assert.match(fz, /cycle=\$\{encodeURIComponent\(id\)\}&reels=1`/, "у треда с автомонтажом кнопка ведёт к его роликам");
 });
