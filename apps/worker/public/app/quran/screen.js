@@ -8,7 +8,7 @@ import { pushBack } from "../backstack.js";
 import { SRC_MARK } from "./themes.js?v=20261220fzm";
 import { softGlow } from "./softglow.js?v=20261224speed";
 import { sameVoices, timelineVoice } from "./tlvoice.js?v=20261223voiced";
-import { pinPreview } from "./lookpv.js?v=20261224orn";
+import { pinPreview } from "./lookpv.js?v=20261226pair";
 import { mountSwap } from "./frameswap.js?v=20261224swap";
 
 /** Подпись разметки тем в строке темы барабана. */
@@ -186,7 +186,7 @@ export function mountScreen(A, H) {
     return true;
   }
   /** У своего стиля что-то перенесено пальцем: подписи или сдвиг текста. Без этого ролик собирается, как раскладывает редактор. */
-  const ownMoved = (p) => Object.keys(p.at || {}).length > 0 || Math.abs(p.dy || 0) >= 0.002;
+  const ownMoved = (p, l) => Object.keys(p.at || {}).length > 0 || Math.abs(p.dy || 0) >= 0.002 || !!A.putOf(l, p);
   /**
    * Слой QR-кода «Стекло» (Mi 2026-12-21). Свой, а не в надписях: надписи переписываются с каждым новым текстом аята,
    * а появление кода (стекло, затем строки по одной) должно играть один раз. Разметка меняется, только когда меняется сам
@@ -240,7 +240,7 @@ export function mountScreen(A, H) {
       if (fr._dim !== dim) { fr._dim = dim; fr.querySelector(".pk-pdim").style.background = dim; }
       // Свой стиль ролик раскладывает столбиком, только когда на карточке что-то перенесли (`moved` в quran.ts).
       // QR-код в углу: подписи своего стиля тоже встают под ним (сервер шлёт ролику зоны так же).
-      return { fr, q, p, fresh, stack: !l.own || ownMoved(p) || !!(q && !q.win) };
+      return { fr, q, p, fresh, stack: !l.own || ownMoved(p, l) || !!(q && !q.win) };
     });
     const h = list[0]?._look ? jobs[0].fr.offsetHeight : frameH();
     jobs.forEach(({ fr, p }) => putDy(fr, p.dy * h, h));
@@ -751,20 +751,20 @@ export function mountScreen(A, H) {
         try { pins.setPointerCapture(e.pointerId); } catch (_) { /* нет захвата */ }
       }
       else if ((g.lay || g.blk || g.tr) && Math.abs(dy) > 6 && Math.abs(dy) > Math.abs(dx)) {
-        // За перевод двигается один перевод, за аят — весь блок (Mi 2026-12-24: «я не могу передвинуть, например, перевод»).
-        if (g.lay) { g.mode = "layer"; layerStart(g); } else if (g.tr && trStart(g)) g.mode = "tr"; else if (g.blk) { g.mode = "text"; textStart(g); } else return;
+        // За перевод двигается один перевод, за аят — аят и перевод, который стоит при нём (Mi 2026-12-26).
+        if (g.lay) { g.mode = "layer"; layerStart(g); } else if (pairStart(g, g.tr ? "tr" : "ar")) g.mode = "tr"; else if (g.blk) { g.mode = "text"; textStart(g); } else return;
         try { pins.setPointerCapture(e.pointerId); } catch (_) { /* нет захвата */ }
       }
       else if (g.mouse && Math.abs(dx) > 5 && S.format !== "mp3") { g.mode = "scroll"; pins.classList.add("drag"); try { pins.setPointerCapture(e.pointerId); } catch (_) { /* нет захвата */ } }
       else return;
     }
-    if (g.mode === "text") textMove(g, dy); else if (g.mode === "tr") trMove(g, dy); else if (g.mode === "layer") layerMove(g, dy); else if (g.mode === "qr") qrMove(g, dx, dy); else pins.scrollLeft = g.left - dx / scaleOf(pins);
+    if (g.mode === "text") textMove(g, dy); else if (g.mode === "tr") pairMove(g, dy); else if (g.mode === "layer") layerMove(g, dy); else if (g.mode === "qr") qrMove(g, dx, dy); else pins.scrollLeft = g.left - dx / scaleOf(pins);
   });
   const gEnd = (e) => {
     if (!g || e.pointerId !== g.id) return;
     const m = g; g = null;
     if (m.mode === "text") textEnd(m);
-    if (m.mode === "tr") trEnd(m);
+    if (m.mode === "tr") pairEnd(m);
     if (m.mode === "layer") layerEnd(m);
     if (m.mode === "qr") qrEnd(m);
     if (m.mode === "scroll") { pins.classList.remove("drag"); scrollToPin(curPin()); }
@@ -804,8 +804,9 @@ export function mountScreen(A, H) {
   });
 
   // ---------- перенос QR-кода в любое место кадра ----------
-  // Код едет за пальцем 1:1, не ближе 4,5 % ширины кадра к краям (как qrSpot в сборке). У середины кадра по ширине и у
-  // своей высоты в виде (угол или граница окна) прилипает (±2 % ширины, ±1,5 % высоты) и показывает направляющую. Место —
+  // Код едет за пальцем 1:1, не ближе 4,5 % ширины кадра к краям (как qrSpot в сборке). Встаёт точно, где отпустили (Mi
+  // 2026-12-26: «QR-коды… должны настраиваться точно»): середина кадра и своя высота в виде (угол или граница окна) ловят его
+  // только в 2–3 px экрана от них, чтобы туда можно было вернуться, и показывают направляющую. Место —
   // середина кода долями кадра: `qrX` по ширине и `qrY` по высоте; на высоте вида `qrY` нет, и код снова стоит по виду.
   function qrStart(m) {
     const l = lookAt(m.pin), q = A.qrLayer(l);
@@ -819,7 +820,7 @@ export function mountScreen(A, H) {
     if (!m.q) return;
     const { W, w, h, Hf, home } = m.q, mx = Math.round(W * 0.045), guide = m.fr.querySelector(".guide");
     let nx = clamp(m.q.x + dx / m.ppf, mx, W - w - mx), ny = clamp(m.q.y + dy / m.ppf, mx, Hf - h - mx);
-    const mid = (W - w) / 2, snap = Math.abs(nx - mid) < W * 0.02, atHome = Math.abs(ny - home) < Hf * 0.015;
+    const mid = (W - w) / 2, snap = Math.abs(nx - mid) < W * 0.006, atHome = Math.abs(ny - home) < Hf * 0.004;
     if (snap) nx = mid;
     if (atHome) ny = home;
     m.nx = nx; m.ny = ny; m.home = atHome;
@@ -862,8 +863,9 @@ export function mountScreen(A, H) {
   function textMove(m, dy) {
     const fh = m.fb.height, guide = m.fr.querySelector(".guide");
     let d = clamp(dy, m.min, m.max), snap = null;
-    for (const t of [1 / 3, 1 / 2, 2 / 3]) { const dt = t * fh - m.mid; if (Math.abs(d - dt) < fh * 0.018 && dt >= m.min && dt <= m.max) { d = dt; snap = t; } }
-    if (snap === null && Math.abs(d + m.dy0) < fh * 0.014) d = -m.dy0;
+    // Середина, трети кадра и место вида ловят текст только в 2–3 px от них: он встаёт точно, где отпустили (Mi 2026-12-26).
+    for (const t of [1 / 3, 1 / 2, 2 / 3]) { const dt = t * fh - m.mid; if (Math.abs(d - dt) < fh * 0.004 && dt >= m.min && dt <= m.max) { d = dt; snap = t; } }
+    if (snap === null && Math.abs(d + m.dy0) < fh * 0.004) d = -m.dy0;
     guide.classList.toggle("on", snap !== null);
     if (snap !== null) guide.style.top = `${(snap * 100).toFixed(2)}%`;
     P().dy = (m.dy0 + d) / fh;
@@ -873,28 +875,50 @@ export function mountScreen(A, H) {
     m.fr.classList.remove("moving"); m.fr.querySelector(".guide").classList.remove("on");
     if (S.plate === "text") plateFill();
   }
-  // ---------- перетаскивание перевода отдельно от аята ----------
-  function trStart(m) {
-    const fr = m.pin.querySelector(".fr"), drag = A.trDrag(lookAt(m.pin), A.sample());
-    // Аята на экране нет — двигается весь блок, как раньше.
-    if (!drag || drag.block) return false;
-    m.fr = fr; m.fh = fr.getBoundingClientRect().height; m.drag = drag;
+  // ---------- аят и перевод двигаются каждый сам ----------
+  // Mi 2026-12-26: «я тащу один, двигается другой… внезапно прыгает наверх». Ведомый текст идёт за пальцем, другой стоит,
+  // рядом друг с другом они слегка примагничиваются и дальше едут за аятом вместе. Счёт — pairDrag в frame.js, тот же, что в
+  // редакторе. Места карточка помнит у себя (`put`).
+  function pairStart(m, who) {
+    const fr = m.pin.querySelector(".fr"), l = lookAt(m.pin), drag = A.pairDrag(l, A.sample(), who);
+    // Аят с переводом, стоящим при нём, и единственный на экране текст едут блоком, как стоят в виде.
+    if (!drag || (drag.whole && drag.tied)) return false;
+    m.fr = fr; m.fh = fr.getBoundingClientRect().height; m.drag = drag; m.l = l; m.d = 0;
+    // Под полоску времени текст не уходит: оттуда его уже не взять пальцем.
+    const low = Math.max(...(drag.whole ? ["ar", "tr"] : [who]).map((k) => fr.querySelector(`.txt [data-k="${k}"]`)?.closest(".pk-ln")?.getBoundingClientRect().bottom || 0));
+    m.max = Math.max(0, cr.querySelector(".cr-tl").getBoundingClientRect().top - low) / m.fh;
     fr.classList.add("moving");
     return true;
   }
-  function trMove(m, dy) {
-    m.d = dy / m.fh;
-    if (!m.raf) m.raf = requestAnimationFrame(() => { m.raf = 0; trPut(m); });
+  function pairMove(m, dy) {
+    m.d = Math.min(dy / m.fh, m.max);
+    if (!m.raf) m.raf = requestAnimationFrame(() => { m.raf = 0; pairPut(m); });
   }
-  function trPut(m) {
-    const r = m.drag.to(m.d), p = P(lookAt(m.pin).id);
-    if (r.y !== undefined) p.trY = r.y;
-    else if (r.home) { delete p.trUp; delete p.trGap; p.dy = r.dy; } else { p.trUp = r.up; p.trGap = r.gap; p.dy = r.dy; }
+  function pairPut(m) {
+    m.r = m.drag.to(m.d);
+    if (m.r.stuck && !m.stuck) H.tick?.();
+    m.stuck = m.r.stuck;
+    keepPut(m.l, m.r);
     paintText(m.pin); hlWord();
   }
-  function trEnd(m) {
-    if (m.raf) { cancelAnimationFrame(m.raf); trPut(m); }
+  // Сдвиг блока у вида уже в этих местах, у своих стилей он общий и остаётся как есть.
+  const keepPut = (l, r) => { if (!l.own && P(l.id).dy) P(l.id).dy = 0; A.setPut(l, { ar: r.ar, tr: r.tr, ...(r.near !== undefined ? { near: r.near } : {}), ...(r.pair ? { pair: r.pair } : {}) }); };
+  function pairEnd(m) {
+    if (m.raf) { cancelAnimationFrame(m.raf); m.raf = 0; pairPut(m); }
     m.fr.classList.remove("moving");
+    if (!m.r) return;
+    const l = m.l, p = P(l.id), box = () => ["ar", "tr"].map((k) => m.fr.querySelector(`.txt [data-k="${k}"]`)?.closest(".pk-ln")), was = box().map((e) => e?.getBoundingClientRect().top), k = scaleOf(m.fr);
+    const r = m.drag.end(m.r), up = r.pair === "above", tied = l.pv.tr.place !== "free" && r.pair;
+    const over = tied && (up === (l.pv.tr.place === "above") && !l.pv.tr.gap ? { trUp: undefined, trGap: undefined } : { trUp: up, trGap: 0 });
+    const home = tied && m.drag.home(r, l, { put: undefined, ...over });
+    if (home) {
+      // Снова пара, как в виде: блок по центру каждого текста.
+      A.setPut(l, null); delete p.trUp; delete p.trGap;
+      if (over.trUp !== undefined) Object.assign(p, over);
+      p.dy = home.dy;
+    } else keepPut(l, r);
+    paintText(m.pin); hlWord();
+    if (!calm) box().forEach((e, i) => { const d = e && was[i] != null ? (was[i] - e.getBoundingClientRect().top) / k : 0; if (Math.abs(d) > 1) e.animate([{ translate: `0 ${d.toFixed(1)}px` }, { translate: "0 0" }], { duration: 200, easing: "cubic-bezier(.2,.8,.2,1)" }); });
     if (S.plate === "text") plateKeep();
   }
   // ---------- перенос подписей пальцем и кнопкой ----------
@@ -918,7 +942,8 @@ export function mountScreen(A, H) {
   function layerEnd(m) {
     m.lay.classList.remove("lift");
     const f = m.fb, d = m.d;
-    if (!m.key || Math.abs(d) < f.height * 0.02) { m.lay.style.translate = m.base ? `0 ${m.base}px` : ""; return; }
+    // Подпись стоит точно там, где её отпустили (Mi 2026-12-26: «подписи, заголовки, QR-коды… должны настраиваться точно»).
+    if (!m.key || Math.abs(d) < 1) { m.lay.style.translate = m.base ? `0 ${m.base}px` : ""; return; }
     const top = m.r0.top + d, bottom = m.r0.bottom + d, cy = (top + bottom) / 2;
     const blk = m.fr.querySelector(".pk-pblock"), b = blk ? blk.getBoundingClientRect() : null, bc = b ? (b.top + b.bottom) / 2 : f.top + f.height / 2;
     let z = cy < bc ? "top" : "bottom";
@@ -1127,21 +1152,29 @@ export function mountScreen(A, H) {
       /** Сдвиг блока аята от места вида — тот же, что пальцем на карточке. */
       dy: () => p().dy || 0,
       setDy(v, whole) { p().dy = r4(whole ? v : clamp(v, Y.dyMin / Fh(), Y.dyMax / Fh())); },
-      /** Останется ли перевод этого стиля своим местом: рядом с аятом ролик снова ставит его вплотную. */
-      free: (style) => inFrame(() => A.measure({ ...pin._look, pv: pinPreview(style, fontInfo) }, smp).place === "free"),
-      /** Перенос перевода отдельно от аята: тот же счёт, что пальцем на карточке. */
-      trDrag() { const t = inFrame(() => A.trDrag(pin._look, smp)); return t && { ...t, to: (d) => inFrame(() => t.to(d)) }; },
-      /** Место перевода, выбранное на карточке, переходит в стиль: дальше его ведёт редактор. `flip` — главный слой стиля и
-       *  есть перевод, а слой перевода — аят. */
-      takeTr(style, flip) {
+      /** Аят («ar») или перевод («tr») ведут отдельно от другого: тот же счёт, что пальцем на карточке. `home` — стиль с парой при
+       *  аяте: где стоял бы блок (сдвиг `dy`), если он там же, где тексты сейчас. */
+      pairDrag(who) {
+        const t = inFrame(() => A.pairDrag(pin._look, smp, who));
+        return t && { ...t, to: (d, exact) => inFrame(() => t.to(d, exact)), end: (r) => inFrame(() => t.end(r)), still: () => inFrame(() => t.still()),
+          home: (r, style) => inFrame(() => t.home(r, { ...pin._look, pv: pinPreview(style, fontInfo) }, {})) };
+      },
+      /** Места текста, выбранные на карточке, переходят в стиль: дальше их ведёт редактор. `flip` — главный слой стиля и есть
+       *  перевод, а слой перевода — аят; `sid` — другой свой стиль, выбранный в редакторе. */
+      takeTr(style, flip, sid) {
         const f = p(), t = style.translation, free = t.place === "free";
-        const has = typeof f.trUp === "boolean" || typeof f.trGap === "number" || typeof f.trY === "number";
+        const l = sid ? { own: true, id: lookId, sid } : A.lookOf(lookId), put = A.putOf(l, f);
+        const has = typeof f.trUp === "boolean" || typeof f.trGap === "number" || typeof f.trY === "number" || !!put;
+        // Сдвиг текста у своих стилей общий (`dy`), карточка прибавит его к месту аята сама.
+        if (put) { A.placeStyle(style, { ...put, ar: put.ar - (f.dy || 0) }, flip); A.setPut(l, null); return true; }
         if (free && typeof f.trY === "number") (flip ? style : t).positionY = f.trY;
         if (!free && typeof f.trUp === "boolean") t.place = f.trUp !== !!flip ? "above" : "below";
         if (!free && typeof f.trGap === "number") t.gap = f.trGap;
         delete f.trUp; delete f.trGap; delete f.trY;
         return has;
       },
+      /** Свой стиль заменили тем, что в кадре редактора: места с его карточки больше не нужны. */
+      dropPut(sid) { A.setPut({ own: true, id: lookId, sid }, null); },
       /** Подпись, перенесённая на карточке, снова стоит, где велит стиль: её двигают в редакторе. */
       home(k) { const at = { ...p().at }; if (at[k]) { delete at[k]; p().at = at; } },
       /** Подписи сцены переносятся тем же жестом, что на карточке. */

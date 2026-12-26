@@ -35,6 +35,30 @@ test("счёт строк и размеров: страница и ролик с
   assert.ok(more > 0);
 });
 
+test("аят и перевод на своих местах (`placeApart`): страница и ролик ставят их одинаково, каждый там, где его поставили", () => {
+  const H = 1920, base = { H, arLine: 119, trLine: 45, usual: 20 };
+  let n = 0;
+  for (const ar of [0.3, 0.52, 0.9]) for (const tr of [0.15, 0.5, 0.56, 0.95]) for (const arN of [0, 1, 3]) for (const trN of [0, 1, 4]) for (const near of [undefined, -0.01, 0, 0.0104]) for (const pair of [undefined, "below", "above"]) for (const beside of [false, true]) {
+    const o = { ...base, ar: ar * H, tr: tr * H, arH: arN * 119, trH: trN * 45, beside, ...(near === undefined ? {} : { near: near * H }), ...(pair ? { pair } : {}) }, r = shared.placeApart(o);
+    assert.deepEqual(page.placeApart(o), r); n++;
+    if (o.arH && o.trH) assert.ok(r.ar <= H * 0.98 + 1 && r.tr <= H * 0.98 + 1, "не ниже кадра");
+  }
+  assert.ok(n > 1000);
+  for (const m of [shared, page]) {
+    const at = (o) => m.placeApart({ ...base, ar: 1000, tr: 1100, arH: 119, trH: 45, ...o });
+    // Далеко друг от друга, вплотную, над аятом: ровно там, где отпустили.
+    assert.deepEqual(at({ tr: 1300 }), { ar: 1000, tr: 1300, up: false });
+    assert.deepEqual(at({ tr: 1047, near: 2 }), { ar: 1000, tr: 1047, up: false });
+    assert.deepEqual(at({ tr: 890, near: -9 }), { ar: 1000, tr: 890, up: true });
+    // Длинный аят растёт вверх и отодвигает перевод, поставленный над ним; аят стоит.
+    assert.deepEqual(at({ tr: 870, near: 11, arH: 357 }), { ar: 1000, tr: 632, up: true });
+    // На магните перевод там, где аят, куда бы аят ни увели.
+    for (const ar of [600, 1000, 1500]) { assert.equal(at({ ar, pair: "below" }).tr, ar + 20 + 45); assert.equal(at({ ar, pair: "above" }).tr, ar - 119 - 20); }
+    // Перевод сейчас не звучит — аят на своём месте.
+    assert.equal(at({ trH: 0, near: 0 }).ar, 1000);
+  }
+});
+
 test("крупный перевод заглавными не выходит за кадр: блок по центру не выше 90 % кадра", () => {
   const tr = { px: 96, em: 0.62, k: 0.85, adv: [0.538, 0.61], sx: 100, sy: 100, sp: 0, upper: true }, main = { px: 112, em: 0.603, k: 1.06, adv: [0.358, 0.358], sx: 100, sy: 100, sp: 0 };
   for (const H of [1920, 1350, 1080]) for (const n of [2, 6, 12]) {
@@ -59,6 +83,9 @@ test("вид со стиля (`pinPreview`): копия страницы даё�
   styles.push(["std", quranStdCardStyle(FACTORY_QURAN_STYLE)], ["factory", FACTORY_QURAN_STYLE]);
   const g = QURAN_PIN_LOOKS.find((l) => l.id === "glass").style;
   styles.push(["moved", quranLookTr(g, { trUp: true, trGap: 0.12, trPx: 80, trCaps: true })]);
+  // Аят и перевод, поставленные порознь (Mi 2026-12-26): вплотную и на магните.
+  styles.push(["put", quranLookTr(g, { put: { ar: 0.5, tr: 0.55, near: 0.004 } })], ["pair", quranLookTr(g, { put: { ar: 0.5, tr: 0.4, pair: "above" } })]);
+  styles.push(["ruPair", TextStyleSchema.parse({ font: "Montserrat ExtraBold", positionY: 0.7, translation: { font: "Amiri Bold", place: "free", positionY: 0.3, near: 0.02, pair: "above" } })]);
   // Свои стили: главный слой русский (аят вторым слоем), перевод над строкой и своим местом, эффекты.
   styles.push(["ru", TextStyleSchema.parse({ font: "Rubik Bold", mainLang: "ru", sizePx: 80, positionY: 0.7 })]);
   styles.push(["ruFree", TextStyleSchema.parse({ font: "Montserrat ExtraBold", positionY: 0.7, fx: { rotate: 5, glow: 6, spacing: 3 }, translation: { font: "Amiri Bold", place: "free", positionY: 0.3, uppercase: true } })]);

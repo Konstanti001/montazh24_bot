@@ -12,14 +12,15 @@ import { pushBack } from "./backstack.js";
 import {
   AYAH, CARD_TEXT, LANG_NAMES, SCRIPT, TR_PLACES, TR_PLACE_Y,
   S, STD_ID, STD_NAME, clone, esc, fillStyle, standardStyle, fontOf, has, lineCss, lineTransform, lookStyle, paint, paintTitle, saved, titleLayer, trLayer,
-} from "./subsettings.js?v=20261225sign";
+} from "./subsettings.js?v=20261226pair";
 import {
   OUTLINE_PRESETS, TF_KEYS, TF_NEUTRAL, TRANSFORM_PRESETS,
   anchorOf, anchorPlace, pullRoom, scaleRoom, applyLookToLayer, dragHandle, formLabel, handleLabel, skewAxis, snapAngle, lineBox, presetAnim, transformIdOf, transformOf,
 } from "./stylelayers.js";
 
 const FORMATS = { "9:16": [1080, 1920], "4:5": [1080, 1350], "1:1": [1080, 1080], "16:9": [1920, 1080] };
-const SNAP_Y = [0.22, 0.5, 0.72, 0.86];
+/** Середина кадра ловит слой только в 2–3 px экрана от неё (Mi 2026-12-26: «другие слои должны настраиваться точно»). */
+const MID_X = 0.006;
 // top of the phone's own colour window, share of the screen height (iOS colour picker, Mi's screenshot 2026-12-12: 38%)
 const PICKER_TOP = 0.36;
 const SWATCHES = ["#FFFFFF", "#000000", "#FFE600", "#F0D79A", "#C5A059", "#FF4D4D", "#FF7AB6", "#2BF0A0", "#00B7FF", "#7C5CFF", "#111111", "#F3E9D2"];
@@ -102,7 +103,7 @@ function loadCss() {
   cssReady = new Promise((res) => {
     const link = document.createElement("link");
     link.rel = "stylesheet";
-    link.href = new URL("./fontstudio.css?v=20261225sign", import.meta.url).href;
+    link.href = new URL("./fontstudio.css?v=20261226pair", import.meta.url).href;
     link.onload = link.onerror = () => res();
     document.head.append(link);
   });
@@ -460,66 +461,79 @@ export async function openFontStudio(opts = {}) {
   /** The translation becomes a layer of its own, starting from where it is drawn now. */
   function trFree() {
     const t = s().translation;
-    if (t.place !== "free") {
-      t.positionX = s().positionX ?? 0.5;
-      if (SC) {
-        // Аят остаётся, где стоит: своё место строки считаются без сдвига блока (`dy`), он двигает только аят.
-        delete t.gap;
-        const y = { main: AT.main, tr: AT.tr }; y[flip() ? "tr" : "main"] -= SC.dy();
-        s().positionY = r4(clamp(y.main, 0.1, 0.95));
-        t.positionY = r4(clamp(y.tr, 0.1, 0.95));
-      } else t.positionY = r3(clamp(V.trY, 0.1, 0.95));
-      if (s().lineW !== undefined) t.lineW = s().lineW; // it leaves with the room it had
-      t.place = "free";
-    }
+    if (t.place === "free") return t;
+    const g = SC?.pairDrag("tr");
+    if (g) { putPair(g.still()); return t; }
+    t.positionX = s().positionX ?? 0.5;
+    t.positionY = r3(clamp(SC ? AT.tr : V.trY, 0.1, 0.95));
+    if (s().lineW !== undefined) t.lineW = s().lineW; // it leaves with the room it had
+    delete t.gap;
+    t.place = "free";
     return t;
   }
   /** Перевод стоит при аяте (под ним или над ним), а не своим местом. */
   const tied = () => s().translation.place !== "free";
-  /** Выбран перевод ролика, и он стоит при аяте. */
-  const tiedTr = () => !isTitle() && role(V.layer) === "tr" && tied();
-  /** Разошлись бы аят и перевод, если отпустить перевод на своё место там, где он стоит: иначе ролик сдвинул бы их снова. */
-  const freeFits = () => {
-    const was = cell.style, x = AT.tr;
-    cell.style = clone(was);
-    try { trFree(); return SC.free(cell.style); } finally { cell.style = was; AT.tr = x; }
-  };
+  /**
+   * Места аята и перевода в стиль (ответ `pairDrag` в quran/frame.js): каждый стоит сам, `near` и `pair` помнят, как близко
+   * их поставили. Свой стиль хранит место аята без общего сдвига своих стилей (`dy`), у готового вида этот сдвиг уходит в место.
+   */
+  function putPair(r) {
+    const st = s(), t = st.translation, fl = flip(), y = (v) => r4(clamp(v, 0.1, 0.95));
+    if (tied()) { t.positionX = st.positionX ?? 0.5; if (st.lineW !== undefined) t.lineW = st.lineW; else delete t.lineW; }
+    if (LK) SC.setDy(0, true);
+    const ar = y(r.ar - SC.dy()), tr = y(r.tr);
+    st.positionY = fl ? tr : ar; t.positionY = fl ? ar : tr;
+    t.place = "free";
+    for (const k of ["gap", "near", "pair"]) delete t[k];
+    if (r.near !== undefined) t.near = r.near;
+    if (r.pair) t.pair = (r.pair === "above") !== fl ? "above" : "below";
+  }
   /**
    * Свой стиль с текстом по центру держит середину блока в себе (`deco.centerY`): сдвиг кадра (`dy`) у своих стилей общий,
    * и перенос в одном двигал бы текст всех. У вида с окном в 4:5 и 1:1 середина всегда посередине кадра, там остаётся сдвиг.
    */
   const ownMid = () => { const d = s().deco || {}, [W, H] = FORMATS[V.fmt]; return !LK && shot.centered && (H / W >= 1.6 || !(d.barTop || d.barBottom || d.shade)); };
-  const setMid = (y) => { s().deco = { ...s().deco, centerY: r4(clamp(y, 0.2, 0.8)) }; };
-  /** Весь блок аята на d высоты кадра: у готового вида это сдвиг кадра, тот же, что пальцем на карточке. */
-  function shiftAyah(d) {
-    if (ownMid()) return setMid((s().deco.centerY ?? 0.5) + d);
-    if (LK || shot.centered) return SC.setDy(SC.dy() + d);
-    const o = !tied() && flip() ? s().translation : s();
-    o.positionY = r4(clamp(o.positionY + d, 0.1, 0.95));
+  /** Блок аята с переводом при нём: ответ `(dy) => …` ставит его, куда его сдвинули (сдвиг кадра от места вида, как на карточке). */
+  function blockAt() {
+    const o = !tied() && flip() ? s().translation : s(), y0 = o.positionY, dy0 = SC.dy(), mid0 = ownMid() ? s().deco.centerY ?? 0.5 : null, byDy = LK || shot.centered;
+    return (dy) => {
+      if (mid0 !== null) s().deco = { ...s().deco, centerY: r4(clamp(mid0 + dy - dy0, 0.2, 0.8)) };
+      else if (byDy) SC.setDy(dy, true);
+      else o.positionY = r4(clamp(y0 + dy - dy0, 0.1, 0.95));
+    };
   }
-  /** Перевод при аяте несут отдельно: `to(d)` ставит его, где он окажется после хода пальца d (аят стоит на месте). */
-  function trCarry() {
-    const g = SC.trDrag();
-    if (!g) return null;
-    const y0 = s().positionY, dy0 = SC.dy(), mid0 = ownMid() ? s().deco.centerY ?? 0.5 : null;
-    let was = 0;
-    return (d) => {
-      if (g.block) { shiftAyah(d - was); was = d; return; }
-      const r = g.to(d), t = s().translation;
-      t.place = r.up !== flip() ? "above" : "below";
-      if (r.gap) t.gap = r.gap; else delete t.gap;
-      if (mid0 !== null) setMid(mid0 + r.dy - dy0); else if (LK || shot.centered) SC.setDy(r.dy, true); else s().positionY = r4(clamp(y0 + r.dy - dy0, 0.1, 0.95));
-      return r;
+  /**
+   * Аят или перевод ролика ведут отдельно от другого (Mi 2026-12-26): `to(d)` ставит слой, куда пришёл палец (d — ход, доля
+   * высоты кадра; exact — без магнита), другой стоит на месте. Аят с переводом, который стоит при нём, едет с ним вместе.
+   */
+  function carry() {
+    const g = SC.pairDrag(role(V.layer) === "tr" ? "tr" : "ar"), block = g && blockAt();
+    let r = null;
+    return g && {
+      both: g.both,
+      to(d, exact) { r = g.to(d, exact); if (r.dy !== undefined) block(r.dy); else putPair(r); return r; },
+      /** Палец отпустили. */
+      end() {
+        if (!r || r.dy !== undefined) return;
+        r = g.end(r); putPair(r);
+        // Пара снова там, где её держит вид с блоком по центру: блок опять встаёт по центру каждого текста.
+        const st = s(), t = st.translation;
+        if (!r.pair || !st.deco?.center || (t.positionX ?? 0.5) !== (st.positionX ?? 0.5) || t.lineW !== st.lineW) return;
+        const was = clone(t);
+        t.place = t.pair;
+        for (const k of ["near", "pair"]) delete t[k];
+        if (r.pair === "above") t.gap = 0;
+        const h = g.home(r, st);
+        if (!h) { st.translation = was; return; }
+        draw(); blockAt()(h.dy);
+      },
     };
   }
   /** Низ строки выбранного слоя — на высоту y кадра. */
   function putY(y) {
-    if (!SC) { own().positionY = r3(y); return; }
-    const st = s();
-    if (isTitle()) { SC.home("head"); st.title.positionY = r4(clamp(y, 0.05, 0.95)); }
-    else if (tiedTr()) trCarry()?.(y - AT[V.layer]);
-    else if (role(V.layer) === "main") shiftAyah(y - AT[V.layer]);
-    else (flip() ? st : st.translation).positionY = r4(clamp(y, 0.1, 0.95));
+    if (!SC) own().positionY = r3(y);
+    else if (isTitle()) { SC.home("head"); s().title.positionY = r4(clamp(y, 0.05, 0.95)); }
+    else carry()?.to(y - AT[V.layer], true);
   }
   /** Размер букв выбранного слоя, каким он виден: длинный текст кадр уменьшает, и ручка размера тянет от видимого. */
   const sizeNow = () => {
@@ -561,8 +575,8 @@ export async function openFontStudio(opts = {}) {
    */
   function holdRow(row, top0, mid0, y0) {
     if (SC) {
-      // Блок по центру и перевод при аяте кадр ставит сам, у остальных слоёв место держится так же.
-      if (!isTitle() && (shot.centered || tiedTr())) return;
+      // Блок по центру и перевод, стоящий при аяте, кадр ставит сам, у остальных слоёв место держится так же.
+      if (!isTitle() && (shot.centered || (role(V.layer) === "tr" && (tied() || s().translation.pair)))) return;
       const h = blockOf().h, y = row === "top" ? top0 + h : row === "mid" ? mid0 + h / 2 : y0;
       if (Math.abs(y - AT[V.layer]) > 0.001) { putY(y); draw(); }
       return;
@@ -573,8 +587,8 @@ export async function openFontStudio(opts = {}) {
     if (y !== o.positionY) { o.positionY = y; draw(); }
   }
   /** Where the chosen layer keeps its place. */
-  // На сцене перевод, которому рядом с аятом тесно, остаётся в общей с ним комнате строк.
-  const own = () => (isTitle() ? s().title : isTr() ? (SC && tied() && !freeFits() ? s() : trFree()) : s());
+  // На сцене слой, у которого сейчас нет соседа, остаётся в общей с ним комнате строк.
+  const own = () => (isTitle() ? s().title : isTr() ? (SC && tied() && !SC.pairDrag("tr")?.both ? s() : trFree()) : s());
   /** The chosen layer is no longer its ready look. */
   const unlook = () => {
     if (isTitle()) s().title.styleId = "";
@@ -731,6 +745,7 @@ export async function openFontStudio(opts = {}) {
   /** The look as it stands becomes the own style `id` (a new one right after it was made, or one that is overwritten). */
   function nowOwn(style, id) {
     toOwn({ ...style, styleId: `my:${id}` }, true);
+    SC?.dropPut(id); // места с карточки заменённого стиля больше не его
     saved();
     if (SC) { fillPanes(); draw(); }
     q("saveName").blur();
@@ -996,7 +1011,7 @@ export async function openFontStudio(opts = {}) {
   };
   all("[data-an]").forEach((b) => (b.onclick = () => {
     const { w, h } = blockOf(), p = anchorPlace(Number(b.dataset.an), Math.max(w, minLine()), h);
-    if (SC && tiedTr()) trFree(); // место из сетки — своё место перевода
+    if (SC && !isTitle() && role(V.layer) === "tr" && SC.pairDrag("tr")?.both) trFree(); // место из сетки — своё место перевода
     const o = own(), a = raw();
     if (p.align === "center") delete a.align; else a.align = p.align;
     o.positionX = p.x; o.lineW = p.lineW;
@@ -1347,7 +1362,7 @@ export async function openFontStudio(opts = {}) {
     // The plate is the room of the lines, so its side is the margin itself.
     if (handle === "sideL" || handle === "sideR") handle = handle === "sideL" ? "edgeL" : "edgeR";
     G = { ...rowNow(), minW: handle === "edgeL" || handle === "edgeR" ? minLine() : 0.2, lo, hi, lw0: box.width / W, L: box.left / W, R: (box.left + box.width) / W, handle, x: pv.x, y: pv.y, size: sizeNow(), fx: { ...TF_NEUTRAL, ...fx() }, p0: p.map((x) => ({ ...x })), c: centre(), moved: false, axis: null };
-    if (SC && !handle && p.length === 1 && tiedTr()) G.carry = trCarry();
+    if (SC && !handle && p.length === 1 && !isTitle()) { G.put = carry(); const t = s().translation; G.two = { x: [s().positionX ?? 0.5, t.positionX ?? 0.5], w: [s().lineW, t.lineW] }; }
     if (p.length === 2) {
       G.d = Math.hypot(p[1].x - p[0].x, p[1].y - p[0].y) || 1;
       G.a = Math.atan2(p[1].y - p[0].y, p[1].x - p[0].x);
@@ -1373,43 +1388,40 @@ export async function openFontStudio(opts = {}) {
     q("mzR").classList.add("on");
   }
   /**
-   * Слой несут по кадру карточки. Перевод при аяте ходит вверх и вниз сам по себе (как пальцем на карточке), вбок уходит,
-   * когда ему хватает места, и дальше стоит своим местом. Аят несёт за собой весь блок; к задуманному месту он прилипает.
+   * Слой несут по кадру карточки: он идёт за пальцем точно и остаётся там, где его отпустили. Прилипают только аят и перевод
+   * друг к другу, слегка (Mi 2026-12-26). Заголовок сам по себе. Вбок аят и перевод уходят, когда палец явно повёл вбок,
+   * иначе, поднимая текст, его каждый раз сбивали бы с середины.
    */
   function moveOnScene(fx, fy, r) {
     const st = s(), t = st.translation;
-    if (G.carry) {
-      if (Math.abs(fx) * r.width < 24 || !freeFits()) {
-        const at = G.carry(fy);
-        guides(false, false);
-        if (at?.home && !G.home) tg?.HapticFeedback?.selectionChanged?.();
-        G.home = at?.home;
-        roomTip();
-        return;
-      }
-      G.carry = null; trFree();
+    if (isTitle()) putY(G.y + fy);
+    else {
+      const at = G.put?.to(fy);
+      if (at?.stuck && !G.stuck) tg?.HapticFeedback?.selectionChanged?.();
+      G.stuck = at?.stuck;
+      const slop = 12 / r.width;
+      if (!G.side && Math.abs(fx) < slop) { guides(false, false); roomTip(); return; }
+      G.side ||= Math.sign(fx) * slop;
+      fx -= G.side;
     }
-    const block = !isTitle() && role(V.layer) === "main", o = isTitle() ? st.title : isTr() && !tied() ? t : st;
-    let x = clamp(G.x + fx, G.lo, G.hi), y = G.y + fy;
-    const sv = Math.abs(x - 0.5) < 0.025;
+    let x = clamp(G.x + fx, G.lo, G.hi);
+    const sv = Math.abs(x - 0.5) < MID_X;
     if (sv) x = 0.5;
-    let sy;
-    if (block && (LK || shot.centered)) {
-      // Место вида: там, где сдвига нет.
-      const home = AT[V.layer] - SC.dy();
-      if (Math.abs(y - home) < 0.01) y = sy = home;
-    } else {
-      sy = SNAP_Y.find((v) => Math.abs(y - v) < 0.015);
-      if (sy !== undefined) y = sy;
-    }
-    if ((sv && !G.sv) || (sy !== undefined && !G.sy)) tg?.HapticFeedback?.selectionChanged?.();
-    G.sv = sv; G.sy = sy !== undefined;
-    guides(sv, sy !== undefined);
-    if (sy !== undefined) q("gh").style.top = `${sy * 100}%`;
-    putY(y);
+    if (sv && !G.sv) tg?.HapticFeedback?.selectionChanged?.();
+    G.sv = sv;
+    guides(sv, false);
     x = r3(x);
-    if (x !== r3(G.x) || o.lineW !== undefined) o.lineW = r3(clamp(Math.min(G.lw0, 2 * x, 2 * (1 - x)), 0.2, 1));
-    if (x !== r3(G.x) || o.positionX !== undefined) o.positionX = x;
+    const o = isTitle() ? st.title : isTr() && !tied() ? t : st;
+    const side = (o, x, x0, w0, lw) => {
+      if (x !== r3(x0) || lw !== undefined) o.lineW = r3(clamp(Math.min(w0, 2 * x, 2 * (1 - x)), 0.2, 1));
+      if (x !== r3(x0) || o.positionX !== undefined) o.positionX = x;
+    };
+    side(o, x, G.x, G.lw0, o.lineW);
+    // Пара едет за аятом и вбок.
+    if (t.pair && role(V.layer) === "main") {
+      const k = o === t ? 0 : 1, x2 = r3(clamp(G.two.x[k] + x - G.x, 0.1, 0.9));
+      side(k ? t : st, x2, G.two.x[k], G.two.w[k] ?? G.lw0, G.two.w[k]);
+    }
     roomTip();
   }
   function moveGesture() {
@@ -1447,15 +1459,11 @@ export async function openFontStudio(opts = {}) {
       G.moved = true;
       if (SC) { moveOnScene(dx / r.width, dy / r.height, r); draw(); return; }
       let x = clamp(G.x + dx / r.width, G.lo, G.hi);
-      let y = clamp(G.y + dy / r.height, isTitle() ? 0.05 : 0.1, 0.95);
-      const sv = Math.abs(x - 0.5) < 0.025;
+      const y = clamp(G.y + dy / r.height, isTitle() ? 0.05 : 0.1, 0.95);
+      const sv = Math.abs(x - 0.5) < MID_X, o = own();
       if (sv) x = 0.5;
-      const sy = SNAP_Y.find((v) => Math.abs(y - v) < 0.015);
-      if (sy !== undefined) y = sy;
-      const o = own();
-      if ((sv && o.positionX !== 0.5) || (sy !== undefined && o.positionY !== sy)) tg?.HapticFeedback?.selectionChanged?.();
-      guides(sv, sy !== undefined);
-      if (sy !== undefined) q("gh").style.top = `${sy * 100}%`;
+      if (sv && o.positionX !== 0.5) tg?.HapticFeedback?.selectionChanged?.();
+      guides(sv, false);
       o.positionX = r3(x);
       o.positionY = r3(y);
       if (o.positionX !== G.x || o.lineW !== undefined) o.lineW = r3(clamp(Math.min(G.lw0, 2 * x, 2 * (1 - x)), 0.2, 1));
@@ -1535,7 +1543,7 @@ export async function openFontStudio(opts = {}) {
     if (moveRaf && ptrs.has(e.pointerId)) { cancelAnimationFrame(moveRaf); moveRaf = 0; moveGesture(); }
     if (!ptrs.delete(e.pointerId)) return;
     if (ptrs.size) return startGesture(null);
-    const moved = G?.moved;
+    const moved = G?.moved, put = moved && G.put;
     G = null;
     guides(false, false);
     tip("");
@@ -1543,8 +1551,15 @@ export async function openFontStudio(opts = {}) {
     for (const z of [q("mzL"), q("mzR")]) z.classList.remove("on", "hot");
     if (!moved) return;
     haptic("soft");
+    const was = put && { ...AT };
+    put?.end();
     // Moving, resizing and bending keep the chosen ready look.
     changed({ refill: true, look: false });
+    if (put && !matchMedia("(prefers-reduced-motion: reduce)").matches) for (const id of ["main", "tr"]) {
+      // Отпустили буквами на буквах: слой встаёт рядом плавно.
+      const d = (was[id] - AT[id]) * stage.getBoundingClientRect().height;
+      if (Math.abs(d) > 1) q(id === "tr" ? "trSel" : "sel").animate([{ translate: `0 ${d.toFixed(1)}px` }, { translate: "0 0" }], { duration: 200, easing: "cubic-bezier(.2,.8,.2,1)" });
+    }
     layAgain();
     fitStage();
   };
@@ -1665,6 +1680,7 @@ export async function openFontStudio(opts = {}) {
         }
         // pick it: it becomes the look of every new video (both layers and their places), and can be changed right here
         toOwn({ ...fillStyle(m.style), styleId: `my:${m.id}` });
+        SC?.takeTr(s(), flip(), m.id);
         tg?.HapticFeedback?.selectionChanged?.();
         saved();
         fillPanes();
@@ -1926,7 +1942,7 @@ export async function openFontStudio(opts = {}) {
         const dx = p[0].x - g.p0[0].x, dy = p[0].y - g.p0[0].y;
         if (!g.moved && Math.hypot(dx, dy) < 5) return;
         let x = clamp((g.b.x + g.b.w / 2 + dx / k) / W, 0, 1), y = clamp((g.b.y + g.b.h / 2 + dy / k) / H, 0, 1);
-        const sv = Math.abs(x - 0.5) < 0.025;
+        const sv = Math.abs(x - 0.5) < MID_X;
         if (sv) x = 0.5;
         guides(sv, false);
         LG.x = r3(x); LG.y = r3(y);
@@ -2240,8 +2256,9 @@ export async function openFontStudio(opts = {}) {
   q("arFont").onchange = () => { s().arabicFont = q("arFont").value; changed(); };
   q("trPlace").onchange = () => {
     const t = s().translation, place = q("trPlace").value;
-    if (place === "free") trFree(); else { t.place = place; delete t.gap; }
     setLayerOn("tr", true);
+    if (SC) draw();
+    if (place === "free") trFree(); else { t.place = place; for (const k of ["gap", "near", "pair"]) delete t[k]; }
     changed({ refill: true, look: false });
   };
   // Alignment and the width of the room of the lines: only the chosen layer.
