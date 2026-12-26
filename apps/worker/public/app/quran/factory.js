@@ -116,6 +116,7 @@ export async function openFactory({ id, tpl, post, page, prefs }) {
     page.setPost({ rows: rowsOf(p), text: p.text, picked, name: once && !pick ? cycle.name : `${cycle.name} №${p.n}`, tafsir: !plain(p) });
   }
   function paintDock() {
+    paintEmpty();
     if (!dock) return;
     const app = $("app");
     app.classList.toggle("fz-locked", locked);
@@ -123,8 +124,7 @@ export async function openFactory({ id, tpl, post, page, prefs }) {
     $("fzLock").setAttribute("aria-label", locked ? "Замочек закрыт. Открыть настройки шаблона" : "Замочек открыт. Закрыть настройки");
     $("fzLock").setAttribute("aria-pressed", String(!locked));
     const p = cur, st = p ? p.state : "";
-    const note = !p ? (pick ? "Здесь пусто. Откройте «Библиотеку тафсиров» и нажмите «В ролик» у нужного места" : once ? (cycle.counts.ready ? "Ролик смонтирован и придёт в чат бота" : "Ролик готовится. Он появится здесь через несколько минут") : cycle.status === "done" ? "Аяты треда закончились, все посты проверены" : cycle.counts.preparing || cycle.status === "active" ? "Посты готовятся. Первый появится через несколько минут" : "Тред на паузе: новые посты не готовятся")
-      : st === "preparing" ? (read ? "Готовлю пост. Обычно это минута-две" : "ИИ собирает текст из книг. Обычно это несколько минут") : st === "failed" ? p.error || "Пост не получился" : "";
+    const note = !p ? "" : st === "preparing" ? (read ? "Готовлю пост. Обычно это минута-две" : "ИИ собирает текст из книг. Обычно это несколько минут") : st === "failed" ? p.error || "Пост не получился" : "";
     dock.querySelector(".fz-note").textContent = note;
     dock.querySelector(".fz-note").classList.toggle("hidden", !note || !locked);
     const ready = !!p && (st === "review" || st === "voiced");
@@ -141,6 +141,31 @@ export async function openFactory({ id, tpl, post, page, prefs }) {
     // Подписи под карточками: номер поста, аяты и что с ним сейчас.
     for (const pin of document.querySelectorAll("#deck .ph")) { const x = postOf(pin.dataset.id), n = pin.querySelector(".pk-pn"); if (x && n && n.textContent !== titleOf(x)) n.textContent = titleOf(x); }
     page.screen()?.sumPaint();
+  }
+  /**
+   * В ленте пусто (Mi 2026-12-26: «Открывается Аль-Фатиха. И чё это вообще?»): вместо чужих аятов, которые страница ставит,
+   * когда ей ничего не выбрали, — почему пусто и куда идти. Экран под словами остаётся на своём месте: пост подошёл — он готов.
+   */
+  const whyEmpty = () => (pick ? "Откройте «Библиотеку тафсиров» и нажмите «В ролик» у нужного места."
+    : once ? (cycle.counts.ready ? "Ролик смонтирован и придёт в чат бота." : "Ролик готовится. Он появится здесь через несколько минут.")
+      : cycle.auto ? "Этот тред собирает ролики сам. Смотрите их на его странице, в шаге «Автомонтаж»."
+        : cycle.status === "done" ? "Аяты треда закончились, все посты проверены." : cycle.counts.preparing || cycle.status === "active" ? "Посты готовятся. Первый появится через несколько минут." : "Тред на паузе: новые посты не готовятся.");
+  function paintEmpty() {
+    const app = $("app"), none = !tpl && !cur;
+    app.classList.toggle("fz-empty", none);
+    let box = $("fzNone");
+    if (!none) return void box?.remove();
+    if (!box) {
+      box = document.createElement("div"); box.id = "fzNone"; box.className = "fz-none"; box.setAttribute("role", "status");
+      box.innerHTML = `<b></b><p></p><button type="button" class="make"><span></span></button>`;
+      app.append(box);
+    }
+    box.querySelector("b").textContent = pick || cycle.auto ? "Здесь пусто" : "Постов пока нет";
+    box.querySelector("p").textContent = whyEmpty();
+    // У треда с «Автомонтажом» кнопка ведёт сразу к раскрытому списку его роликов.
+    const reels = cycle.auto && cycle.counts.ready + cycle.counts.out > 0;
+    box.querySelector("button span").textContent = reels ? "Показать ролики" : pick ? "Назад" : once ? "К ролику" : "К треду";
+    box.querySelector("button").onclick = () => (reels ? page.goPage(`/app/factory/?cycle=${encodeURIComponent(id)}&reels=1`) : home());
   }
   function buildDock() {
     const app = $("app");
@@ -659,6 +684,8 @@ export async function openFactory({ id, tpl, post, page, prefs }) {
     try { await saveTemplate(page.prefs(), false, true); if (pick) page.goPage(`/app/quran/?cycle=${encodeURIComponent(id)}${post ? `&post=${encodeURIComponent(post)}` : ""}`); else home(); } catch (e) { approving = false; page.toast(e.message || "Не получилось сохранить вид"); }
   }
 
+  // Пустая лента видна сразу, до того как соберётся экран: чужие аяты не мелькают.
+  if (!first) paintEmpty();
   return {
     tpl,
     /** С чем открыть страницу: шаблон цикла (у нового цикла — нынешний выбор раздела) и то, что нужно посту. */

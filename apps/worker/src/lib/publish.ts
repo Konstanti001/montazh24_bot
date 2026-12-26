@@ -323,11 +323,14 @@ export function postTexts(projectTitle: string | null, quran: PostText | null, p
 const DESCRIPTION_MAX: Record<Platform, number> = { youtube: 5000, pinterest: 800, instagram: 2090, telegram: 900 };
 /** A caption where the platform has one text instead of a title and a description. */
 export const captionOf = (t: PostText) => { const text = underTitle(t); return text ? `${t.title}\n\n${text}` : t.title; };
-/** A post on every platform as the app shows it before it goes out: `post` gives the reel's words with the platform's links. */
-export async function postPreviews(env: Env, userId: number, post: (src: LinkSource) => PostText | null): Promise<{ id: Platform; title: string; html: string }[]> {
+/**
+ * A post on every platform as the app shows it before it goes out: `post` gives the reel's words with the platform's links,
+ * `own` is what the owner has written for this very reel.
+ */
+export async function postPreviews(env: Env, userId: number, post: (src: LinkSource) => PostText | null, own: Pick<PostOwn, "title" | "description" | "short"> = {}): Promise<{ id: Platform; title: string; html: string }[]> {
   const channel = (await listAccounts(env, userId)).find((a) => a.platform === "telegram" && !a.error)?.handle ?? null;
   return PLATFORMS.map((id) => {
-    const t = postTexts(null, post(PLATFORM_LINKS[id]), id, { channel, short: true });
+    const t = postTexts(null, post(PLATFORM_LINKS[id]), id, { short: true, ...own, channel });
     // Telegram and Instagram have one text, the title is its first line.
     const text = id === "telegram" || id === "instagram" ? underTitle(t) : t.description;
     return { id, title: t.title, html: id === "telegram" ? wordLinks(escapeHtml(text)) : escapeHtml(text) };

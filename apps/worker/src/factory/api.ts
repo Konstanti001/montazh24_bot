@@ -18,6 +18,7 @@ import { postFromLibrary } from "./library-post.ts";
 import { loadPool, poolKey } from "./pool.ts";
 import { hasPostTexts, postTextsView, savePostTexts, topicPosts } from "./post-text.ts";
 import { askTafsir, commentsView, pickTafsir, saveOwnTafsir, saveTafsir, tafsirBrief, tafsirView, takeReady, topicOfThread } from "./tafsir.ts";
+import { reelPosts, stillBuilding, threadReels } from "./reels.ts";
 import { dropTrial, remakeTrial, sendTrial, seriesOn, trialView } from "./trial.ts";
 import { keepSize, openSize, savedSize, sizeKeys } from "./sizes.ts";
 import { copyThread, listenVoice, saveVoice, voiceOfLook, voiceOn, voiceView } from "./voice.ts";
@@ -65,7 +66,9 @@ async function cycleView(env: Env, c: Cycle, full = true) {
     ...(topics && full ? { tafsir: await tafsirBrief(env, c, topics.shown) } : {}),
     // «Пробный ролик»: тред ещё не запущен, здесь — где сейчас его единственный ролик, его ссылки и куда его можно отправить.
     ...(c.settings.trial ? { trial: await trialView(env, c, full) } : {}),
-    counts: { check: sum(["review", "voiced"]) - wait, wait, preparing: counts.preparing ?? 0, failed: counts.failed ?? 0, ready: sum(["rendering", "ready"]), out: counts.published ?? 0, skipped: counts.skipped ?? 0 },
+    counts: { check: sum(["review", "voiced"]) - wait, wait, preparing: counts.preparing ?? 0, failed: counts.failed ?? 0, ready: sum(["rendering", "ready"]), out: counts.published ?? 0, skipped: counts.skipped ?? 0,
+      // Of the `ready` ones: the reel is in the queue, its build still goes on.
+      ...(full ? { making: await stillBuilding(env, c) } : {}) },
   };
 }
 /** «Коран по темам» (Mi 2026-12-24): which surahs the thread goes through, how many topics it has, how many are still ahead and which come next. */
@@ -238,6 +241,15 @@ factory.get("/cycles/:id/trial", async (c) => {
   if (!cy?.settings.trial) return c.json({ error: "not_found" }, 404);
   const { step, progress } = await trialView(c.env, cy);
   return c.json({ step, progress });
+});
+/** «Автомонтаж» on the page of the thread (Mi 2026-12-26): the reels it has built, and one of them with its post on every platform. */
+factory.get("/cycles/:id/reels", async (c) => {
+  const cy = await getCycle(c.env, c.req.param("id"), c.get("user").id);
+  return cy ? c.json({ reels: await threadReels(c.env, cy) }) : c.json({ error: "not_found" }, 404);
+});
+factory.get("/cycles/:id/reels/:job", async (c) => {
+  const cy = await getCycle(c.env, c.req.param("id"), c.get("user").id), posts = cy && await reelPosts(c.env, cy, c.req.param("job"));
+  return posts ? c.json({ posts }) : c.json({ error: "not_found" }, 404);
 });
 /** Goes on after the answer. Without a context (tests) it goes on by itself. */
 function behind(c: { executionCtx: { waitUntil(p: Promise<unknown>): void } }, work: Promise<unknown>) {
