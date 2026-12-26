@@ -7,7 +7,8 @@
 // Стоки (Pixabay, Pexels) из сессии закрыты: с STAND_STOCK=1 их ответы подделаны, на каждом кадре написано, что искали и какой
 // он по счёту, поэтому видно, какие кадры и под каким аятом встали. Там же семь фото в «Свои фото и видео».
 // STAND_THREAD=1 — идущий тред «Коран по темам» (/app/factory/?cycle=standth): четыре ролика собраны сами, один ещё
-// собирается, подключены YouTube и Telegram. Ролики — градиенты (нужен ffmpeg); там же работают «Публикации».
+// собирается, подключены YouTube и Telegram. Ролики — градиенты (нужен ffmpeg); там же работают «Публикации». Рядом ещё три
+// треда с тем же названием: standpause на паузе, standmade тестовый с готовым пробным, standnew тестовый, только что созданный.
 // STAND_STOCK_MS=800 — картинки стоков приходят через столько мс: видно, не моргает ли телефон, пока они грузятся.
 import http from "node:http";
 import fs from "node:fs";
@@ -417,6 +418,18 @@ if (process.env.STAND_THREAD) {
     await enqueue(env as never, USER, job, { lane: id, ord: n, postId: `tp${n}`, hold: state === "hold" || state === "build" });
     if (state === "out") db.prepare(`UPDATE publish_queue SET status = 'out', slot_at = ? WHERE job_id = ?`).run(now - 864e5, job);
   }
+  // Ещё три треда с тем же названием (Mi 2026-12-26: «четыре темы появилось, и какую я сейчас создал, фиг его знает»): на паузе;
+  // тестовый, пробный готов; тестовый, созданный только что.
+  const more = (key: string, status: string, over: object, look: boolean, made: number, cursor: string) => db.prepare(`INSERT INTO factory_cycles (id, user_id, name, settings, status, template, cursor, created_at, updated_at) VALUES (?, ?, 'Коран по темам', ?, ?, ?, ?, ?, ?)`)
+    .run(key, USER, JSON.stringify({ ...settings, ...over }), status, look ? JSON.stringify({ ...prefs, render: { reciter: "ar.husary", format: "9:16" } }) : null, cursor, made, made);
+  db.prepare(`UPDATE factory_cycles SET created_at = ? WHERE id = ?`).run(now - 4 * 864e5, id);
+  more("standpause", "paused", { start: { surah: 58, ayah: 1 }, end: { surah: 66, ayah: 12 } }, true, now - 864e5, "58:1");
+  more("standmade", "active", { trial: true }, true, now - 3 * 36e5, "78:6");
+  more("standnew", "draft", { trial: true, start: { surah: 67, ayah: 1 }, end: { surah: 77, ayah: 50 } }, false, now, "67:1");
+  db.prepare(`INSERT INTO factory_posts (id, cycle_id, user_id, n, surah, ayah_from, ayah_to, state, content, created_at, updated_at) VALUES ('tptry', 'standmade', ?, 1, 78, 1, 5, 'ready', ?, ?, ?)`).run(USER, JSON.stringify({ theme: { title: "Спор о великой вести" } }), now, now);
+  db.prepare(`INSERT INTO projects (id, user_id, source_key, title, created_at) VALUES ('prtry', ?, 'k', 'Коран по темам', ?)`).run(USER, now);
+  db.prepare(`INSERT INTO jobs (id, project_id, user_id, chat_id, status, brandbook, text_spec, paid_with, output_key, output_bytes, duration_sec, created_at, updated_at) SELECT 'thtry', 'prtry', user_id, chat_id, status, brandbook, text_spec, paid_with, output_key, output_bytes, duration_sec, ?, ? FROM jobs WHERE id = 'th1'`).run(now, now);
+  db.prepare(`INSERT INTO publications (id, user_id, job_id, chat_id, platform, status, privacy, trial, created_at, updated_at) VALUES ('pbtry', ?, 'thtry', ?, 'youtube', 'draft', 'unlisted', 'standmade', ?, ?)`).run(USER, USER, now, now);
 }
 
 const api = new Hono<any>();

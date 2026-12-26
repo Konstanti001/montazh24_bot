@@ -34,7 +34,7 @@ export function reelsPart(id, { api, when, leave, info }) {
 
   const state = (r) => (r.state === "build" ? "собирается" : r.state === "hold" ? "ждёт вашего «да»"
     : r.state === "out" ? `вышел${r.at ? ` ${when(r.at)}` : ""}` : info().auto && r.at ? `одобрен, выйдет ${when(r.at)}` : "одобрен, расписание выключено");
-  const no = (r) => (r.n ? `№${r.n}\u00a0· ` : "");
+  const no = (r) => (r.n ? `<span class="no">№${r.n}</span> ` : "");
   const row = (r, i) => `<button type="button" class="reel" data-i="${i}">${thumbBox({ jobId: r.job, format: r.format, url: r.url })}<span class="rb"><span class="rt">${no(r)}${name(r.name || r.place)}</span>`
     + `<small>${[r.name ? name(r.place) : "", long(r.sec)].filter(Boolean).join("\u00a0· ")}</small><small class="go ${r.state}">${esc(state(r))}</small></span></button>`;
   const todo = () => { const n = info().todo; return n ? `<a class="li" href="/app/quran/?cycle=${esc(id)}"><span class="nm">${n} ${plural(n, "пост ждёт", "поста ждут", "постов ждут")} вас<small>бот не собрал ролик сам, откройте ленту</small></span><i class="chev"></i></a>` : ""; };

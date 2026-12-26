@@ -53,13 +53,13 @@ async function cycleView(env: Env, c: Cycle, full = true) {
   // «Автомонтаж»: пост чтения, который тред соберёт сам, владельца не ждёт — он «в сборке», а не «на проверке».
   const wait = autoOn(c.settings) && c.status !== "paused" && templateRender(c) ? await autoWaiting(env, c.id) : 0;
   return {
-    id: c.id, name: c.name, about: c.about, status: c.status, settings: c.settings, hasTemplate: !!c.template, books: cycleBooks(c.settings),
+    id: c.id, name: c.name, about: c.about, status: c.status, createdAt: c.createdAt, settings: c.settings, hasTemplate: !!c.template, books: cycleBooks(c.settings),
     next: c.cursor ? `${c.cursor.surah}:${c.cursor.ayah}` : null, reserve: cycleReserve(c.settings),
     // Кто читает: чтец вида (шаблона), до первого одобрения вида — выбранный при создании треда.
     reciter: typeof c.template?.reciter === "string" ? c.template.reciter : c.settings.reciter,
     // «Автомонтаж»: включён ли, и есть ли у вида всё для сборки (нет — вид надо открыть и одобрить ещё раз).
     auto: autoOn(c.settings), autoReady: Boolean(templateRender(c)), autoError: autoOn(c.settings) ? await autoError(env, c.id) : null,
-    // `canTrial`: «Пробный ролик» в настройках треда можно выбрать, пока ни один ролик серии не одобрен и не вышел.
+    // `canTrial`: «Тестовый режим» на странице треда можно включить, пока ни один ролик серии не одобрен и не вышел.
     // `meaning`: «Автоподбор фото» в настройках треда и «Подбор кадров по смыслу» в «Фоне» его вида, одна настройка.
     ...(topics ? { topics, meaning: meaningOn(c), canTrial: c.settings.trial || c.status === "draft" || !(await seriesOn(env, c)) } : {}),
     // «Тафсир»: what stands under the next reel, for the folded row of the settings.

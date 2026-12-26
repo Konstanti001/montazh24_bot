@@ -14,7 +14,6 @@
 .pb .day { padding: 20px 4px 6px; font-size: 17px; font-weight: 600; }
 .pb .reel .to { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: auto; padding-top: 4px; min-height: 24px; font-size: 13px; }
 .pb .reel .tm { flex: none; font-size: 17px; font-variant-numeric: tabular-nums; color: var(--accent-light); }
-.pb .reel .tm.plan { color: var(--hint); }
 .pb .tag { flex: none; padding: 2px 7px; border-radius: 6px; font-size: 12px; font-weight: 600; line-height: 16px; background: rgba(47, 179, 106, .18); color: #6FD79B; }
 .pb .tag.no { background: rgba(233, 161, 91, .16); color: #E9A15B; }
 /* Карточка ролика (.reel, .pb-th) — в factory/cycles.css: она же стоит на странице треда. */
@@ -23,13 +22,15 @@
 .pb .st::after { content: ""; position: absolute; right: -3px; bottom: -3px; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--card); background: #2fb36a; }
 .pb .st.error::after { background: #FF5A4F; }
 .pb .st.uploading::after, .pb .st.queued::after { background: var(--accent); }
-.pb .reelrow { position: relative; display: flex; align-items: center; }
-.pb .reelrow .reel { flex: 1; min-width: 0; padding-right: 8px; }
+/* Кнопка стоит в нижней строке карточки, у значков площадок: теме, суре и аятам остаётся вся ширина (Mi 2026-12-26). */
+.pb .reelrow { position: relative; }
+.pb .reelrow .to { min-height: 38px; padding: 6px 112px 0 0; }
+.pb .reelrow .tag { flex: 0 1 auto; }
 .pb .reelrow + .reelrow::before { content: ""; position: absolute; top: 0; left: 72px; right: 0; height: .5px; background: rgba(255, 255, 255, .1); }
 .pb button.pill { flex: none; min-height: 32px; padding: 0 14px; border-radius: 16px; background: rgba(118, 118, 128, .24); color: var(--text); font-size: 15px; font-weight: 600; position: relative; }
 .pb button.pill::before { content: ""; position: absolute; inset: -6px 0; }
 .pb button.pill.gold { background: var(--accent); color: var(--accent-text); }
-.pb .reelrow .pill { margin-right: 14px; }
+.pb .reelrow .pill { position: absolute; right: 14px; bottom: 12px; }
 .pb-scroll textarea { background: var(--bg); min-height: 120px; font-size: 16px; }
 .pb .top { display: flex; gap: 14px; padding: 4px 0 0; }
 .pb .top .pb-th { width: 90px; height: 160px; border-radius: 10px; padding: 0; }

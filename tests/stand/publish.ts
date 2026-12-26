@@ -78,10 +78,18 @@ if (mode !== "пусто") {
   await enqueue(env, USER, reel("x", { sec: 212 }), { lane: "cy", ord: 6, postId: post(6), title: "День различения · Ан-Наба 17–30" });
   await enqueue(env, USER, reel("Что значит «тяжёлое слово»"));
   // «Проверка перед выходом» (Mi 2026-12-23): тред чтения собрал ролики сам, они ждут «да» владельца.
-  await putLane(env, USER, "rd", { name: "Чтение Корана: джуз 30", times: ["09:00"], tz: 180 });
-  await enqueue(env, USER, reel("Ан-Наба 1–16"), { lane: "rd", ord: 1, hold: true });
-  await enqueue(env, USER, reel("Ан-Наба 17–30"), { lane: "rd", ord: 2, hold: true });
-  await enqueue(env, USER, reel("Ан-Наба 31–40", { status: "rendering" }), { lane: "rd", ord: 3, hold: true });
+  await putLane(env, USER, "rd", { name: "Коран по темам", times: ["12:00"], tz: 180 });
+  db.prepare(`INSERT INTO factory_cycles (id, user_id, name, status, settings, created_at, updated_at) VALUES ('rd', ?, 'Коран по темам', 'active', '{"read":true,"auto":true,"cut":"topics"}', 0, 0)`).run(USER);
+  // Ролики треда собирались вразнобой: в списках они всё равно стоят по номерам (Mi 2026-12-26).
+  const topic = async (n: number, from: number, to: number, o: { status?: string; out?: boolean } = {}) => {
+    const job = reel(`Коран 78:${from}–${to}`, { sec: 20 + 7 * n, status: o.status });
+    db.prepare(`UPDATE jobs SET text_spec = ? WHERE id = ?`).run(JSON.stringify({ quran: { reciter: "ar.alafasy", ranges: [{ surah: 78, from, to }], ayahs: Array.from({ length: to - from + 1 }, (_, i) => ({ key: `78:${from + i}`, n: 5672 + from + i, ar: "x", tr: "" })) } }), job);
+    db.prepare(`INSERT INTO factory_posts (id, cycle_id, user_id, n, surah, ayah_from, ayah_to, state, created_at, updated_at) VALUES (?, 'rd', ?, ?, 78, ?, ?, 'ready', ?, ?)`).run(`rd${n}`, USER, n, from, to, now, now);
+    const id = await enqueue(env, USER, job, { lane: "rd", ord: n, postId: `rd${n}`, hold: true });
+    if (o.out) db.prepare(`UPDATE publish_queue SET status = 'removed' WHERE id = ?`).run(id);
+  };
+  await topic(5, 31, 36); await topic(4, 21, 30); await topic(6, 37, 40, { status: "rendering" });
+  await topic(3, 17, 20, { out: true }); await topic(2, 6, 16, { out: true });
   reel("Терпение Айюба, мир ему");
   // Коран-ролик с тафсиром: подпись собирает сам бот (`quranPost`).
   db.prepare(`UPDATE jobs SET text_spec = ? WHERE id = ?`).run(JSON.stringify({ quran: {

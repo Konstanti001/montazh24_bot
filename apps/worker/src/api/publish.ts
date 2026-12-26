@@ -12,7 +12,7 @@ import {
   accessToken, APPS, canEdit, connectLink, createBoard, disconnect, getAccount, listAccounts, listBoards, markReauth, PLATFORM_NAMES, PLATFORMS, platformReady,
   postPreviews, publishEnabled, PublishError, saveAccount, type Platform, type PublicationRow,
 } from "../lib/publish.ts";
-import { JOB_POST, quranPost, reelReciter } from "../lib/publish-caption.ts";
+import { JOB_POST, QUEUED, quranPost, reelCard, reelReciter, type ReelJob } from "../lib/publish-caption.ts";
 import { cleanSite, cleanTemplate, defaultTemplate, loadTemplate, SAMPLE_REEL, saveTemplate, templateOf, TITLE_MAX, type PostTemplate } from "../lib/publish-template.ts";
 import { presign } from "../lib/r2.ts";
 
@@ -44,23 +44,21 @@ function reelFacts(r: { duration_sec: number | null; format: string | null; outp
   return { sec: r.duration_sec, format: r.format ?? "9:16", short: isShorts(r.duration_sec, r.format), issues };
 }
 
-interface JobBits { job_id: string; duration_sec: number | null; output_bytes: number | null; output_key: string | null; text_spec: string | null; format: string | null; project_title: string | null; made?: number; reciter_now?: string | null; thread_now?: string | null }
+interface JobBits { job_id: string; duration_sec: number | null; output_bytes: number | null; output_key: string | null; text_spec: string | null; format: string | null; project_title: string | null; made?: number; lane?: string | null; ord?: number | null; post_id?: string | null; reciter_now?: string | null; thread_now?: string | null }
 
 async function view(env: Env, uid: number) {
   const items = await syncQueue(env, uid);
-  const [accounts, lanes, auto, posts, ready, out, removed, { tpl, shown: template }, renames] = await Promise.all([
-    listAccounts(env, uid), lanesOf(env, uid), isAuto(env, uid), postNumbers(env, uid), readyReels(env, uid), outReels(env, uid), removedCount(env, uid),
+  const [accounts, lanes, auto, building, ready, out, removed, { tpl, shown: template }, renames] = await Promise.all([
+    listAccounts(env, uid), lanesOf(env, uid), isAuto(env, uid), buildingThreads(env, uid), readyReels(env, uid), outReels(env, uid), removedCount(env, uid),
     loadTemplate(env, uid), renamesOf(env, uid),
   ]);
-  const own = ownLane(uid);
-  const laneName = (id: string, postId: string | null) => {
-    const n = postId ? posts.get(postId) : undefined;
-    return id === own ? "Разовый ролик" : `${lanes.get(id)?.name || "Тред"}${n ? ` · №${n}` : ""}`;
-  };
+  const own = ownLane(uid), { no, laneName } = naming(uid, lanes);
   const queue = await Promise.all(items.map(async (q) => {
     const t = itemTexts(q, tpl);
     return {
-      id: q.id, jobId: q.job_id, title: t.title, text: t.description, from: laneName(q.lane, q.post_id), at: q.slot_at, pinned: q.pinned === 1,
+      id: q.id, jobId: q.job_id, title: t.title, text: t.description, ...cardOf(q, t.title, q.title), n: no(q), from: laneName(q.lane), at: q.slot_at, pinned: q.pinned === 1,
+      // The thread goes on by itself: it makes another reel in the place of one that is taken out.
+      goes: building.has(q.lane), last: items.filter((x) => x.lane === q.lane).length === 1,
       // «Проверка перед выходом»: the reel waits for the owner's «да» and has no time yet.
       hold: q.hold === 1,
       ready: itemReady(q), url: itemReady(q) ? await videoUrl(env, q.output_key!) : null, reciter: reelReciter(q), ...reelFacts(q),
@@ -84,13 +82,13 @@ async function view(env: Env, uid: number) {
     }),
     lanes: [...lanes.values()].filter((l) => l.id === own || used.has(l.id)).map((l) => ({ id: l.id === own ? "own" : l.id, name: l.name, times: l.times, tz: l.tz })),
     queue,
-    ready: await Promise.all(ready.map((j) => readyOut(env, j, tpl))),
+    ready: await readyOut(env, uid, ready, tpl, lanes),
     // How many finished reels are taken out of «Готовые» («Убранные»).
     removed,
     out: await Promise.all(out.map(async (g) => {
       const b = g.rows[0]!;
       return {
-        jobId: b.job_id, title: itemTexts({ ...b, title: b.own_title }).title, from: b.lane ? laneName(b.lane, b.post_id) : "Из чата бота", at: Math.max(...g.rows.map((r) => r.updated_at)),
+        jobId: b.job_id, ...outTitle(b), n: no(b), from: b.lane ? laneName(b.lane) : "Из чата бота", at: g.at,
         url: b.output_key ? await videoUrl(env, b.output_key) : null, reciter: reelReciter(b), ...reelFacts(b),
         posts: g.rows.map((r) => ({ id: r.id, platform: r.platform, status: r.status, url: r.url, error: r.error, note: r.note, isShort: r.is_short === null ? null : r.is_short === 1, checked: r.checked_at !== null, privacy: r.privacy })),
       };
@@ -98,11 +96,22 @@ async function view(env: Env, uid: number) {
   };
 }
 
-/** The numbers of the posts of «Контент-завод» («№3»). */
-async function postNumbers(env: Env, uid: number): Promise<Map<string, number>> {
-  const rows = (await env.DB.prepare(`SELECT f.id, f.n FROM factory_posts f JOIN publish_queue q ON q.post_id = f.id WHERE q.user_id = ? AND q.status != 'removed' ORDER BY q.updated_at DESC LIMIT 200`)
-    .bind(uid).all<{ id: string; n: number }>()).results;
-  return new Map(rows.map((r) => [r.id, r.n]));
+type Lanes = Awaited<ReturnType<typeof lanesOf>>;
+/** «№3» is the reel's number in its thread, the same on the page of the thread; the reels made one by one have none. */
+const naming = (uid: number, lanes: Lanes) => {
+  const own = ownLane(uid);
+  return {
+    no: (q: Pick<JobBits, "lane" | "ord" | "post_id">) => (q.post_id && q.lane && q.lane !== own ? q.ord ?? null : null),
+    laneName: (id: string) => (id === own ? "Разовый ролик" : lanes.get(id)?.name || "Тред"),
+  };
+};
+/** «Тема» and «Сура 78 Ан-Наба, аяты 6–16» of a card; a reel that is not of the Quran keeps its title. */
+const cardOf = (job: ReelJob, title: string, own?: string | null) => { const c = reelCard(job, own); return { name: c?.name || title, place: c?.place ?? null }; };
+const outTitle = (b: OutRow) => { const { title } = itemTexts({ ...b, title: b.own_title }); return { title, ...cardOf(b, title, b.own_title) }; };
+/** The threads that are building their reels themselves right now («Автомонтаж»). */
+async function buildingThreads(env: Env, uid: number): Promise<Set<string>> {
+  const rows = (await env.DB.prepare(`SELECT id FROM factory_cycles WHERE user_id = ? AND status = 'active' AND json_extract(settings, '$.read') = 1 AND json_extract(settings, '$.auto') = 1`).bind(uid).all<{ id: string }>()).results;
+  return new Set(rows.map((r) => r.id));
 }
 
 /** Finished reels that are neither in the queue nor out: the last version of each project. A thread's trial reel is not offered: the thread builds this topic again. */
@@ -113,23 +122,36 @@ const FINISHED = `FROM jobs j JOIN projects p ON p.id = j.project_id
         AND NOT EXISTS (SELECT 1 FROM publications b WHERE b.job_id = j.id AND b.status IN ('queued', 'uploading', 'done', 'error'))
         AND NOT EXISTS (SELECT 1 FROM publications t JOIN jobs k ON k.id = t.job_id WHERE k.project_id = j.project_id AND t.trial IS NOT NULL)`;
 const isHidden = `EXISTS (SELECT 1 FROM publish_hidden h WHERE h.job_id = j.id)`;
-/** «Готовые», or with `hidden` the ones the person took out of there («Убранные», Mi 2026-12-23); a new version comes back. */
+/**
+ * «Готовые», or with `hidden` the ones the person took out of there («Убранные», Mi 2026-12-23); a new version comes back.
+ * The newest of them, the first one on top (Mi 2026-12-26: «вверху первый, потом дальше второй»): the reels of one thread
+ * stand together in the order of its posts, whenever each of them was built.
+ */
 async function readyReels(env: Env, uid: number, hidden = false): Promise<JobBits[]> {
-  return (await env.DB.prepare(
-    `SELECT j.id AS job_id, j.duration_sec, j.output_bytes, j.output_key, j.text_spec, json_extract(j.brandbook, '$.format') AS format, p.title AS project_title, j.created_at AS made, ${JOB_POST}
+  const rows = (await env.DB.prepare(
+    `SELECT j.id AS job_id, j.duration_sec, j.output_bytes, j.output_key, j.text_spec, json_extract(j.brandbook, '$.format') AS format, p.title AS project_title, j.created_at AS made, ${QUEUED("lane")} AS lane, ${QUEUED("ord")} AS ord, ${QUEUED("post_id")} AS post_id, ${JOB_POST}
        ${FINISHED} AND ${hidden ? "" : "NOT "}${isHidden} ORDER BY j.created_at DESC LIMIT ?2`,
   ).bind(uid, hidden ? HIDDEN_MAX : READY_MAX).all<JobBits>()).results;
+  const since = new Map<string, number>(), at = (j: JobBits) => j.lane ?? j.job_id;
+  for (const j of rows) since.set(at(j), Math.min(since.get(at(j)) ?? Infinity, j.made ?? 0));
+  return rows.sort((a, b) => since.get(at(a))! - since.get(at(b))! || at(a).localeCompare(at(b)) || (a.ord ?? 0) - (b.ord ?? 0) || (a.made ?? 0) - (b.made ?? 0));
 }
 const removedCount = async (env: Env, uid: number) => (await env.DB.prepare(`SELECT COUNT(*) AS n ${FINISHED} AND ${isHidden}`).bind(uid).first<{ n: number }>())?.n ?? 0;
-// «Готовые» (Mi 2026-12-23): у каждого ролика видно, кто читает и когда он собран, чтобы чужой чтец не ушёл в очередь незамеченным.
-const readyOut = async (env: Env, j: JobBits, tpl: PostTemplate) => ({ jobId: j.job_id, title: itemTexts(j).title, text: itemTexts(j, tpl).description, url: await videoUrl(env, j.output_key!), reciter: reelReciter(j), made: j.made ?? null, ...reelFacts(j) });
+// Чтец (Mi 2026-12-23) виден в окне ролика, чтобы чужой не ушёл в очередь незамеченным; на карточке его нет (Mi 2026-12-26).
+const readyOut = (env: Env, uid: number, list: JobBits[], tpl: PostTemplate, lanes: Lanes) => {
+  const { no, laneName } = naming(uid, lanes);
+  return Promise.all(list.map(async (j) => ({
+    jobId: j.job_id, title: itemTexts(j).title, ...cardOf(j, itemTexts(j).title), n: no(j), from: j.lane ? laneName(j.lane) : null,
+    text: itemTexts(j, tpl).description, url: await videoUrl(env, j.output_key!), reciter: reelReciter(j), made: j.made ?? null, ...reelFacts(j),
+  })));
+};
 
-type OutRow = PublicationRow & JobBits & { own_title: string | null; description: string | null; lane: string | null; post_id: string | null };
-/** What went out (and what is on its way or failed), by reel; for a platform only its last word. */
-async function outReels(env: Env, uid: number): Promise<{ rows: OutRow[] }[]> {
+type OutRow = PublicationRow & JobBits & { own_title: string | null; description: string | null };
+/** What went out (and what is on its way or failed), by reel, the first one on top; for a platform only its last word. `at`: when the reel went out. */
+async function outReels(env: Env, uid: number): Promise<{ at: number; rows: OutRow[] }[]> {
   const rows = (await env.DB.prepare(
     `SELECT b.*, j.duration_sec, j.output_bytes, j.output_key, j.text_spec, json_extract(j.brandbook, '$.format') AS format, p.title AS project_title, ${JOB_POST},
-            q.title AS own_title, q.description, q.lane, q.post_id
+            q.title AS own_title, q.description, q.lane, q.ord, q.post_id
        FROM publications b JOIN jobs j ON j.id = b.job_id LEFT JOIN projects p ON p.id = j.project_id LEFT JOIN publish_queue q ON q.id = b.queue_id
       WHERE b.user_id = ? AND b.trial IS NULL AND b.status IN ('queued', 'uploading', 'done', 'error') ORDER BY b.updated_at DESC LIMIT 100`,
   ).bind(uid).all<OutRow>()).results;
@@ -142,7 +164,10 @@ async function outReels(env: Env, uid: number): Promise<{ rows: OutRow[] }[]> {
     else if (g[same]!.status === "error" && r.status === "done") g[same] = r;
     by.set(r.job_id, g);
   }
-  return [...by.values()].slice(0, OUT_MAX).map((g) => ({ rows: g.sort((a, b) => PLATFORMS.indexOf(a.platform) - PLATFORMS.indexOf(b.platform)) }));
+  const first = new Map<string, number>();
+  for (const r of rows) first.set(r.job_id, Math.min(first.get(r.job_id) ?? Infinity, r.created_at));
+  return [...by.values()].map((g) => ({ at: first.get(g[0]!.job_id)!, rows: g.sort((a, b) => PLATFORMS.indexOf(a.platform) - PLATFORMS.indexOf(b.platform)) }))
+    .sort((a, b) => a.at - b.at).slice(-OUT_MAX);
 }
 
 publish.get("/", async (c) => c.json(await view(c.env, c.get("user").id)));
@@ -267,8 +292,8 @@ publish.post("/renames/:id/done", async (c) => {
 // ---------- «Готовые» ----------
 
 publish.get("/ready/hidden", async (c) => {
-  const [reels, tpl] = await Promise.all([readyReels(c.env, c.get("user").id, true), templateOf(c.env, c.get("user").id)]);
-  return c.json({ reels: await Promise.all(reels.map((j) => readyOut(c.env, j, tpl))) });
+  const uid = c.get("user").id, [reels, tpl, lanes] = await Promise.all([readyReels(c.env, uid, true), templateOf(c.env, uid), lanesOf(c.env, uid)]);
+  return c.json({ reels: await readyOut(c.env, uid, reels, tpl, lanes) });
 });
 /** Takes a finished reel out of «Готовые» or puts it back (`jobId` left out: all of them). The reel, its file and project stay. */
 publish.put("/ready", async (c) => {
@@ -351,10 +376,15 @@ publish.post("/queue/:id/approve", async (c) => {
   if (!(await approve(c.env, uid, id === "all" ? null : id)) && id !== "all") return c.json({ error: "gone" }, 409);
   return c.json(await view(c.env, uid));
 });
+/**
+ * «Убрать из очереди». The last reel of a thread that builds its reels itself is taken out: the thread goes on pause
+ * (Mi 2026-12-26: «ты мне здесь уже собираешь ряды, хотя я ещё и не включал»: all three had been taken out, and the
+ * thread was about to build three more). `paused`: the name of that thread.
+ */
 publish.delete("/queue/:id", async (c) => {
   const uid = c.get("user").id;
-  await refuse(c.env, uid, c.req.param("id"));
-  return c.json(await view(c.env, uid));
+  const paused = await refuse(c.env, uid, c.req.param("id"), { pause: true });
+  return c.json({ ...(await view(c.env, uid)), ...(typeof paused === "string" ? { paused } : {}) });
 });
 /** «Повторить» or one more platform for a reel that is already out. */
 publish.post("/more", async (c) => {
