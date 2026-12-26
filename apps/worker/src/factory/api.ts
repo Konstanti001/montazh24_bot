@@ -470,14 +470,14 @@ factory.put("/cycles/:id/template", async (c) => {
   if (JSON.stringify(template).length > TEMPLATE_BYTES) return c.json({ error: "too_large" }, 413);
   // The settings were saved before the look (the owner came back to change it): the cycle may start. The page also keeps
   // the choice while the owner is still choosing (`approved: false`): that never starts a thread, only his approval does.
-  const settled = b.approved !== false && (cy.cursor !== null || cy.status !== "draft");
+  // «Тестовый режим» (Mi 2026-12-26: «просто сделать «Сохранить настройки», пробный ролик пока не собирать сразу»): the look is
+  // only kept. The trial reel is built from the thread's page, where the tafsir is chosen first; one built before is told as old.
+  const settled = b.approved !== false && !cy.settings.trial && (cy.cursor !== null || cy.status !== "draft");
   await updateCycle(c.env, cy.id, { template, ...(cy.status === "draft" && settled ? { status: "active" as const } : {}) });
   // «Подбор кадров по смыслу» of the look and «Автоподбор фото» of the settings are one switch.
   if (isTopicsThread(cy.settings) && typeof b.meaning === "boolean" && b.meaning !== cy.settings.meaning) await setMeaning(c.env, cy.id, b.meaning);
   // «Читать перевод» on the look's page and «Перевод голосом» of the settings are one switch too.
   if (voiceOn(cy) && b.render && render) await saveVoice(c.env, cy, voiceOfLook(render));
-  // Пробный ролик уже был, и одобрен другой вид: он собирается ещё раз, с этим видом.
-  if (cy.settings.trial && cy.status !== "draft" && b.approved !== false) await remakeTrial(c.env, cy);
   if (frames.length) behind(c, keepThreadFrames(c.env, cy.id));
   await start(c.env, cy.id);
   return c.json({ ok: true });

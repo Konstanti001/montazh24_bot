@@ -104,7 +104,7 @@ export async function dropTrial(env: Env, cycleId: string): Promise<void> {
   for (const r of rows) await stopJob(env, r.job_id).catch((e) => console.error("trial: stop", r.job_id, e));
 }
 /**
- * The same thread makes its trial reel again: with a new look or after a build that failed. The cursor goes back first:
+ * The same thread makes its trial reel again, when the owner asks for it: with a new look or after a build that failed. The cursor goes back first:
  * while a post stands, the engine makes no other, so it can never take the topic after the first one.
  */
 export async function remakeTrial(env: Env, cy: Pick<Cycle, "id" | "settings">): Promise<void> {
