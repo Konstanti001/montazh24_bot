@@ -110,6 +110,13 @@ export const CycleSettingsSchema = z.object({
   // (our division `quran-subtopics-ours.ts`, the admin's edits, else QUL). `themes` are the longer passages of az-Zuhayli.
   cut: z.enum(["ruku", "themes", "topics", "ayahs"]).default("ruku"),
   /**
+   * «С конца» (Mi 2026-12-26: «чтобы можно было суры направлять в обратном порядке, 114 с конца в начало»): a thread of
+   * topics goes from `start` back to the surah of `end` (none: to al-Fatiha), and that surah is read whole. `surahs`: the
+   * topics of each surah stay in their order; `topics`: they go from the last one too, and `start` is then the last ayah of
+   * the first topic. null: forward.
+   */
+  fromEnd: z.enum(["surahs", "topics"]).nullable().default(null),
+  /**
    * «Автомонтаж» (Mi 2026-12-23: «запустить тред, который будет публиковать ролики на автомате… надо сделать автомонтаж
    * для тредов»): a reading thread builds its reels itself and puts them in the queue of «Публикации». The reel is the
    * recitation alone: no AI, nothing to check in the text.
@@ -182,9 +189,10 @@ const before = (a: FactoryPlace, b: FactoryPlace) => a.surah < b.surah || (a.sur
  * The ayahs of the post that starts at `at`, and where the next one starts (null: the cycle is over).
  * A ruku is taken from `at` to its end; no post goes over the end of its surah, the cycle's last ayah or the reel's limit.
  */
-export function nextUnit(at: FactoryPlace, s: Pick<CycleSettings, "step" | "stepN" | "end"> & { once?: CycleSettings["once"]; read?: boolean; cut?: CycleSettings["cut"] }, wholeSurah = false, edits?: SubtopicEdits): FactoryUnit | null {
+export function nextUnit(at: FactoryPlace, s: Pick<CycleSettings, "step" | "stepN" | "end"> & Partial<Pick<CycleSettings, "once" | "read" | "cut" | "fromEnd">>, wholeSurah = false, edits?: SubtopicEdits): FactoryUnit | null {
   const max = SURAH_AYAHS[at.surah - 1];
   if (!max || !Number.isInteger(at.ayah) || at.ayah < 1 || at.ayah > max) return null;
+  if (s.fromEnd && s.read && s.cut === "topics" && !s.once) return unitFromEnd(at, s.end?.surah ?? 1, s.fromEnd, edits);
   if (s.end && before(s.end, at)) return null;
   // A one-off reel takes all its ayahs at once (within one surah and the reel's limit) and has no next post.
   if (s.once) {
@@ -205,6 +213,27 @@ export function nextUnit(at: FactoryPlace, s: Pick<CycleSettings, "step" | "step
   if (next && s.end && before(s.end, next)) next = null;
   return { surah: at.surah, from: at.ayah, to, next };
 }
+/**
+ * The same walk «С конца». By surahs `at` is the first ayah of the topic, as in the walk forward; by topics it is the last
+ * one: the next topic ends right before this one, so no ayah is read twice or left out, even if the topics are edited
+ * between two reels.
+ */
+function unitFromEnd(at: FactoryPlace, last: number, by: "surahs" | "topics", edits?: SubtopicEdits): FactoryUnit | null {
+  if (at.surah < last) return null;
+  const { surah, ayah } = at, max = SURAH_AYAHS[surah - 1]!, topic = topicAt(surah, ayah, edits) ?? { from: ayah, to: ayah };
+  if (by === "surahs") {
+    const to = Math.min(topic.to, ayah + FACTORY_MAX_AYAHS - 1);
+    return { surah, from: ayah, to, next: to < max ? { surah, ayah: to + 1 } : surah > last ? { surah: surah - 1, ayah: 1 } : null };
+  }
+  const from = Math.max(topic.from, ayah - FACTORY_MAX_AYAHS + 1);
+  return { surah, from, to: ayah, next: from > 1 ? { surah, ayah: from - 1 } : surah > last ? { surah: surah - 1, ayah: SURAH_AYAHS[surah - 2]! } : null };
+}
+/** Where a thread stands to make again the one of these posts that comes first on its way. */
+export function firstPlace(units: readonly { surah: number; from: number; to: number }[], fromEnd: CycleSettings["fromEnd"] = null): FactoryPlace {
+  const places = units.map((u) => ({ surah: u.surah, ayah: fromEnd === "topics" ? u.to : u.from }));
+  const earlier = (a: FactoryPlace, b: FactoryPlace) => (!fromEnd ? before(a, b) : a.surah !== b.surah ? a.surah > b.surah : fromEnd === "topics" ? a.ayah > b.ayah : a.ayah < b.ayah);
+  return places.reduce((a, b) => (earlier(b, a) ? b : a));
+}
 /** The short topic an ayah stands in (the admin's edit of the ruku, our division, else QUL): its ayahs and its name. */
 export function topicAt(surah: number, ayah: number, edits?: SubtopicEdits, names?: ReadonlyMap<number, string>): QuranTheme | null {
   return subtopicsOfRuku(rukuOf(surah, ayah), edits, names).find((x) => x.surah === surah && x.from <= ayah && ayah <= x.to) ?? null;
@@ -215,11 +244,11 @@ export const isTopicsThread = (s: Pick<CycleSettings, "read" | "cut" | "once" | 
  * The topics such a thread walks from `at` to its end, by the very steps its reels take (`nextUnit`): how many there are,
  * and the first `take` of them with their names.
  */
-export function topicsAhead(at: FactoryPlace | null, end: FactoryPlace | null, take = 0, edits?: SubtopicEdits, names?: ReadonlyMap<number, string>): { count: number; first: { surah: number; from: number; to: number; name: string }[] } {
+export function topicsAhead(at: FactoryPlace | null, s: Pick<CycleSettings, "end"> & Partial<Pick<CycleSettings, "fromEnd">>, take = 0, edits?: SubtopicEdits, names?: ReadonlyMap<number, string>): { count: number; first: { surah: number; from: number; to: number; name: string }[] } {
   const first: { surah: number; from: number; to: number; name: string }[] = [];
   let count = 0;
   for (let p = at; p;) {
-    const u = nextUnit(p, { step: "ruku", stepN: 1, end, read: true, cut: "topics" }, false, edits);
+    const u = nextUnit(p, { step: "ruku", stepN: 1, end: s.end, fromEnd: s.fromEnd, read: true, cut: "topics" }, false, edits);
     if (!u) break;
     if (count++ < take) first.push({ surah: u.surah, from: u.from, to: u.to, name: topicAt(u.surah, u.from, edits, names)?.name ?? "" });
     p = u.next;

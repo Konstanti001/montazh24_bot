@@ -1413,3 +1413,29 @@ test("вид, отредактированный человеком (Mi 2026-12-
     assert.deepEqual([sub.sizePx, sub.translation.uppercase, sub.translation.sizePx], [90, true, 70]);
   } finally { restore(); }
 });
+
+test("«С конца» (Mi 2026-12-26): пробный на последнюю тему, серия идёт к началу, «Собрать заново» встаёт на её первую тему", async () => {
+  const restore = withFetch({ quotes: 0, pick: 0, write: 0, system: [] as string[] } as any);
+  try {
+    const { json, sent, env, db } = setup();
+    const settings = { read: true, auto: true, cut: "topics", start: { surah: 107, ayah: 7 }, end: { surah: 1, ayah: 7 }, fromEnd: "topics", ahead: 3, times: ["12:00"], tz: 180, reciter: "ar.husary", trial: true };
+    const c = await json("/factory/cycles", { name: "Коран с конца", settings }), at = `/factory/cycles/${c.id}`;
+    assert.deepEqual([c.settings.fromEnd, c.topics.place, c.topics.now], ["topics", "Суры 107–1", "Горе небрежным в намазе"]);
+    assert.deepEqual(c.topics.next.map((t: any) => `${t.surah}:${t.from}-${t.to}`), ["107:1-3", "106:1-4", "105:1-5"]);
+    await json(`${at}/template`, { prefs: { reciter: "ar.husary" }, render: { reciter: "ar.husary", translation: "ru.kuliev", format: "9:16", subtitles: { enabled: true } } }, "PUT");
+    const run = async () => { for (const m of sent.splice(0)) if (m.factory) await runFactoryMessage(env, m.factory); };
+    const rows = () => db.prepare(`SELECT surah || ':' || ayah_from || '-' || ayah_to AS t FROM factory_posts WHERE cycle_id = ? ORDER BY n`).all(c.id).map((r: any) => r.t);
+    await run(); await run();
+    assert.deepEqual(rows(), ["107:4-7"], "пробный — на тему, с которой начнётся серия");
+    // Запуск по сурам: у незапущенного треда порядок ещё можно поменять, и он начинает с первой темы той же суры.
+    const series = { ...settings, trial: false, fromEnd: "surahs", start: { surah: 107, ayah: 1 } };
+    await json(at, { settings: series }, "PUT");
+    for (let i = 0; i < 6; i++) { await run(); await factoryTick(env); }
+    assert.deepEqual(rows(), ["107:1-3", "107:4-7", "106:1-4"]);
+    // Идущий тред стороны не меняет, что бы ни прислала страница.
+    assert.equal((await json(at, { settings: { ...series, fromEnd: "topics" } }, "PUT")).settings.fromEnd, "surahs");
+    await json(`${at}/restart`, {});
+    for (let i = 0; i < 6; i++) { await run(); await factoryTick(env); }
+    assert.deepEqual(rows(), ["107:1-3", "107:4-7", "106:1-4"], "заново — с первой по ходу треда");
+  } finally { restore(); }
+});

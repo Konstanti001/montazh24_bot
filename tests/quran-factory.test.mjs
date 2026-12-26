@@ -227,6 +227,21 @@ test("«Тестовый режим | Каждый день» (Mi 2026-12-26: «
   assert.match(words({ check: true }), /^Тред сам собирает[^]+скажете «да»\.$/); assert.match(words({ check: false }), /без вашего «да»\.$/);
 });
 
+test("«С конца» (Mi 2026-12-26: «114 с конца в начало… либо просто по сурам, либо по темам»): сторону задают сами суры", () => {
+  const val = { sSurah: "114", eSurah: "1", backBy: "topics" }, src = [/const seq = [^\n]+/, /const span = [^\n]+/, /const backOf = [^\n]+/].map((re) => re.exec(cyc)[0]).join("\n");
+  const { span, backOf } = new Function("$", `${src}\nreturn { span, backOf };`)((id) => ({ value: val[id] }));
+  assert.equal(backOf(), "topics");
+  val.backBy = "surahs"; assert.equal(backOf(), "surahs");
+  val.eSurah = "114"; assert.equal(backOf(), null, "одна сура или дальше — вперёд");
+  Object.assign(val, { sSurah: "78", eSurah: "" }); assert.equal(backOf(), null, "«до конца Корана» — вперёд");
+  // Какие темы уже идут в другом треде, видно в обе стороны.
+  const end = { surah: 1, ayah: 7 };
+  assert.deepEqual(span({ start: { surah: 78, ayah: 1 }, end: null, fromEnd: null }), [78001, 114006]);
+  assert.deepEqual(span({ start: { surah: 78, ayah: 16 }, end, fromEnd: "topics" }), [1000, 78016]);
+  assert.deepEqual(span({ start: { surah: 78, ayah: 16 }, end, fromEnd: "surahs" }), [1000, 78999]);
+  assert.match(cyc, /fromEnd: p\.fromEnd,/, "форма отдаёт сторону боту"); assert.match(cyc, /started \? s\.fromEnd : backOf\(\)/, "у идущего треда она не меняется");
+});
+
 test("треды с одним названием различаются (Mi 2026-12-26: «четыре темы появилось, и какую я сейчас создал, фиг его знает»): когда создан и «Тестовый режим»", () => {
   const src = [/const two = [^\n]+/, /const dayNo = [^\n]+/, /function when\(ms\) \{[\s\S]+?\n\}/, /function born\(ms\) \{[\s\S]+?\n\}/].map((re) => re.exec(cyc)[0]).join("\n");
   const NOW = new Date(2026, 11, 26, 14, 0).getTime(), Clock = class extends Date { constructor(...a) { super(...(a.length ? a : [NOW])); } static now() { return NOW; } };

@@ -388,6 +388,9 @@ body { background: #08080A; padding-bottom: var(--tg-bottom); }
 /* «Тестовый режим | Каждый день» первым на странице треда (Mi 2026-12-26). */
 .fzp .seg.mode { margin-top: 0; }
 .fzp .seg.mode + .note { margin-bottom: 16px; }
+/* «По сурам | По темам» под «Закончить на суре», когда тред идёт с конца (Mi 2026-12-26). */
+.fzp .seg.back { margin-top: 12px; }
+.fzp .fold-in .seg.back { margin: 12px 14px 0; }
 .fzp .seg .pb-ic { margin: 0 auto; }
 /* Строка треда в списке: метка режима и когда он создан. */
 .fzp .li .nm small.born { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 4px; }

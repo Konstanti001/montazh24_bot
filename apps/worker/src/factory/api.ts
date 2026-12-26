@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import {
   CycleSettingsSchema, cycleBooks, tafsirBookLine, TAFSIR_BOOK_NOTES, cycleReserve, FACTORY_LEVELS, FACTORY_NAME_MAX, JUZ_STARTS, FACTORY_MAX_AYAHS, MAX_TAFSIR_CHARS, LISTED_BOOKS, QUOTE_MODES, readCycleSettings, SURAH_AYAHS,
-  SURAH_NAMES, allSubtopics, isTopicsThread, topicsAhead, templatePrefs, FIND_QUESTION_MAX, ONCE_QUESTION_MAX, ONCE_TALKS, SIZE_AUTO, sourceTitle, unitLabel, mergePlaced, QuranRangeSchema, readPlaced, readRefused, NotebookPartInSchema, notebookFromInput, NOTEBOOK_PARTS_MAX, pieceTag, captionSources, sourceCaption, type QuoteModeId,
+  SURAH_NAMES, allSubtopics, firstPlace, isTopicsThread, topicsAhead, templatePrefs, FIND_QUESTION_MAX, ONCE_QUESTION_MAX, ONCE_TALKS, SIZE_AUTO, sourceTitle, unitLabel, mergePlaced, QuranRangeSchema, readPlaced, readRefused, NotebookPartInSchema, notebookFromInput, NOTEBOOK_PARTS_MAX, pieceTag, captionSources, sourceCaption, type QuoteModeId,
 } from "@montazher/shared";
 import { z } from "zod";
 import { cleanThemeName, parseTextStyle, pinPreview, TAFSIR_STEP_IDS, type TafsirStep } from "@montazher/shared";
@@ -75,14 +75,14 @@ async function cycleView(env: Env, c: Cycle, full = true) {
 async function topicsView(env: Env, c: Cycle) {
   const [edits, names] = await Promise.all([subtopicEdits(env), themeNames(env)]);
   // A trial takes no topic from the series: all of them are still ahead, and its own one is the first.
-  const { start, end, trial } = c.settings, ahead = topicsAhead(trial ? start : c.cursor, end, trial ? 4 : 3, edits, names);
+  const { start, end, trial, fromEnd } = c.settings, ahead = topicsAhead(trial ? start : c.cursor, c.settings, trial ? 4 : 3, edits, names);
   // The page of the look stands on the topic whose reel is made next: the trial's own one while the thread is on trial
   // (Mi 2026-12-24: the frames of «Фон» and the trial reel have to be of the same ayahs).
   const shown = ahead.first[0] ?? null;
   // «Текущая тема» (Mi 2026-12-24) is the one the thread took last; the next ones follow it.
   const now = trial ? ahead.first.shift()?.name : (await env.DB.prepare(`SELECT json_extract(content, '$.theme.title') AS name FROM factory_posts WHERE cycle_id = ? ORDER BY n DESC LIMIT 1`).bind(c.id).first<{ name: string | null }>())?.name;
-  const last = end?.surah ?? SURAH_NAMES.length;
-  return { place: start.surah === last ? SURAH_NAMES[last - 1] : `Суры ${start.surah}–${last}`, total: topicsAhead(start, end, 0, edits).count, left: ahead.count, now: now ?? null, shown, next: ahead.first };
+  const last = end?.surah ?? (fromEnd ? 1 : SURAH_NAMES.length);
+  return { place: start.surah === last ? SURAH_NAMES[last - 1] : `Суры ${start.surah}–${last}`, total: topicsAhead(start, c.settings, 0, edits).count, left: ahead.count, now: now ?? null, shown, next: ahead.first };
 }
 /** Posts of a reading thread that «Автомонтаж» will build by itself (nothing for the owner to do). */
 async function autoWaiting(env: Env, cycleId: string): Promise<number> {
@@ -282,9 +282,10 @@ factory.put("/cycles/:id", async (c) => {
     // The texts of the posts, «Автоподбор фото», «Тафсир» and the voice have their own requests: the form may have been opened before they were changed.
     patch.settings = { ...r.data, post: cy.settings.post, meaning: cy.settings.meaning, tafsir: cy.settings.tafsir, voice: cy.settings.voice };
     if (launch) await dropTrial(c.env, cy.id);
-    // Where the cycle starts can be moved until its first post exists; after that the walk goes on from where it is.
+    // Where the cycle starts can be moved until its first post exists; after that the walk goes on from where it is, and the same way.
     const any = Object.keys(await postCounts(c.env, cy.id)).length > 0;
     if (!any) patch.cursor = r.data.start;
+    else if (!cy.settings.trial) patch.settings.fromEnd = cy.settings.fromEnd;
     if ((cy.status === "draft" || launch) && cy.template) patch.status = "active";
   }
   if (b.status === "paused" && cy.status === "active") patch.status = "paused";
@@ -732,8 +733,7 @@ factory.post("/cycles/:id/restart", async (c) => {
   if (autoOn(cy.settings)) await refuseHeld(c.env, cy.userId, cy.id, (jobId) => stopJob(c.env, jobId));
   const gone = await dropPosts(c.env, cy.id);
   if (gone.length) {
-    const first = gone.reduce((a, b) => (b.surah < a.surah || (b.surah === a.surah && b.from < a.from) ? b : a));
-    await updateCycle(c.env, cy.id, { cursor: { surah: first.surah, ayah: first.from }, ...(cy.status === "done" ? { status: "active" as const } : {}) });
+    await updateCycle(c.env, cy.id, { cursor: firstPlace(gone, cy.settings.fromEnd), ...(cy.status === "done" ? { status: "active" as const } : {}) });
     await Promise.all(gone.map((p) => Promise.resolve().then(() => c.env.BUCKET.delete([poolKey(p.id), ...sizeKeys(p)])).catch(() => {})));
     const ids = new Set(gone.map((p) => `fz-${p.id}-`));
     const key = notebookKey(cy.userId);

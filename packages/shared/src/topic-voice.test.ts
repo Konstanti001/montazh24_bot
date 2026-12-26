@@ -30,7 +30,7 @@ test("тафсир не помещается в три минуты: целые 
 test("расход: знаки перевода по сурам, цена по модели; у голоса другого сервиса цена неизвестна", () => {
   const all = SURAH_AYAHS.map((to, i) => ({ surah: i + 1, from: 1, to }));
   assert.equal(trCharsAbout(all), 781_675);
-  assert.equal(trCharsAbout(topicsAhead({ surah: 78, ayah: 1 }, null, Infinity).first), 26_568, "суры 78–114");
+  assert.equal(trCharsAbout(topicsAhead({ surah: 78, ayah: 1 }, { end: null }, Infinity).first), 26_568, "суры 78–114");
   assert.equal(trCharsAbout([{ surah: 78, from: 1, to: 20 }]), Math.round(1743 / 2));
   const v = (provider: "elevenlabs" | "own" | "google", elevenModel: "eleven_v4" | "eleven_v4_turbo") => ({ voice: { provider, id: "x" }, elevenModel });
   assert.equal(voiceUsd(1000, v("elevenlabs", "eleven_v4")), 0.08);
