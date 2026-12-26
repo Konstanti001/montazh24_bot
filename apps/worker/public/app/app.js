@@ -4,7 +4,7 @@ import { mountAccordion, sumLine, syncReveals } from "./accordion.js";
 import { PALETTES, dubName, openPrefSheet, paletteName, stockName, textOn } from "./prefsheet.js?v=20261224topic";
 import { goPage, setPageBack } from "./backstack.js";
 import { logoSummary, openLogoSettings } from "./logosettings.js";
-import { bindStylePicker, initSubStyle, onSubStyle, openSubSettings, resetSubStyle, subStyle, subStyleName } from "./subsettings.js?v=20261226pair";
+import { bindStylePicker, initSubStyle, onSubStyle, openSubSettings, resetSubStyle, subStyle, subStyleName } from "./subsettings.js?v=20261226lay";
 import { patchKept, recall, remember, same } from "./quick.js";
 import { bindSaveButtons, canShareVideo, saveJobFile, saveToGallery, sendJobToChat } from "./save.js";
 import { initTelegramWindow } from "./tgwindow.js";
@@ -1222,7 +1222,7 @@ function openLogo() {
 }
 
 // «Настройки → QR-код» (Mi 2026-12-21): вид QR-кода в роликах «Коран → Reels» (qrsettings.js, грузится по требованию).
-const qrModule = () => import("./qrsettings.js?v=20261224speed");
+const qrModule = () => import("./qrsettings.js?v=20261226lay");
 function showQrName() {
   if (!state.me?.qr) return;
   qrModule().then((m) => { $("setQrName").textContent = m.qrSummary(state.ui?.qr); }).catch(() => {});

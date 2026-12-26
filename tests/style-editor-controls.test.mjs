@@ -35,7 +35,7 @@ test("ползунки редактора под палец: полоса наж
   assert.match(down.slice(0, 900), /box\.setPointerCapture\(sl\.id\)/, "захват пальца с первого касания");
   // У арабского слоя нет «Между буквами»: ни кадр, ни ролик не раздвигают арабские буквы, а ползунок, который ничего не
   // меняет, выглядит сломанным.
-  assert.match(js, /\[data-r="fx\.spacing"\]'\)\?\.closest\("\.fs-sl"\)\.classList\.toggle\("hidden", layerLang\(\) === "ar"\)/);
+  assert.match(js, /hide\(slBox\("fx\.spacing"\), sign \|\| layerLang\(\) === "ar"\);/);
   // Нажатие на дорожку ставит значение при отпускании, а не при касании: прокрутка панели пальцем не меняет настройку.
   assert.match(js, /root\.addEventListener\("pointerup", \(e\) => end\(e, true\)\)/);
   assert.match(js, /function slFill\(inp\) \{/);
@@ -187,7 +187,7 @@ test("оформления «Нумерации»: девять выбранны
   // Страница получает оформления от сервера и рисует теми же числами; цвет узора по одному правилу с роликом.
   assert.match(api, /labelDecor: LABEL_DECOR_FORMATS\.map\(/);
   assert.match(api, /ornaments: \{ chars: LABEL_ORNAMENTS\.chars, gold: LABEL_ORNAMENTS\.gold, light: LABEL_ORNAMENTS\.light \}/);
-  assert.match(frame, /const pl = labelLook\(pv\.label, fmt\), label = p\.label && pl\.size \? smp\.label\[fmt\] : "";/);
+  assert.match(frame, /const pl0 = labelLook\(pv\.label, fmt\), label = p\.label && pl0\.size \? smp\.label\[fmt\] : "", pl = \{ \.\.\.pl0, size: oneRow\(pl0, label, W\) \};/);
   assert.match(frame, /size: d\.size, upper: d\.upper, fx: \{ \.\.\.f\.fx, sp: d\.sp \}/);
   assert.match(frame, /return 0\.299 \* r \+ 0\.587 \* g \+ 0\.114 \* b >= o\.light \? o\.gold : color;/);
   assert.match(frame, /\(\(x\.a2 && d\.many\) \|\| d\.one\)\.replace\("\{name\}", name\)\.replace\("\{s\}", s\)\.replace\("\{a\}", an\)/);

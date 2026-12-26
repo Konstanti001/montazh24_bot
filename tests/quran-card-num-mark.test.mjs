@@ -35,10 +35,10 @@ test("цифры кольца — Noto Naskh Arabic Bold, а не шрифт с�
 });
 
 test("размеры знаков как в ролике: кольцо — Noto в 0,85 строки, узор — размер Scheherazade при размере строки", () => {
-  assert.match(ass, /const nfs = fontSize\(NUMBER_METRICS, l\.sizePx \* 0\.85\)/);
+  assert.match(ass, /const nfs = fontSize\(NUMBER_METRICS, l\.sizePx \* 0\.85 \* signK\)/);
   assert.match(ass, /ROSETTE_METRICS = "Scheherazade New Bold", ROSETTE_SIZE = 1;/);
-  assert.match(frame, /ring: \(0\.85 \* em\("Noto Naskh Arabic", [\d.]+\)\) \/ line/);
-  assert.match(frame, /rose: em\("Scheherazade New", [\d.]+\) \/ line/);
+  assert.match(frame, /ring: \(k \* 0\.85 \* em\("Noto Naskh Arabic", [\d.]+\)\) \/ line/);
+  assert.match(frame, /rose: \(k \* em\("Scheherazade New", [\d.]+\)\) \/ line/);
   // И в конце аята, и внутри связанных аятов знак получает те же размеры.
   assert.match(frame, /innerNum\(p, w, mk\)/);
   assert.match(frame, /numMark\(p, smp, mk\)/);

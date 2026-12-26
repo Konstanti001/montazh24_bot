@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { MotionSettingsSchema } from "./motion.ts";
 import { STOCK_SOURCE_IDS } from "./stock.ts";
-import { AnimTimes, LabelStyleSchema, LineBox, FONT_IDS, FontIdSchema, NEUTRAL_FX, ReciterStyleSchema, DecoStyleSchema, TEXT_ANIMS, TextFxSchema, TitleStyleSchema, TranslationStyleSchema } from "./fonts.ts";
+import { AnimTimes, CaptionStyles, LabelStyleSchema, LineBox, FONT_IDS, FontIdSchema, NEUTRAL_FX, ReciterStyleSchema, DecoStyleSchema, TEXT_ANIMS, TextFxSchema, TitleStyleSchema, TranslationStyleSchema } from "./fonts.ts";
 import { QuranZonesSchema } from "./zones.ts";
 
 /**
@@ -81,6 +81,8 @@ export const SubtitlesSchema = z.object({
   label: LabelStyleSchema.default(LabelStyleSchema.parse({})),
   /** The reciter's name over a Quran reel. */
   reciter: ReciterStyleSchema.default(ReciterStyleSchema.parse({})),
+  /** «Тема», the ayah number's sign and the source line, when they have a look of their own (Mi 2026-12-26). */
+  ...CaptionStyles,
   /** Lines, cinema bars and a card behind the text (Quran looks). */
   deco: DecoStyleSchema.default(DecoStyleSchema.parse({})),
   /**

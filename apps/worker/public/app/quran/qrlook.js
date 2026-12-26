@@ -76,7 +76,10 @@ export const QR_CTA_TEXT = /^[\u0400-\u04FFA-Za-z0-9 ·\-:!?.,«»"'@#/+&]{0,24}
 export const QR_STYLE_DEFAULT = {
   look: "info", layout: "row", size: "m", place: "auto", placeAt: 0, when: "all", ar: true, ru: true, origin: true, num: true,
   cta: "auto", ctaText: "", ctaColor: "gold", arFont: "Amiri Bold", ruFont: "Oswald SemiBold", motion: true, logo: true,
+  plate: "#121826", plateA: 47, rim: "#FFFFFF", rimW: 1, rimA: 38, ink: "#FFFFFF", shX: 0, shY: 8, shB: 12, shA: 0,
 };
+/** Пределы чисел вида (те же, что в схеме): у толщины кромки дробное, остальные целые. */
+export const QR_RANGES = { plateA: [0, 100], rimW: [0, 4], rimA: [10, 100], shX: [-24, 24], shY: [-24, 24], shB: [0, 24], shA: [0, 100] };
 const QR_ENUMS = {
   look: ["info", "code"], layout: ["row", "column"], size: ["s", "m", "l"], place: QR_PLACES, when: QR_WHEN, cta: ["auto", "own", "none"],
   ctaColor: Object.keys(QR_CTA_COLORS), arFont: QR_AR_FONTS.map((f) => f.id), ruFont: QR_RU_FONTS.map((f) => f.id),
@@ -88,6 +91,8 @@ export function qrStyleOf(x) {
     const v = o[k], d = QR_STYLE_DEFAULT[k];
     if (QR_ENUMS[k]) { if (QR_ENUMS[k].includes(v)) st[k] = v; }
     else if (typeof d === "boolean") { if (typeof v === "boolean") st[k] = v; }
+    else if (QR_RANGES[k]) { if (typeof v === "number" && v >= QR_RANGES[k][0] && v <= QR_RANGES[k][1] && (k === "rimW" || Number.isInteger(v))) st[k] = v; }
+    else if (typeof d === "string" && d[0] === "#") { if (/^#[0-9A-Fa-f]{6}$/.test(v)) st[k] = v; }
     else if (k === "placeAt") { if (Number.isInteger(v) && v >= 0) st[k] = v; }
     else if (k === "ctaText") { if (typeof v === "string" && QR_CTA_TEXT.test(v)) st[k] = v; }
   }
@@ -102,12 +107,12 @@ export function qrLines(info, kind) {
 }
 /** Строки по «Настройки → QR-код» (qrLinesFor в shared). */
 export function qrLinesFor(info, kind, st) {
-  const lines = [];
+  const lines = [], ink = st.ink || "#FFFFFF";
   if (info && st.look !== "code") {
-    if (st.ar) lines.push({ text: info.ar, font: "ar", track: 0, color: "#FFFFFF", alpha: 1 });
-    if (st.ru) lines.push({ text: info.ru, font: "ru", track: 0.04, color: "#FFFFFF", alpha: 1 });
-    if (st.origin) lines.push({ text: info.place, font: "ru", track: 0.06, color: "#FFFFFF", alpha: 0.7 });
-    if (st.num) lines.push({ text: `СУРА ${info.surah} · ДЖУЗ ${info.juz}`, font: "ru", track: 0.06, color: "#FFFFFF", alpha: 0.7 });
+    if (st.ar) lines.push({ text: info.ar, font: "ar", track: 0, color: ink, alpha: 1 });
+    if (st.ru) lines.push({ text: info.ru, font: "ru", track: 0.04, color: ink, alpha: 1 });
+    if (st.origin) lines.push({ text: info.place, font: "ru", track: 0.06, color: ink, alpha: 0.7 });
+    if (st.num) lines.push({ text: `СУРА ${info.surah} · ДЖУЗ ${info.juz}`, font: "ru", track: 0.06, color: ink, alpha: 0.7 });
   }
   const own = String(st.ctaText || "").trim().toUpperCase();
   const cta = st.cta === "own" ? (own ? { text: own, color: QR_CTA_COLORS[st.ctaColor] || QR_CTA_COLORS.gold } : null) : st.cta === "auto" ? QR_CTA[kind] : null;
@@ -268,13 +273,23 @@ function codeDraw(rows, ox, oy, m, logo) {
 }
 
 /**
+ * Плашка и её тень переменными слоя: `--qr-bg` — стекло, `--qr-bg2` — оно же там, где картинку под ним не размывают
+ * (соседние карточки ленты, облегчённый вид): во столько же раз плотнее, во сколько было у обычного стекла (0,47 → 0,8).
+ */
+export function qrPlateCss(st, cq) {
+  const n = parseInt(st.plate.slice(1), 16), rgb = `${n >> 16}, ${(n >> 8) & 255}, ${n & 255}`, a = st.plateA / 100;
+  return `--qr-bg:rgba(${rgb}, ${a});--qr-bg2:rgba(${rgb}, ${Math.min(1, +(a * 1.7).toFixed(3))});--qr-sh:${st.shA ? `${cq(st.shX)} ${cq(st.shY)} ${cq(st.shB * 2)} rgba(0, 0, 0, ${st.shA / 100})` : "none"};`;
+}
+/** Насколько кромка гаснет книзу: у стекла на 70 %, а чем плотнее выбранная кромка, тем меньше, плотная ровная по всему краю. */
+export const qrRimFall = (rimA) => +(0.7 * Math.min(1, Math.max(0, (90 - rimA) / 52))).toFixed(3);
+/**
  * Разметка кода на карточке: стекло (картинка под ним размыта, как в ролике), светлая кромка ярче сверху, белый квадрат
  * с кодом, логотип в центре и строки. Появляется, как в ролике: стекло 350 мс, строки по одной (CSS, screen.css);
  * разметка та же — анимация не повторяется; место (left, top) страница ставит отдельно, поэтому перенос пальцем её
  * тоже не повторяет. `cq(px)` переводит пиксели кадра в единицы карточки.
  */
-export function qrHTML({ g, W, uid, logoUrl, cq, label, fonts = QR_FONTS, still = false }) {
-  const L = QR_LOOK, m = g.mod, R = L.radius * m, rim = Math.max(0.5, 0.5 * m);
+export function qrHTML({ g, W, uid, logoUrl, cq, label, fonts = QR_FONTS, still = false, style = QR_STYLE_DEFAULT }) {
+  const L = QR_LOOK, m = g.mod, R = L.radius * m, st = style, rim = Math.max(0.5, 0.5 * m) * st.rimW, a = st.rimA / 100;
   const ox = g.tx + L.quiet * m, oy = g.ty + L.quiet * m;
   const code = codeSvg(sampleRows(!!logoUrl), ox, oy, m, !!logoUrl);
   let logo = "";
@@ -291,10 +306,10 @@ export function qrHTML({ g, W, uid, logoUrl, cq, label, fonts = QR_FONTS, still 
     return `<text class="qrr" x="${n2(x.x)}" y="${n2(x.y)}" style="${off};animation-delay:${QR_ANIM.lineStartMs + i * QR_ANIM.lineStepMs}ms" font-family="${f.family}" font-weight="${f.weight}" font-size="${n2(x.px)}"${x.track ? ` letter-spacing="${n2(x.track * x.px)}"` : ""} fill="${x.color}"${x.alpha < 1 ? ` fill-opacity="${x.alpha}"` : ""}>${esc(x.text)}</text>`;
   }).join("");
   const gid = `qrim-${String(uid).replace(/[^\w-]/g, "_")}`;
-  return `<div class="pk-qr${still ? " still" : ""}" data-k="qr" role="button" aria-label="${esc(label)}" style="width:${cq(g.w)};height:${cq(g.h)};--qr-r:${cq(R)};--qr-bl:${cq(qrBlurPx(W))}">`
+  return `<div class="pk-qr${still ? " still" : ""}" data-k="qr" role="button" aria-label="${esc(label)}" style="width:${cq(g.w)};height:${cq(g.h)};--qr-r:${cq(R)};--qr-bl:${cq(st.plateA > 0 ? qrBlurPx(W) : 0)};${qrPlateCss(st, cq)}">`
     + `<i class="qg"></i><svg viewBox="0 0 ${g.w} ${g.h}" aria-hidden="true">`
-    + `<defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".376"/><stop offset="1" stop-color="#fff" stop-opacity=".113"/></linearGradient></defs>`
-    + `<rect x="${n2(rim / 2)}" y="${n2(rim / 2)}" width="${n2(g.w - rim)}" height="${n2(g.h - rim)}" rx="${n2(R - rim / 2)}" fill="none" stroke="url(#${gid})" stroke-width="${n2(rim)}"/>`
+    + `<defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${st.rim}" stop-opacity="${n2(a)}"/><stop offset="1" stop-color="${st.rim}" stop-opacity="${+(a * (1 - qrRimFall(st.rimA))).toFixed(3)}"/></linearGradient></defs>`
+    + (rim ? `<rect x="${n2(rim / 2)}" y="${n2(rim / 2)}" width="${n2(g.w - rim)}" height="${n2(g.h - rim)}" rx="${n2(R - rim / 2)}" fill="none" stroke="url(#${gid})" stroke-width="${n2(rim)}"/>` : "")
     + `<g class="qrc"><rect x="${n2(g.tx)}" y="${n2(g.ty)}" width="${g.tile}" height="${g.tile}" rx="${n2(L.tileRadius * m)}" fill="#fff" fill-opacity=".98"/>${code.svg}${logo}</g>`
     + rows + `</svg></div>`;
 }

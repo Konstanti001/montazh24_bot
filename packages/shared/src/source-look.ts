@@ -43,16 +43,18 @@ const TABLES = Object.fromEntries(Object.entries(WIDTHS).map(([k, x]) => [k, new
 /** The width of a text of the footnote, px of the frame; a letter the table lacks counts as a wide one. */
 export const sourceTextPx = (t: string, em: number, bold = false): number => [...t].reduce((n, c) => n + (TABLES[bold ? "bold" : "text"].get(c) ?? 700), 0) * em / 1000;
 export const sourceRowPx = (r: SourceRow): number => r.runs.reduce((n, x) => n + sourceTextPx(x.t, r.em, x.b), 0);
-/** The height of the rows with the thin line over them, px of the frame. */
-export const sourceHeight = (c: SourceCaption): number => SOURCE_LOOK.rule.h + SOURCE_LOOK.rule.gap + c.rows.reduce((n, r) => n + Math.round(r.em * SOURCE_LOOK.lh), 0) + (c.rows.length - 1) * SOURCE_LOOK.gap;
+/** The height of the rows with the thin line over them, px of the frame; `k`: the size chosen in the style editor (1 = as is). */
+export const sourceHeight = (c: SourceCaption, k = 1): number => Math.round(SOURCE_LOOK.rule.h * k) + Math.round(SOURCE_LOOK.rule.gap * k)
+  + c.rows.reduce((n, r) => n + Math.round(r.em * SOURCE_LOOK.lh * k), 0) + (c.rows.length - 1) * Math.round(SOURCE_LOOK.gap * k);
 
 /**
  * Where the footnote stands: its left edge, its lowest edge and the room of a row, px. In a tall frame over the player's
  * captions (the lowest 14 %, `safeZone` of the page) and short of the column of buttons (it starts at x 900 of 1080); a
- * look with a window between black bars keeps it on the picture.
+ * look with a window between black bars keeps it on the picture. Made larger (`k`), it starts closer to the frame's edge
+ * when its longest row would not fit otherwise.
  */
-export function sourcePlace(deco: Parameters<typeof frameBars>[0], W: number, H: number): { x: number; bottom: number; room: number } {
-  const tall = H / W > 1.5, fb = frameBars(deco, W, H), x = (W - 920) / 2;
+export function sourcePlace(deco: Parameters<typeof frameBars>[0], W: number, H: number, k = 1): { x: number; bottom: number; room: number } {
+  const tall = H / W > 1.5, fb = frameBars(deco, W, H), x = Math.round(Math.min((W - 920) / 2, (W - sourceRoom(tall) * k) / 2));
   const low = tall ? 0.86 * H : 0.94 * H;
   return { x, bottom: Math.round(Math.min(low, fb.bottom > 0 ? (1 - fb.bottom) * H - 40 : low)), room: sourceRoom(tall) };
 }

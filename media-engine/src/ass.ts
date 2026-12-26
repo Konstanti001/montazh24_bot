@@ -1,4 +1,4 @@
-import { placeApart, SOURCE_LOOK, sourceHeight, sourcePlace, sourceRuleColor, AYAH_NUMBER_RE, MUSHAF_FONT_ID, mushafText, animMsOf, assAlign, lineBox, titleAnimOf, trAnimOf, type AnimSet, fontForWord, fontInfo, LABEL_ORNAMENTS, LABEL_SYMBOLS, ornamentColor, scriptOf, frameSize, NEUTRAL_FX, PERSPECTIVE_PX, titleLook, TOPIC_FADE_IN_MS, TOPIC_FADE_OUT_MS, TOPIC_GAP_EM, LABEL_HEAD_GAP_EM, topicSizePx, type ReelLabel, TRANSLATION_PLACE_Y, type Brandbook, type TextAnim, type TextFx, type Word, stackZones, logoBaseY, logoDesignY, logoInStack, frameBars, FONT_ADV, fitTexts, roughLines, realLines, stackOf, type FitLine, type ZoneKey, type ZoneUnit } from "@montazher/shared";
+import { captionSize, placeApart, widestLine, labelLookOf, reciterLookOf, signLookOf, sourceLookOf, topicLookOf, SOURCE_LOOK, sourceHeight, sourcePlace, sourceRuleColor, AYAH_NUMBER_RE, MUSHAF_FONT_ID, mushafText, animMsOf, assAlign, lineBox, titleAnimOf, trAnimOf, type AnimSet, fontForWord, fontInfo, LABEL_ORNAMENTS, LABEL_SYMBOLS, ornamentColor, scriptOf, frameSize, NEUTRAL_FX, PERSPECTIVE_PX, titleLook, TOPIC_FADE_IN_MS, TOPIC_FADE_OUT_MS, TOPIC_GAP_EM, LABEL_HEAD_GAP_EM, type ReelLabel, TRANSLATION_PLACE_Y, type Brandbook, type TextAnim, type TextFx, type Word, stackZones, logoBaseY, logoDesignY, logoInStack, frameBars, FONT_ADV, fitTexts, roughLines, realLines, stackOf, type FitLine, type ZoneKey, type ZoneUnit } from "@montazher/shared";
 
 /** #RRGGBB -> ASS &H00BBGGRR */
 export function assColor(hex: string): string {
@@ -88,6 +88,8 @@ interface Layer {
   numMark?: "mushaf" | "ring" | "rosette";
   /** The stretch of that sign, %: its own, see `signStretch`. */
   sign?: { x: number; y: number };
+  /** What that sign has of its own (colour, outline, shadow, size), Mi 2026-12-26. */
+  signLook?: ReturnType<typeof signLookOf>;
 }
 
 /**
@@ -153,8 +155,16 @@ function fontSize(font: string, sizePx: number): number {
 /** A layer as the count of its lines needs it (packages/shared/src/textfit.ts). */
 function fitLine(l: Layer, upper: boolean): FitLine {
   const f = fontInfo(l.font);
-  return { px: l.sizePx, em: f.k * f.css, k: f.k, adv: FONT_ADV[f.id], sx: l.fx.scaleX, sy: l.fx.scaleY, sp: l.fx.spacing, box: l.fx.box, upper, ...(l.sign ? { num: l.sign.x / l.fx.scaleX } : {}) };
+  return { px: l.sizePx, em: f.k * f.css, k: f.k, adv: FONT_ADV[f.id], sx: l.fx.scaleX, sy: l.fx.scaleY, sp: l.fx.spacing, box: l.fx.box, upper, ...(l.sign ? { num: (l.sign.x / l.fx.scaleX) * (l.signLook?.k ?? 1) } : {}) };
 }
+
+/**
+ * libass keeps the plate of a line (BorderStyle 4) level however the line is turned or slanted, and the card turns it with
+ * the letters. So the plate of a turned caption is drawn as a shape of its own (`plate` in `buildAss`), and its style has none.
+ */
+const turnedPlate = (l: Layer): boolean => l.fx.box && !!(l.fx.rotate || l.fx.tilt || l.fx.turn || l.fx.slant);
+const bare = (l: Layer): Layer => (turnedPlate(l) ? { ...l, outlinePx: 0, fx: { ...l.fx, box: false } } : l);
+const platePad = (sizePx: number): number => Math.max(6, Math.round(sizePx * 0.22));
 
 /** Style line of a layer: font, colours, outline or plate, plain shadow, spacing and width. */
 function styleLine(name: string, l: Layer, align: number, marginV: number, active: string, ml = 80, mr = 80): string {
@@ -166,7 +176,7 @@ function styleLine(name: string, l: Layer, align: number, marginV: number, activ
     // coloured word, and see-through boxes would overlap). The invisible outline is the padding.
     const alpha = Math.round((1 - l.fx.boxOpacity) * 255).toString(16).padStart(2, "0").toUpperCase();
     const back = assColor(l.fx.boxColor).replace(/^&H00/, `&H${alpha}`);
-    const pad = Math.max(6, Math.round(l.sizePx * 0.22));
+    const pad = platePad(l.sizePx);
     return `Style: ${name},${l.font},${fontSize(l.font, l.sizePx)},${assColor(l.color)},${active},&HFF000000,${back},0,0,0,0,${r1(l.fx.scaleX)},${r1(l.fx.scaleY)},${r1(l.fx.spacing)},0,4,${pad},0,${align},${ml},${mr},${marginV},-1`;
   }
   return `Style: ${name},${l.font},${fontSize(l.font, l.sizePx)},${assColor(l.color)},${active},${assColor(l.outlineColor)},&H80000000,0,0,0,0,${l.fx.scaleX},${l.fx.scaleY},${r1(l.fx.spacing)},0,1,${l.outlinePx},${shadow},${align},${ml},${mr},${marginV},-1`;
@@ -266,16 +276,36 @@ const AYAH_MARK_PAPER = "#F1E4C3", AYAH_MARK_INK = "#2A1F14";
 const ROSETTE_FONT = "Firdaws Ayah Rosette Bold", ROSETTE_METRICS = "Scheherazade New Bold", ROSETTE_SIZE = 1;
 /** The mushaf of Medina's font: digits typed after an ayah come out inside its own ornament (Mi 2026-12-13 default). */
 const MUSHAF_FONT = "KFGQPC Uthmanic Script HAFS";
-/** Tags of the ayah number sign's own look; also in the glow copy, so the sign never glows. */
-function markLook(fs: number, tall: number): string {
+/**
+ * Tags of the ayah number sign's own look; also in the glow copy, so the sign never glows. `own`: what the person gave the
+ * sign in the style editor; its shadow is drawn once, not in the glow copy (`under`) too.
+ */
+function markLook(fs: number, tall: number, own: NonNullable<Layer["signLook"]> = {}, under = false): string {
   // The dark edge: 2.2% of the sign's size outside the paper (the editor's SVG stroke 52 of 1327 units, half outside).
-  return `\\c${assColor(AYAH_MARK_PAPER)}&\\3c${assColor(AYAH_MARK_INK)}&\\1a&H00&\\3a&H00&\\bord${r1(Math.max(1.5, fs * tall / 100 * 0.022))}\\shad0\\blur0\\be0`;
+  const usual = Math.max(1.5, fs * tall / 100 * 0.022), edge = own.ol && own.ol[0] >= 0 ? own.ol[0] : usual;
+  const look = `\\c${assColor(own.color ?? AYAH_MARK_PAPER)}&\\3c${assColor(own.ol?.[1] ?? AYAH_MARK_INK)}&\\1a&H00&\\3a&H00&\\bord${r1(edge)}\\shad0\\blur0\\be0`;
+  return look + (own.sh && !under ? shadowTags(own.sh, edge) : "");
+}
+/** A shadow of a caption's own: how far it falls and how soft it is (letters without an outline must not blur themselves). */
+const shadowTags = (sh: readonly [number, number, number], outlinePx: number): string =>
+  `\\xshad${sh[0]}\\yshad${sh[1]}${sh[2] > 0 ? `${outlinePx ? "" : "\\bord1\\3a&HFF&"}\\blur${r1(sh[2])}` : ""}`;
+/** The same for the mushaf's sign and the ornament, which otherwise look like the letters of their line. */
+function signTags(l: Layer, under: boolean): string {
+  const own = l.signLook;
+  if (!own || under) return "";
+  const edge = own.ol && own.ol[0] >= 0 ? own.ol[0] : l.outlinePx;
+  return (own.color ? `\\c${assColor(own.color)}&` : "")
+    // (a line without an outline has a see-through one for its soft shadow: the sign's own must be seen)
+    + (own.ol ? `\\bord${r1(edge)}\\3c${assColor(own.ol[1] ?? l.outlineColor)}&\\3a&H00&` : "")
+    + (own.sh !== undefined ? `\\shad0\\xshad0\\yshad0\\blur0${own.sh ? shadowTags(own.sh, edge) : ""}` : "");
 }
 function markWords(words: string[], l: Layer, arabicFont: string, after: string, active?: { i: number; color: string; pop: boolean }, signGrow = ""): string {
   const own = fontInfo(l.font);
   // Amiri's thin strokes and stacked vowel marks turn into a smudge among bold Cyrillic letters on a phone:
   // inside Russian or English text Arabic words take the bolder Noto Naskh instead.
   const arFont = !own.scripts.includes("ar") && /^Amiri/.test(arabicFont) ? "Noto Naskh Arabic Bold" : arabicFont;
+  // The glow copy under the text (its letters are see-through); the sign's size and colours of its own (Mi 2026-12-26).
+  const under = after.includes("\\1a&HFF&"), signK = l.signLook?.k ?? 1, signOwn = signTags(l, under);
   // Neighbouring words with the same markup share one run: «(رضي الله عنهم)» keeps its right-to-left order.
   const runs: { open: string; text: string; solo: boolean; sign?: boolean }[] = [];
   // Ayahs the reciter joined are one line with a number inside it too («… ۝٣ …», Mi 2026-12-16): each piece up to a
@@ -317,21 +347,21 @@ function markWords(words: string[], l: Layer, arabicFont: string, after: string,
     // with the stretched letters, and without the slant; it grows with them when they come in (`signGrow`). The editor and
     // the card undo the same on it (`signKeep`).
     const even = l.sign ?? signStretch(l.fx), level = `\\fsp0${signGrow || `\\fscx${even.x}\\fscy${even.y}`}\\fax0`;
-    const nfs = fontSize(NUMBER_METRICS, l.sizePx * 0.85);
+    const nfs = fontSize(NUMBER_METRICS, l.sizePx * 0.85 * signK);
     // «Узор» (Mi 2026-12-16): Scheherazade New's ornament with the number inside, one ready glyph of our font (its rule
     // turns «۝» and the digits into it), in the line's colours like the mushaf's sign, round and level as below.
     const at = runs.length;
-    if (num && l.numMark === "rosette") runs.push({ open: `\\fn${ROSETTE_FONT}\\fs${fontSize(ROSETTE_METRICS, l.sizePx * ROSETTE_SIZE)}${level}`, text: num[1]!, solo: true });
+    if (num && l.numMark === "rosette") runs.push({ open: `\\fn${ROSETTE_FONT}\\fs${fontSize(ROSETTE_METRICS, l.sizePx * ROSETTE_SIZE * signK)}${level}${signOwn}`, text: num[1]!, solo: true });
     // A mushaf font that frames the digits itself (KFGQPC Uthmanic HAFS) draws the number in its own ornament, in the line's
     // colours and at its size, unless the ring was chosen (the editor and the page show the ring then too). Until 2026-12-25
     // it was a part of the line and was squeezed and slanted with it; a line with no stretch and no slant needs no tags.
     else if (num && own.ownMark && l.numMark !== "ring") {
-      const plain = !l.fx.slant && !l.fx.spacing && even.x === Math.round(l.fx.scaleX) && even.y === Math.round(l.fx.scaleY);
-      runs.push(plain ? { open: "", text: num[1]!.slice(1), solo: false } : { open: level, text: num[1]!.slice(1), solo: true });
+      const plain = signK === 1 && !signOwn && !l.fx.slant && !l.fx.spacing && even.x === Math.round(l.fx.scaleX) && even.y === Math.round(l.fx.scaleY);
+      runs.push(plain ? { open: "", text: num[1]!.slice(1), solo: false } : { open: `${signK === 1 ? "" : `\\fs${fontSize(l.font, l.sizePx * signK)}`}${level}${signOwn}`, text: num[1]!.slice(1), solo: true });
     }
     // The mushaf's sign in any other ayah font: the digits alone in its font, in the line's colours, round as above.
-    else if (num && l.numMark === "mushaf") runs.push({ open: `\\fn${MUSHAF_FONT}\\fs${fontSize(MUSHAF_FONT, l.sizePx * 0.9)}${level}`, text: num[1]!.slice(1), solo: true });
-    else if (num) runs.push({ open: `\\fn${NUMBER_FONT}\\fs${nfs}${level}${markLook(nfs, even.y)}`, text: num[1]!, solo: true });
+    else if (num && l.numMark === "mushaf") runs.push({ open: `\\fn${MUSHAF_FONT}\\fs${fontSize(MUSHAF_FONT, l.sizePx * 0.9 * signK)}${level}${signOwn}`, text: num[1]!.slice(1), solo: true });
+    else if (num) runs.push({ open: `\\fn${NUMBER_FONT}\\fs${nfs}${level}${markLook(nfs, even.y, l.signLook, under)}`, text: num[1]!, solo: true });
     if (runs.length > at) runs[at]!.sign = true;
   });
   // libass moves slanted letters aside (`slantShift`), and the level sign stays: the space before it grows by as much and
@@ -373,7 +403,7 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
   // Across the frame: the text is centred between the side margins, so uneven margins move its middle.
   const { cx, ml, mr } = lineBox(s.positionX, s.lineW, W);
   const active = assColor(s.activeWordColor);
-  let main: Layer = { font: s.font, sizePx: s.sizePx, color: s.color, outlineColor: s.outlineColor, outlinePx: s.outlinePx, shadow: s.shadow, fx: shearFx(cameraFx(s.fx)), numMark: s.numMark, sign: signStretch(s.fx) };
+  let main: Layer = { font: s.font, sizePx: s.sizePx, color: s.color, outlineColor: s.outlineColor, outlinePx: s.outlinePx, shadow: s.shadow, fx: shearFx(cameraFx(s.fx)), numMark: s.numMark, sign: signStretch(s.fx), signLook: signLookOf(s.sign) };
   const t = s.translation;
   const toAr = translation?.to === "ar";
   let tr: Layer = {
@@ -400,25 +430,39 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
   // there is always room it does not take). Numbers: `topicSizePx` and its note in @montazher/shared. A theme moved
   // apart from the title on the single screen (`Z.topic`) is no subheading any more and keeps its own size (Mi 2026-12-20).
   const headOn = s.title.on && (opts.labels ?? []).some((l) => l.big && assText(l.text));
-  const topicPx = topicSizePx(title.sizePx, headOn && !Z?.topic);
-  const topic: Layer = { ...title, sizePx: topicPx, outlinePx: topicPx !== title.sizePx ? Math.round(title.outlinePx * (topicPx / title.sizePx) * 10) / 10 : title.outlinePx };
+  /** A caption's look as a layer of the engine. */
+  const layerOf = (c: ReturnType<typeof topicLookOf>): Layer => ({ font: c.font, sizePx: c.sizePx, color: c.color, outlineColor: c.outlineColor, outlinePx: c.outlinePx, shadow: c.shadow, fx: shearFx(cameraFx(c.fx)) });
+  // Since 2026-12-26 it may have a look of its own (`s.topic`); what it does not say is the title's.
+  const tp = topicLookOf(s.topic, { ...tt, shadow: title.shadow }, headOn && !Z?.topic);
+  const topicPx = tp.sizePx, topic: Layer = layerOf(tp);
+  const topicText = (text: string) => (tp.uppercase ? text.toUpperCase() : text).split(/\s+/);
   const topicGap = Math.round(topicPx * TOPIC_GAP_EM);
   const topicAlign = headOn ? assAlign(s.title.align) + 6 : assAlign(s.title.align);
   let topicMv = headOn ? H - titleMv + topicGap : titleMv;
   let topicOrg = headOn ? { x: titleCx, y: H - titleMv + topicGap + topicPx * 0.5 } : titleOrg;
   // The surah and ayah name: small, straight; the style may give it its own font, size, colour and spaced letters.
   const ls = s.label;
-  const labelFx0 = cameraFx(s.headLook === "translation" ? t.fx : s.fx);
-  const label: Layer = {
-    ...head_, font: ls.font !== "auto" ? ls.font : head_.font, sizePx: ls.sizePx || Math.max(28, Math.round(head_.sizePx * 0.55)), color: ls.color || head_.color,
-    fx: { ...labelFx0, rotate: 0, tilt: 0, turn: 0, skewY: 0, slant: 0, ...(ls.spacing ? { spacing: ls.spacing } : {}),
-      // The card draws the name straight even when the ayah is stretched («Стандартный»: 125 × 150 %), so the reel does too.
-      ...(Z ? { scaleX: 100, scaleY: 100 } : {}) },
-  };
-  const labelUpper = ls.uppercase ?? false;
-  // The reciter's name: its own small layer, in the main line's outline colour for its glow.
+  const labelFrom = { ...head_, fx: headRaw.fx }, lk = labelLookOf(ls, labelFrom), label: Layer = layerOf(lk);
+  // The card draws the name straight even when the ayah is stretched («Стандартный»: 125 × 150 %), so the reel does too; a
+  // frame laid out the old way (no zones) keeps the ayah's stretch.
+  if (!ls.fx && !Z) { const f = cameraFx(headRaw.fx); label.fx = { ...label.fx, scaleX: f.scaleX, scaleY: f.scaleY }; }
+  const labelUpper = lk.uppercase;
+  // The reciter's name: its own small layer, a soft light of its own colour or the main line's thin outline.
   const rs = s.reciter;
-  const reciter: Layer = { font: rs.font, sizePx: rs.sizePx, color: rs.color || s.color, outlineColor: rs.glow ? rs.color || s.color : s.outlineColor, outlinePx: rs.glow ? 0 : Math.min(2, s.outlinePx), shadow: false, fx: { ...NEUTRAL_FX, glow: rs.glow * 0.5, spacing: rs.spacing } };
+  const reciter: Layer = layerOf(reciterLookOf(rs, s));
+  /**
+   * On a card of the Quran these two are one line whatever their size (`captionSize`, as on the page). Near the width of the
+   * frame libass is told so, or it would break the line at the margins.
+   */
+  const oneRow = (l: Layer, upper: boolean, kind?: "reciter"): string => {
+    const texts = Z ? (opts.labels ?? []).filter((x) => !x.big && x.kind === kind).map((x) => assText(x.text)).filter(Boolean) : [];
+    if (!texts.length) return "";
+    l.sizePx = Math.min(...texts.map((x) => captionSize(x, fitLine(l, upper), W)));
+    return texts.some((x) => widestLine(x, fitLine(l, upper), Infinity) > (W - 160) * 0.85) ? "\\q2" : "";
+  };
+  const labelRow = oneRow(label, labelUpper), recRow = oneRow(reciter, rs.uppercase, "reciter");
+  /** «Источник»: its colours and scale. */
+  const srcLook = sourceLookOf(s.source);
   // Where the translation goes: under the main line (the main line moves up to make room), over it,
   // or at a place of its own in the frame.
   const place = t.place;
@@ -517,7 +561,7 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
   /** Where the zone pass put the captions (px); null = where the style puts them. */
   let labelTop: number | null = null, headBottom: number | null = null, topicTop: number | null = null, recBottom: number | null = null;
   /** «Источник» (Mi 2026-12-22): the footnote stands at its own place, or where the zone pass put it. */
-  const srcCap = (opts.labels ?? []).find((l) => l.kind === "source" && l.rows?.length), srcAt = sourcePlace(s.deco, W, H);
+  const srcCap = (opts.labels ?? []).find((l) => l.kind === "source" && l.rows?.length), srcAt = sourcePlace(s.deco, W, H, srcLook.k);
   let srcBottom = srcAt.bottom;
   let labelPlace = ls.place, fixedLineY = s.deco.positionY * H;
   /**
@@ -535,7 +579,7 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
     const headTexts = s.title.on ? all.filter((l) => l.big).map((l) => assText(l.text)).filter(Boolean) : [];
     const topicTexts = all.filter((l) => l.kind === "topic").map((l) => assText(l.text)).filter(Boolean);
     const room = Math.max(200, W - titleMl - titleMr);
-    const rows = (texts: string[], l: Layer) => Math.max(1, ...texts.map((x) => visLines(x, l, room, !!tt.uppercase)));
+    const rows = (texts: string[], l: Layer) => Math.max(1, ...texts.map((x) => visLines(x, l, room, l === topic ? tp.uppercase : !!tt.uppercase)));
     /** A moved caption keeps its top edge in the upper zone and its bottom edge in the lower one; without a height it
      *  joins the column from the ayah's side (the 10 % here only tell the pass the side, as on the card). */
     const spot = (k: ZoneKey, natural: "top" | "bottom", top: number, h: number) => {
@@ -596,7 +640,7 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
       units.push({ id: "rec", ...p, bottom: p.top + h, h, put: (dy) => { recBottom = p.top + h + dy; } });
     }
     if (srcCap) {
-      const h = sourceHeight({ rows: srcCap.rows! }), p = spot("src", "bottom", srcAt.bottom - h, h);
+      const h = sourceHeight({ rows: srcCap.rows! }, srcLook.k), p = spot("src", "bottom", srcAt.bottom - h, h);
       units.push({ id: "src", ...p, bottom: p.top + h, h, put: (dy) => { srcBottom = Math.round(p.top + h + dy); } });
     }
     stackZones(units, H, 0).forEach((dy, i) => units[i]!.put(dy));
@@ -631,7 +675,7 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
     const heads = s.title.on ? [...all.filter((l) => l.big).map((l) => l.text), b.overlay.titleCard.text].map(assText).filter(Boolean) : [];
     const topics = all.filter((l) => l.kind === "topic").map((l) => assText(l.text)).filter(Boolean);
     if (!heads.length && !topics.length) return 0;
-    const linesOf_ = (texts: string[], l: Layer) => Math.max(0, ...texts.map((x) => visLines(x, l, room, !!tt.uppercase)));
+    const linesOf_ = (texts: string[], l: Layer) => Math.max(0, ...texts.map((x) => visLines(x, l, room, l === topic ? tp.uppercase : !!tt.uppercase)));
     const base = H - titleMv;
     const headH = tall(title) * linesOf_(heads, title);
     const topicH = tall(topic) * linesOf_(topics, topic);
@@ -862,7 +906,7 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
       if (p.lineY !== null) line(p.start, p.end, p.lineY, fade);
     });
   }
-  const subShift = slantShift(main, mainLines), trShift = slantShift(tr, trLines), titleShift = slantShift(title);
+  const subShift = slantShift(main, mainLines), trShift = slantShift(tr, trLines), titleShift = slantShift(title), topicShift = slantShift(topic), labelShift = slantShift(label), recShift = slantShift(reciter);
   const head = [
     "[Script Info]",
     "ScriptType: v4.00+",
@@ -878,9 +922,9 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
     styleLine("Sub", main, assAlign(s.align), subMarginV, active, Math.max(0, ml + subShift), Math.max(0, mr - subShift)),
     styleLine("Tr", tr, assAlign(t.align), trMarginV, active, Math.max(0, trMl + trShift), Math.max(0, trMr - trShift)),
     styleLine("Title", title, assAlign(s.title.align), titleMv, active, Math.max(0, titleMl + titleShift), Math.max(0, titleMr - titleShift)),
-    styleLine("Topic", topic, topicAlign, topicMv, active, Math.max(0, titleMl + titleShift), Math.max(0, titleMr - titleShift)),
-    styleLine("Label", label, 8, Math.round(ls.positionY * H), active),
-    styleLine("Reciter", reciter, 2, Math.round(H - (recBottom ?? rs.positionY * H)), active),
+    styleLine("Topic", bare(topic), topicAlign, topicMv, active, Math.max(0, titleMl + topicShift), Math.max(0, titleMr - topicShift)),
+    styleLine("Label", bare(label), 8, Math.round(ls.positionY * H), active, 80 + labelShift, 80 - labelShift),
+    styleLine("Reciter", bare(reciter), 2, Math.round(H - (recBottom ?? rs.positionY * H)), active, 80 + recShift, 80 - recShift),
     `Style: Source,${SOURCE_LOOK.text},${r1(SOURCE_LOOK.em * SOURCE_LOOK.lh)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,-1`,
     // Shapes (lines, bars, the card): drawn with \\p1 at their own place, no outline or shadow of their own.
     "Style: Deco,Arial,20,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,-1",
@@ -913,11 +957,22 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
     const by = subShift - Math.round(subShift / 2);
     return `${Math.max(1, ml + by)},${Math.max(1, mr - by)}`;
   };
+  /**
+   * The ayah number's sign made larger than usual (`signLook.k`) has a deeper descent than the letters, and libass would lift
+   * the line by the difference; the card keeps the line where it is, so the reel lowers it by as much, px.
+   */
+  const signDrop = (() => {
+    const k = main.signLook?.k ?? 1;
+    if (k <= 1) return 0;
+    const low = (id: string, sizePx: number) => { const f = fontInfo(id); return (f.wd ?? 0) * sizePx * f.k * f.css; };
+    const [font, base] = main.numMark === "rosette" ? [ROSETTE_METRICS, ROSETTE_SIZE] : main.numMark === "ring" ? [NUMBER_METRICS, 0.85] : fontInfo(main.font).ownMark ? [main.font, 1] : [MUSHAF_FONT, 0.9];
+    return Math.max(0, Math.round((low(font, main.sizePx * base * k) - low(main.font, main.sizePx)) * ((main.sign?.y ?? 100) / 100)));
+  })();
   /** A line on layer 1, with its glow copy on layer 0 when the layer glows. */
-  const push = (start: number, end: number, style: string, l: Layer, text: (after: string, signGrow: string) => string, extra = "", at?: AnimAt, a: AnimSet = s, side = "0,0") => {
+  const push = (start: number, end: number, style: string, l: Layer, text: (after: string, signGrow: string) => string, extra = "", at?: AnimAt, a: AnimSet = s, side = "0,0", low = 0) => {
     const glow = glowTags(l);
     const gm = byMoment ? geomAt(start, end) : null;
-    const mv = gm ? (style === "Sub" ? gm.subMV : gm.trMV) : 0;
+    const mv = (gm ? (style === "Sub" ? gm.subMV : gm.trMV) : 0) || (low ? subMarginV : 0), at0 = mv && Math.max(1, mv - low);
     // A line measured as one line stays one line (libass would otherwise break a line that is a little longer than
     // measured, and the block would no longer be where the card, the line and the label are). A window look with the
     // translation on the black («Квадрат и титры») is measured the same way, though its block is not centred.
@@ -930,8 +985,25 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
     // Each line kind has its own layers: libass moves lines that overlap on one layer out of each other's way,
     // and a glow copy would push the translation off its place.
     const base = style === "Tr" ? 2 : 0;
-    if (glow) lines.push(`Dialogue: ${base},${assTime(start)},${assTime(end)},${style},,${side},${mv},,{${extra}${gfx}${glow}}${text(gfx + glow, signGrow)}`);
-    lines.push(`Dialogue: ${base + (glow ? 1 : 0)},${assTime(start)},${assTime(end)},${style},,${side},${mv},,${extra || fx ? `{${extra}${fx}}` : ""}${text(fx, signGrow)}`);
+    if (glow) lines.push(`Dialogue: ${base},${assTime(start)},${assTime(end)},${style},,${side},${at0},,{${extra}${gfx}${glow}}${text(gfx + glow, signGrow)}`);
+    lines.push(`Dialogue: ${base + (glow ? 1 : 0)},${assTime(start)},${assTime(end)},${style},,${side},${at0},,${extra || fx ? `{${extra}${fx}}` : ""}${text(fx, signGrow)}`);
+  };
+
+  /** How many lines a caption takes in its room and how high one of them is, px. */
+  const capRows = (l: Layer, text: string, upper: boolean, room: number) => ({ n: realLines(text, fitLine(l, upper), room), h: fontSize(l.font, l.sizePx) * (l.fx.scaleY / 100) });
+  /**
+   * The plate of a turned caption: a rectangle around its lines, turned about the same point. `y` is the top of its lines
+   * (`an` 8) or their bottom (`an` 2), `x` their middle, or their side with `al`.
+   */
+  const plate = (o: { l: Layer; text: string; upper: boolean; room: number; start: number; end: number; layer: number; fade: string; org: { x: number; y: number }; x: number; al?: string; an: number; y: number }) => {
+    const { l } = o;
+    if (!turnedPlate(l)) return;
+    const { n, h } = capRows(l, o.text, o.upper, o.room), pad = platePad(l.sizePx), tw = widestLine(o.text, fitLine(l, o.upper), o.room);
+    const w = Math.round(tw + 2 * pad), hh = Math.round(n * h + 2 * pad), lean = Math.round(Math.tan((l.fx.slant * Math.PI) / 180) * hh), d = Math.max(0, lean), u = Math.max(0, -lean);
+    const cx = o.al === "left" ? o.x + tw / 2 : o.al === "right" ? o.x - tw / 2 : o.x, cy = o.an === 8 ? o.y + (n * h) / 2 : o.y - (n * h) / 2;
+    const turn = fxTags({ ...l, fx: { ...NEUTRAL_FX, rotate: l.fx.rotate, tilt: l.fx.tilt, turn: l.fx.turn } }, o.org);
+    const a = Math.round((1 - l.fx.boxOpacity) * 255).toString(16).padStart(2, "0").toUpperCase();
+    lines.push(`Dialogue: ${o.layer},${assTime(o.start)},${assTime(o.end)},Deco,,0,0,0,,{${o.fade}\\an5\\pos(${Math.round(cx)},${Math.round(cy)})${turn}\\c${assColor(l.fx.boxColor).replace("&H00", "&H")}&\\1a&H${a}&\\p1}m ${d} 0 l ${w + d} 0 ${w + u} ${hh} ${u} ${hh}{\\p0}`);
   };
 
   /** The title's own entrance tags, for the text and for its glow copy; without one it keeps the usual soft fade. */
@@ -969,13 +1041,17 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
       // with the reel, the last stays to the end.
       const first = l.start <= 0.05, last = !(opts.labels ?? []).some((o) => o.kind === "topic" && o.start >= l.end - 0.01 && o !== l);
       const f0 = `\\fad(${first ? 150 : TOPIC_FADE_IN_MS},${last ? 0 : TOPIC_FADE_OUT_MS})`;
-      const fx = fxTags(topic, topicOrg), glow = glowTags(topic);
-      const words_ = titleText(text);
+      // Its lines are turned about the middle of them all, as on the card: with two lines it is half a line further.
+      const words_ = topicText(text), room = W - titleMl - titleMr, up = tp.uppercase, more = capRows(topic, text, up, room), an = topicAlign > 6 ? 8 : 2;
+      const org = { ...topicOrg, y: topicOrg.y + ((an === 8 ? 1 : -1) * (more.n - 1) * more.h) / 2 };
+      const fx = fxTags(bare(topic), org), glow = glowTags(topic);
+      plate({ l: topic, text, upper: up, room, start: l.start, end: l.end, layer: 11, fade: f0, org, an, y: an === 8 ? topicMv : H - topicMv, x: s.title.align === "left" ? titleMl : s.title.align === "right" ? W - titleMr : titleCx, al: s.title.align });
       if (glow) lines.push(`Dialogue: 11,${assTime(l.start)},${assTime(l.end)},Topic,,0,0,0,,{${f0}${fx}${glow}}${markWords(words_, topic, s.arabicFont, fx + glow)}`);
       lines.push(`Dialogue: ${glow ? 12 : 11},${assTime(l.start)},${assTime(l.end)},Topic,,0,0,0,,{${f0}${fx}}${markWords(words_, topic, s.arabicFont, fx)}`);
     }
     else if (l.kind === "reciter") {
-      const glow = glowTags(reciter), fx = fxTags(reciter, { x: W / 2, y: recBottom ?? rs.positionY * H });
+      const bottom = recBottom ?? rs.positionY * H, org = { x: W / 2, y: bottom - reciter.sizePx * 0.5 }, glow = glowTags(reciter), fx = recRow + fxTags(bare(reciter), org);
+      plate({ l: reciter, text, upper: rs.uppercase, room: recRow ? Infinity : W - 160, start: l.start, end: l.end, layer: 8, fade: "\\fad(400,0)", org, an: 2, y: bottom, x: W / 2 });
       const words_ = (rs.uppercase ? text.toUpperCase() : text).split(/\s+/);
       if (glow) lines.push(`Dialogue: 8,${assTime(l.start)},${assTime(l.end)},Reciter,,0,0,0,,{\\fad(400,0)${fx}${glow}}${markWords(words_, reciter, s.arabicFont, fx + glow)}`);
       lines.push(`Dialogue: 9,${assTime(l.start)},${assTime(l.end)},Reciter,,0,0,0,,{\\fad(400,0)${fx}}${markWords(words_, reciter, s.arabicFont, fx)}`);
@@ -983,24 +1059,31 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
     else if (l.kind === "source") {
       // The footnote: a short thin line, then its rows one under another, each at its own place (no line breaks here).
       // A soft dark halo under the letters keeps them readable on a bright picture.
-      const L = SOURCE_LOOK, rows = l.rows ?? [], at = `${assTime(l.start)},${assTime(l.end)}`, fade = `\\fad(${L.fadeMs},${L.fadeMs})`;
-      const c = (hex: string) => `\\1c${assColor(hex).replace("&H00", "&H")}&`;
-      let y = srcBottom - sourceHeight({ rows });
-      lines.push(`Dialogue: 9,${at},Deco,,0,0,0,,{${fade}\\an7\\pos(${srcAt.x},${y})${c(sourceRuleColor(s.deco))}\\bord0\\p1}m 0 0 l ${L.rule.w} 0 ${L.rule.w} ${L.rule.h} 0 ${L.rule.h}{\\p0}`);
-      y += L.rule.h + L.rule.gap;
+      const L = SOURCE_LOOK, k = srcLook.k, rows = l.rows ?? [], at = `${assTime(l.start)},${assTime(l.end)}`, fade = `\\fad(${L.fadeMs},${L.fadeMs})`;
+      const c = (hex: string, n = 1) => `\\${n}c${assColor(hex).replace("&H00", "&H")}&`;
+      const own = (srcLook.ol ? `\\bord${r1(srcLook.ol[0])}${c(srcLook.ol[1], 3)}` : "") + (srcLook.sh ? `\\4c&H000000&\\4a&H80&${shadowTags(srcLook.sh, srcLook.ol?.[0] ?? 0)}` : "");
+      let y = srcBottom - sourceHeight({ rows }, k);
+      const rw = Math.round(L.rule.w * k), rh = Math.round(L.rule.h * k);
+      lines.push(`Dialogue: 9,${at},Deco,,0,0,0,,{${fade}\\an7\\pos(${srcAt.x},${y})${c(sourceRuleColor(s.deco))}\\bord0\\p1}m 0 0 l ${rw} 0 ${rw} ${rh} 0 ${rh}{\\p0}`);
+      y += rh + Math.round(L.rule.gap * k);
       for (const r of rows) {
-        const tags = `${fade}\\an7\\q2\\pos(${srcAt.x},${y})\\fs${r1(r.em * L.lh)}`;
-        const runs = r.runs.map((x) => `{\\fn${x.b ? L.bold : L.text}${c(x.b ? L.color : L.dim)}}${x.t.replace(/[\\{}\r\n]/g, "")}`).join("");
-        lines.push(`Dialogue: 8,${at},Source,,0,0,0,,{${tags}\\1a&HFF&\\3c&H000000&\\3a&H50&\\bord4\\blur6}${runs}`, `Dialogue: 9,${at},Source,,0,0,0,,{${tags}}${runs}`);
-        y += Math.round(r.em * L.lh) + L.gap;
+        const tags = `${fade}\\an7\\q2\\pos(${srcAt.x},${y})\\fs${r1(r.em * L.lh * k)}`;
+        const runs = r.runs.map((x) => `{\\fn${x.b ? L.bold : L.text}${c(x.b ? srcLook.color : srcLook.dim)}}${x.t.replace(/[\\{}\r\n]/g, "")}`).join("");
+        if (srcLook.halo) lines.push(`Dialogue: 8,${at},Source,,0,0,0,,{${tags}\\1a&HFF&\\3c&H000000&\\3a&H50&\\bord4\\blur6}${runs}`);
+        lines.push(`Dialogue: 9,${at},Source,,0,0,0,,{${tags}${own}}${runs}`);
+        y += Math.round(r.em * L.lh * k) + Math.round(L.gap * k);
       }
     }
     else {
       // «Над текстом» / «Под текстом»: right over the ayah (or the translation over it) or right under the lowest line,
       // measured on the text shown while this label is on screen, so a short ayah keeps its label close.
       const at = labelAt(l.start, l.end);
-      const fx = fxTags(label, { x: W / 2, y: at.y });
-      lines.push(`Dialogue: 10,${assTime(l.start)},${assTime(l.end)},Label,,0,0,${at.mv},,{\\an${at.an}${fx}}${markWords((labelUpper ? text.toUpperCase() : text).split(/\s+/), label, s.arabicFont, `\\an${at.an}${fx}`)}`);
+      const org = { x: W / 2, y: at.y }, fx = `${labelRow}\\an${at.an}${fxTags(bare(label), org)}`, glow = glowTags(label);
+      plate({ l: label, text, upper: labelUpper, room: labelRow ? Infinity : W - 160, start: l.start, end: l.end, layer: 10, fade: "", org, an: at.an, y: at.an === 8 ? at.mv : H - at.mv, x: W / 2 });
+      const words_ = (labelUpper ? text.toUpperCase() : text).split(/\s+/);
+      // The glow is a copy of its own under the letters, as at the other layers (the card and the editor have always shown it).
+      if (glow) lines.push(`Dialogue: 10,${assTime(l.start)},${assTime(l.end)},Label,,0,0,${at.mv},,{${fx}${glow}}${markWords(words_, label, s.arabicFont, fx + glow)}`);
+      lines.push(`Dialogue: ${glow ? 13 : 10},${assTime(l.start)},${assTime(l.end)},Label,,0,0,${at.mv},,{${fx}}${markWords(words_, label, s.arabicFont, fx)}`);
     }
   }
 
@@ -1027,7 +1110,7 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
         const at = live || out ? { off, out } : undefined;
         const pop = s.popActiveWord && !(live && (s.anim === "zoom" || s.anim === "bounce" || s.anim === "cinema" || s.anim === "shihab" || s.anim === "away"));
         // A held part (or one shown again): the same words, none of them lit, while its translation is read.
-        push(start, end, "Sub", main, (after, signGrow) => markWords(shownWords, main, s.arabicFont, after, { i: w.hold || w.again ? -1 : i, color: active, pop }, signGrow), "", at, s, signSide(shownWords));
+        push(start, end, "Sub", main, (after, signGrow) => markWords(shownWords, main, s.arabicFont, after, { i: w.hold || w.again ? -1 : i, color: active, pop }, signGrow), "", at, s, signSide(shownWords), AYAH_NUMBER_RE.test(shownWords.at(-1) ?? "") ? signDrop : 0);
       });
     });
   }

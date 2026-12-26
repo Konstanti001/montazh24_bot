@@ -310,7 +310,7 @@ quran.get("/config", async (c) => {
     // рисует их теми же числами, что ролик (`LABEL_DECOR`), и красит узор по тому же правилу (`ornamentColor`).
     labelDecor: LABEL_DECOR_FORMATS.map((id) => {
       const d = LABEL_DECOR[id], k = labelDecorLook(id)!;
-      return { ...pickFont(d.font), id, size: k.sizePx, sp: k.spacing, upper: k.uppercase, one: d.one, ...(d.many ? { many: d.many } : {}) };
+      return { ...pickFont(d.font), id, font: d.font, size: k.sizePx, sp: k.spacing, upper: k.uppercase, one: d.one, ...(d.many ? { many: d.many } : {}) };
     }),
     ornaments: { chars: LABEL_ORNAMENTS.chars, gold: LABEL_ORNAMENTS.gold, light: LABEL_ORNAMENTS.light },
     maxAyahs: MAX_QURAN_AYAHS,

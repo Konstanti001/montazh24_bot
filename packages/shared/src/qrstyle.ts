@@ -58,6 +58,7 @@ export type QrCtaColor = keyof typeof QR_CTA_COLORS;
 /** Своя подпись: буквы кириллицей и латиницей, цифры, пробел и простые знаки; в кадре — заглавными. */
 export const QR_CTA_TEXT = /^[\u0400-\u04FFA-Za-z0-9 ·\-:!?.,«»"'@#/+&]{0,24}$/;
 
+const QR_HEX = /^#[0-9A-Fa-f]{6}$/;
 /** A field that is wrong falls back to its default on its own, the rest is kept. */
 const d = <T extends z.ZodType>(s: T, v: z.output<T>) => s.default(v as never).catch(v as never);
 
@@ -87,6 +88,26 @@ export const QrStyleSchema = z.object({
   motion: d(z.boolean(), true),
   /** Логотип пользователя в центре кода (если логотип включён в «Настройки → Логотип»). */
   logo: d(z.boolean(), true),
+  /**
+   * Плашка, кромка, буквы и тень — в «Редакторе стиля», у слоя «QR-код» (Mi 2026-12-26: «может даже на тот QR-код какой-то
+   * тень, чтобы можно было поставить»). Без правок — прежнее дымчатое стекло без тени. Белый квадрат с самим кодом не
+   * красится: на нём держится чтение камерой.
+   */
+  plate: d(z.string().regex(QR_HEX), "#121826"),
+  /** Плотность плашки, %; 0 — без плашки (и картинка под ней не размыта). */
+  plateA: d(z.number().int().min(0).max(100), 47),
+  rim: d(z.string().regex(QR_HEX), "#FFFFFF"),
+  /** Толщина кромки: 1 — обычная (полмодуля кода, 2,5 px), 0 — без неё. */
+  rimW: d(z.number().min(0).max(4), 1),
+  /** Яркость кромки сверху, %; книзу она слабее втрое. */
+  rimA: d(z.number().int().min(10).max(100), 38),
+  /** Цвет строк о суре (призыв и своя подпись красятся отдельно, `ctaColor`). */
+  ink: d(z.string().regex(QR_HEX), "#FFFFFF"),
+  /** Тень всей плашки: сдвиг, мягкость (px кадра) и плотность, %; плотность 0 — тени нет. */
+  shX: d(z.number().int().min(-24).max(24), 0),
+  shY: d(z.number().int().min(-24).max(24), 8),
+  shB: d(z.number().int().min(0).max(24), 12),
+  shA: d(z.number().int().min(0).max(100), 0),
 });
 export type QrStyle = z.infer<typeof QrStyleSchema>;
 export const QR_STYLE_DEFAULT: QrStyle = QrStyleSchema.parse({});

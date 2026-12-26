@@ -2,14 +2,15 @@
 // капсулы «что на кадре», слова настроек со стеклянной плашкой, низ со сводкой и «Сделать», тёмный режим с колёсами,
 // шторки и меню. Перенос одобренной примерки (/mnt/project-files/ai-montazher/quran-one-screen/js/ui.js): жесты, числа
 // и раскладка оттуда, данные — бота. Что рисует кадр — frame.js (`A`); сохранение, чтецы, кадры, сборка — quran.js (`H`).
-import { stackZones } from "./zones.js?v=20261224text";
+import { stackZones } from "./zones.js?v=20261226lay";
 import { mountDrum } from "./drum.js?v=20261224speed";
 import { pushBack } from "../backstack.js";
 import { SRC_MARK } from "./themes.js?v=20261220fzm";
 import { softGlow } from "./softglow.js?v=20261224speed";
 import { sameVoices, timelineVoice } from "./tlvoice.js?v=20261223voiced";
-import { pinPreview } from "./lookpv.js?v=20261226pair";
+import { pinPreview } from "./lookpv.js?v=20261226lay";
 import { mountSwap } from "./frameswap.js?v=20261226every";
+import { CAP_SIZE, capLook, capPut, capView } from "./caplayers.js?v=20261226lay";
 
 /** Подпись разметки тем в строке темы барабана. */
 const TOPIC_SRC_LABEL = { ruku: "руку", qul: "подтемы", zuhayli: "аз-Зухайли" };
@@ -202,8 +203,9 @@ export function mountScreen(A, H) {
       box._key = key;
       const html = q ? q.html : "";
       if ((box._html || "") !== html) {
-        // Тот же код, только пришёл шрифт и строки встали по нему: появление второй раз не играет, иначе код моргает.
-        box.classList.toggle("same", !!(q && box._same === q.same)); box._same = q ? q.same : "";
+        // Тот же код, только пришёл шрифт и строки встали по нему: появление второй раз не играет, иначе код моргает. В редакторе
+        // стиля тоже: там его вид меняют ползунком, и на каждом шаге строки пропадали бы.
+        box.classList.toggle("same", !!(q && (box._same === q.same || (l.scene && box._html)))); box._same = q ? q.same : "";
         box._html = html; box.innerHTML = html;
       }
     }
@@ -1120,7 +1122,7 @@ export function mountScreen(A, H) {
   function scene({ id, fontInfo }) {
     const pin = mk("div", "fs-scene", `<span class="fr">${FRAME}</span>`), fr = pin.firstChild;
     pin.dataset.id = id;
-    let lookId = id, now = null, smp = null, Y = null, m = null;
+    let lookId = id, now = null, smp = null, Y = null, m = null, labFmt = "", under = false;
     const p = () => P(lookId), Fh = () => FMT[now.fmt].h, inFrame = (fn) => A.framed(now.fmt, fn, now.logo);
     const r4 = (v) => Math.round(v * 1e4) / 1e4;
     /** Строка слоя: её элемент (рамка редактора берёт из него буквы), низ строки и переносится ли она. */
@@ -1128,6 +1130,12 @@ export function mountScreen(A, H) {
       const el = fr.querySelector(`.txt [data-k="${k}"]`), slot = el && (k === "head" ? el.parentElement : el.closest(".pk-ln"));
       return slot ? { el, y: (slot.getBoundingClientRect().bottom - R.top) / R.height, one: slot.classList.contains("one") } : null;
     };
+    // Подписи кадра тоже слои (Mi 2026-12-26: «чтобы любой слой можно было выделить… и настроить»): что у них стоит и куда
+    // пишется правка, считает caplayers.js; здесь — где они в кадре.
+    const capCtx = () => ({ fontInfo, under, decor: D.labelDecor.find((d) => d.id === labFmt) || null, mark: p().numMark });
+    const capEl = (k) => (k === "qr" ? fr.querySelector(".qrl .pk-qr") : fr.querySelector(`.txt [data-k="${k}"]`));
+    /** Рамка надписи на экране — по самим буквам, а не по строке во всю ширину. */
+    const inkRect = (el) => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect(); };
     const api = {
       mount(box, before, redraw) { box.insertBefore(pin, before); sc = pin; pin._paint = redraw; },
       unmount() { if (sc === pin) sc = null; pin.remove(); },
@@ -1149,6 +1157,8 @@ export function mountScreen(A, H) {
           if (o.act) for (let n = o.act[0]; n <= o.act[1]; n++) fr.querySelector(`.w[data-w="${n}"]`)?.classList.add("hl");
           // Тема без заголовка стоит на его месте и переносится сама; под заголовком она висит на нём.
           fr.querySelector('.txt > [data-u="hd"]')?.classList.toggle("topic", !S.titleOn);
+          labFmt = (smp.label[p().labelFmt] ? p().labelFmt : "") || l.page.label || "name";
+          under = !!fr.querySelector('.hd2[data-k="topic"]');
           Y = A.measure(l, smp);
           const R = fr.getBoundingClientRect(), lg = fr.querySelector('.txt [data-k="logo"]')?.getBoundingClientRect(), k = FMT[o.fmt].w / R.width;
           return {
@@ -1186,11 +1196,41 @@ export function mountScreen(A, H) {
       dropPut(sid) { A.setPut({ own: true, id: lookId, sid }, null); },
       /** Подпись, перенесённая на карточке, снова стоит, где велит стиль: её двигают в редакторе. */
       home(k) { const at = { ...p().at }; if (at[k]) { delete at[k]; p().at = at; } },
-      /** Подписи сцены переносятся тем же жестом, что на карточке. */
-      grab(e) {
-        const qr = e.target.closest(".qrl .pk-qr"), lay = qr ? null : e.target.closest(".txt [data-u]:not([data-fixed])");
-        if (!pin.contains(qr || lay)) return false;
-        m = { pin, qr, lay, x: e.clientX, y: e.clientY, mode: "" };
+      /** Вид подписи `k`, как она нарисована, правка в стиль и готовый вид на неё (caplayers.js). */
+      capSize: CAP_SIZE,
+      capMax: (k, px) => inFrame(() => A.capMax(pin._look, smp, k, px)),
+      capView: (k, style) => capView(k, style, capCtx()),
+      capPut: (k, style, patch) => capPut(k, style, capCtx(), patch),
+      capLook: (k, style, full, fontOk) => capLook(k, style, capCtx(), full, fontOk),
+      /**
+       * Где на сцене слой `k` (label, topic, rec, src, qr), пиксели: рамка без поворота, его матрица и точка, вокруг которой он
+       * повёрнут. Рамка редактора ложится на него вместе с наклонами и 3D.
+       */
+      box(k) {
+        const el = capEl(k), R = fr.getBoundingClientRect();
+        if (!el) return null;
+        if (k === "qr") return { x: parseFloat(getComputedStyle(el).left) || 0, y: parseFloat(getComputedStyle(el).top) || 0, w: el.offsetWidth, h: el.offsetHeight, m: "", o: "" };
+        const was = el.style.transform, mt = getComputedStyle(el).transform;
+        el.style.transform = "none";
+        const r = inkRect(el), b = el.getBoundingClientRect();
+        el.style.transform = was;
+        return { x: r.left - R.left, y: r.top - R.top, w: r.width, h: r.height, m: mt === "none" ? "" : mt, o: `${(b.left + b.width / 2 - r.left).toFixed(1)}px ${(b.top + b.height / 2 - r.top).toFixed(1)}px` };
+      },
+      /** Какая подпись под пальцем: строки в маленьком кадре тонкие, поэтому ближайшая не дальше `slack` пикселей. */
+      hit(x, y, slack) {
+        let best = null;
+        for (const k of ["label", "topic", "rec", "src", "qr"]) {
+          const el = capEl(k); if (!el) continue;
+          const r = k === "qr" ? el.getBoundingClientRect() : inkRect(el), d = Math.max(r.left - x, x - r.right, r.top - y, y - r.bottom, 0);
+          if (r.width && d <= slack && (!best || d < best.d)) best = { k, d };
+        }
+        return best?.k || "";
+      },
+      /** Подписи сцены переносятся тем же жестом, что на карточке: `k` — какую взяли. */
+      grab(e, k) {
+        const el = capEl(k);
+        if (!el) return false;
+        m = { pin, qr: k === "qr" ? el : null, lay: k === "qr" ? null : el.closest("[data-u]"), x: e.clientX, y: e.clientY, mode: "" };
         return true;
       },
       drag(e) {

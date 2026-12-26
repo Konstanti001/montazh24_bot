@@ -2,8 +2,9 @@
 // seg/qr.py) рисуют его одними числами. Сверяем копии: размеры в модулях, появление, призывы, сведения о суре.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import * as page from "../apps/worker/public/app/quran/qrlook.js";
-import { JUZ_STARTS, MEDINAN_SURAHS, QR_ANIM, QR_CTA, QR_FONTS, QR_LOOK, QR_SHOW_SEC, QR_WHEN, qrInfo, qrLines, qrModulePx, SURAH_NAMES, SURAH_NAMES_AR } from "../packages/shared/src/index.ts";
+import { JUZ_STARTS, MEDINAN_SURAHS, QR_ANIM, QR_CTA, QR_FONTS, QR_LOOK, QR_SHOW_SEC, QR_WHEN, qrStyleOf, qrInfo, qrLines, qrModulePx, SURAH_NAMES, SURAH_NAMES_AR } from "../packages/shared/src/index.ts";
 
 test("числа QR-кода на карточке те же, что в ролике", () => {
   assert.deepEqual(page.QR_LOOK, { ...QR_LOOK });
@@ -125,4 +126,17 @@ test("место кода из «Настройки → QR-код»: сторо�
   // Вид с окном: всегда на верхней границе, «внизу слева» — слева на ней же.
   assert.deepEqual(page.qrSpot(win, W, H, w, h, false, null, "bl"), { x: 50, y: 112 });
   assert.deepEqual(page.qrSpot(win, W, H, w, h, false, null, "auto"), { x: 318, y: 112 });
+});
+
+test("цвет, кромка и тень QR-кода (Mi 2026-12-26): страница и ролик понимают их одинаково, без правок код прежний", () => {
+  assert.deepEqual(page.qrStyleOf({}), JSON.parse(JSON.stringify(qrStyleOf({}))));
+  const st = { plate: "#00B7FF", plateA: 80, rim: "#C5A059", rimW: 2.5, rimA: 90, ink: "#FFE600", shX: -10, shY: 14, shB: 20, shA: 70 };
+  for (const x of [st, { ...st, plateA: 101 }, { ...st, rimW: 5 }, { ...st, rim: "red" }, { ...st, shX: 40 }, { ...st, shA: -1 }, { rimA: 9 }]) assert.deepEqual(page.qrStyleOf(x), JSON.parse(JSON.stringify(qrStyleOf(x))), JSON.stringify(x));
+  // Кромка стекла гаснет книзу на 70 %, плотная — ровная по всему краю; то же число в seg/qr.py.
+  assert.equal(page.qrRimFall(38), 0.7); assert.equal(page.qrRimFall(10), 0.7); assert.equal(page.qrRimFall(90), 0); assert.equal(page.qrRimFall(100), 0);
+  const py = readFileSync(new URL("../media-engine/seg/qr.py", import.meta.url), "utf8");
+  assert.match(py, /fall = 0\.7 \* min\(1, max\(0, \(90 - st\["rimA"\]\) \/ 52\)\)/);
+  // Тень рисуется, только когда её включили.
+  const W = 1080, cq = (n) => `${n}px`, html = (style) => page.qrHTML({ g: page.qrGeom([], 5, "row", () => ({ l: 0, t: -280, r: 240, b: 80, adv: 240 })), W, uid: "t", logoUrl: "", cq, label: "QR", style: page.qrStyleOf(style) });
+  assert.match(html({}), /--qr-sh:none/); assert.match(html(st), /--qr-sh:-10px 14px/);
 });

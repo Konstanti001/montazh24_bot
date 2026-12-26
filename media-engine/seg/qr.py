@@ -5,10 +5,13 @@
 Usage: python3 qr.py <spec.json> <out dir>
 spec: {"rows": ["0101…", …], "mod": 5, "layout": "row"|"column", "fonts": "<dir>", "logo": "<path>"|null,
        "look": {…QR_LOOK из qrlook.ts…}, "anim": {…QR_ANIM…}, "lines": [{"text", "font": "ar"|"ru", "track", "color", "alpha"}],
-       "fontFiles": {"ar": "Amiri-Bold.ttf", "ru": "Oswald-SemiBold.ttf"}, "motion": true}
+       "fontFiles": {"ar": "Amiri-Bold.ttf", "ru": "Oswald-SemiBold.ttf"}, "motion": true,
+       "style": {"plate": "#121826", "plateA": 47, "rim": "#FFFFFF", "rimW": 1, "rimA": 38, "shX", "shY", "shB", "shA"}}
+style: цвет и плотность плашки (%), её кромка (цвет, толщина в обычных, яркость сверху в %) и тень (сдвиг и мягкость в px
+кадра, плотность в %; 0 — тени нет). Тень выходит за плашку: у кадров вокруг неё поле `pad`.
 motion: строки въезжают по одной (как моушн-дизайн); false — код со строками целиком проявляется за время стекла.
 Out: qr_000.png … (кадры появления, последний — готовый код), qrmask.png (форма стекла: под ним ролик размывает
-картинку), meta.json {"w", "h", "frames", "fps"}.
+картинку), meta.json {"w", "h", "pad", "frames", "fps"}: w и h — сама плашка, картинки больше её на pad с каждой стороны.
 Всё рисуется вчетверо крупнее и уменьшается: края кружков и скруглений гладкие.
 """
 import json
@@ -17,7 +20,7 @@ import os
 import re
 import sys
 
-from PIL import Image, ImageChops, ImageDraw, ImageFont, features
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont, features
 
 Image.MAX_IMAGE_PIXELS = 40_000_000
 SS = 4
@@ -135,14 +138,18 @@ def main(spec_path, out):
     w1, h1 = 2 * int(W / SS / 2 + 0.5), 2 * int(H / SS / 2 + 0.5)
     W, H = w1 * SS, h1 * SS
     R = look["radius"] * m
+    st = {"plate": "#121826", "plateA": 47, "rim": "#FFFFFF", "rimW": 1, "rimA": 38, "shX": 0, "shY": 0, "shB": 0, "shA": 0, **(spec.get("style") or {})}
 
     # Стекло: дымчатая заливка, светлая кромка ярче сверху слева; белый квадрат с кодом.
     plate = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(plate)
-    d.rounded_rectangle((0, 0, W - 1, H - 1), radius=R, fill=(18, 24, 38, 120))
+    d.rounded_rectangle((0, 0, W - 1, H - 1), radius=R, fill=hex_rgba(st["plate"], st["plateA"] / 100))
     rim = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    ImageDraw.Draw(rim).rounded_rectangle((0, 0, W - 1, H - 1), radius=R, outline=(255, 255, 255, 96), width=max(2, round(0.5 * m)))
-    grad = Image.linear_gradient("L").resize((W, H)).point(lambda v: 255 - int(v * 0.7))
+    if st["rimW"] > 0:
+        ImageDraw.Draw(rim).rounded_rectangle((0, 0, W - 1, H - 1), radius=R, outline=hex_rgba(st["rim"], st["rimA"] / 100), width=max(1, round(max(2, 0.5 * m) * st["rimW"])))
+    # Книзу кромка гаснет, а плотная, выбранная в редакторе, ровная по всему краю (qrRimFall на карточке).
+    fall = 0.7 * min(1, max(0, (90 - st["rimA"]) / 52))
+    grad = Image.linear_gradient("L").resize((W, H)).point(lambda v: 255 - int(v * fall))
     rim.putalpha(ImageChops.multiply(rim.split()[3], grad))
     plate.alpha_composite(rim)
     d = ImageDraw.Draw(plate)
@@ -170,7 +177,25 @@ def main(spec_path, out):
         plate.alpha_composite(logo, (int(x0 + (side - logo.width) / 2), int(y0 + (side - logo.height) / 2)))
     plate1 = plate.resize((w1, h1), Image.LANCZOS)
     ImageDraw.Draw(mask := Image.new("L", (W, H), 0)).rounded_rectangle((0, 0, W - 1, H - 1), radius=R, fill=255)
-    mask.resize((w1, h1), Image.LANCZOS).save(os.path.join(out, "qrmask.png"))
+    mask1 = mask.resize((w1, h1), Image.LANCZOS)
+    mask1.save(os.path.join(out, "qrmask.png"))
+
+    # Тень плашки, как box-shadow на карточке: только снаружи, под дымчатым стеклом её нет.
+    pad_out = 0
+    if st["shA"] > 0:
+        pad_out = 2 * math.ceil((3 * st["shB"] + max(abs(st["shX"]), abs(st["shY"])) + 1) / 2)
+        big = Image.new("L", (w1 + 2 * pad_out, h1 + 2 * pad_out), 0)
+        big.paste(mask1, (pad_out + int(st["shX"]), pad_out + int(st["shY"])))
+        if st["shB"] > 0:
+            big = big.filter(ImageFilter.GaussianBlur(st["shB"]))
+        hole = Image.new("L", big.size, 0)
+        hole.paste(mask1, (pad_out, pad_out))
+        big = ImageChops.multiply(big, ImageChops.invert(hole)).point(lambda v: round(v * st["shA"] / 100))
+        withsh = Image.new("RGBA", big.size, (0, 0, 0, 0))
+        withsh.putalpha(big)
+        withsh.alpha_composite(plate1, (pad_out, pad_out))
+        plate1 = withsh
+    wf, hf = w1 + 2 * pad_out, h1 + 2 * pad_out
 
     # Строки: каждая растянута на ширину колонки, положение по чернилам.
     items = []
@@ -180,7 +205,7 @@ def main(spec_path, out):
         lh = (b[3] - b[1]) * px / REF
         im = draw_line(fonts[x["font"]], x["text"], px, x["track"], hex_rgba(x["color"], x["alpha"]))
         small = im.resize((max(1, round(im.width / SS)), max(1, round(im.height / SS))), Image.LANCZOS)
-        items.append((small, (lx - 2) / SS, (y - 2) / SS))
+        items.append((small, (lx - 2) / SS + pad_out, (y - 2) / SS + pad_out))
         y += lh + gap
 
     fps = int(anim["fps"])
@@ -190,7 +215,7 @@ def main(spec_path, out):
     slide = 0.25 * wc / SS
     for f in range(frames):
         t = f / fps
-        fr = Image.new("RGBA", (w1, h1), (0, 0, 0, 0))
+        fr = Image.new("RGBA", (wf, hf), (0, 0, 0, 0))
         p = ease(t * 1000 / anim["plateMs"])
         if not motion:
             # Без анимации строк: стекло, код и строки вместе проявляются, ничего не едет.
@@ -202,9 +227,9 @@ def main(spec_path, out):
             continue
         if p > 0:
             s = 0.94 + 0.06 * p
-            pw, ph = max(1, round(w1 * s)), max(1, round(h1 * s))
-            pl = plate1 if pw == w1 and ph == h1 else plate1.resize((pw, ph), Image.LANCZOS)
-            fr.alpha_composite(with_alpha(pl, p), ((w1 - pw) // 2, (h1 - ph) // 2))
+            pw, ph = max(1, round(wf * s)), max(1, round(hf * s))
+            pl = plate1 if pw == wf and ph == hf else plate1.resize((pw, ph), Image.LANCZOS)
+            fr.alpha_composite(with_alpha(pl, p), ((wf - pw) // 2, (hf - ph) // 2))
         for i, (im, x0, y0) in enumerate(items):
             q = ease((t * 1000 - anim["lineStartMs"] - i * anim["lineStepMs"]) / anim["lineMs"])
             if q <= 0:
@@ -212,7 +237,7 @@ def main(spec_path, out):
             dx, dy = ((1 - q) * slide, 0) if layout == "row" else (0, (1 - q) * slide * 0.4)
             fr.alpha_composite(with_alpha(im, q), (int(round(x0 + dx)), int(round(y0 + dy))))
         fr.save(os.path.join(out, f"qr_{f:03d}.png"))
-    json.dump({"w": w1, "h": h1, "frames": frames, "fps": fps, "lines": len(items)}, open(os.path.join(out, "meta.json"), "w"))
+    json.dump({"w": w1, "h": h1, "pad": pad_out, "frames": frames, "fps": fps, "lines": len(items)}, open(os.path.join(out, "meta.json"), "w"))
 
 
 if __name__ == "__main__":

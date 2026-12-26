@@ -1,6 +1,8 @@
 // «⚙ Настройки → Шрифты и субтитры»: a visual editor of the subtitle look (after the ASS Style Builder reference).
 //  · A frame (9:16, 4:5, 1:1 or 16:9) with the example text over the user's own photo. The text has two layers,
 //    the main line and the translation: tap one and every panel works on it.
+//  · On the Quran page every caption of the frame is a layer too (the topic, the surah and ayah, the reciter, the ayah's number,
+//    the source, the QR code): a tap puts a frame around it, and «Текст» has its colour, outline, shadow, size and font.
 //  · The chosen layer lies on a glass plate with round handles. «Aa» mode: size and rotation. «SF» mode adds
 //    width/height, slants and the two 3D turns. Drag the plate to move the layer, pinch to resize, twist to turn.
 //  · Dock: Пресеты (ready looks for the chosen layer; the size stays), Текст, Эффекты (outline, plate, shadow),
@@ -12,7 +14,7 @@ import { pushBack } from "./backstack.js";
 import {
   AYAH, CARD_TEXT, LANG_NAMES, SCRIPT, TR_PLACES, TR_PLACE_Y,
   S, STD_ID, STD_NAME, clone, esc, fillStyle, standardStyle, fontOf, has, lineCss, lineTransform, lookStyle, paint, paintTitle, saved, titleLayer, trLayer,
-} from "./subsettings.js?v=20261226pair";
+} from "./subsettings.js?v=20261226lay";
 import {
   OUTLINE_PRESETS, TF_KEYS, TF_NEUTRAL, TRANSFORM_PRESETS,
   anchorOf, anchorPlace, pullRoom, scaleRoom, applyLookToLayer, dragHandle, formLabel, handleLabel, skewAxis, snapAngle, lineBox, presetAnim, transformIdOf, transformOf,
@@ -24,7 +26,11 @@ const MID_X = 0.006;
 // top of the phone's own colour window, share of the screen height (iOS colour picker, Mi's screenshot 2026-12-12: 38%)
 const PICKER_TOP = 0.36;
 const SWATCHES = ["#FFFFFF", "#000000", "#FFE600", "#F0D79A", "#C5A059", "#FF4D4D", "#FF7AB6", "#2BF0A0", "#00B7FF", "#7C5CFF", "#111111", "#F3E9D2"];
-const LAYER_SHORT = { main: "Основной", tr: "Перевод", title: "Заголовок" };
+const LAYER_SHORT = { main: "Основной", tr: "Перевод", title: "Заголовок", label: "Сура · аят", topic: "Тема", rec: "Чтец", num: "Номер", src: "Источник", qr: "QR-код", logo: "Логотип" };
+/** The captions of the Quran page's frame as layers, in the order of the lists; its scene knows where they are and what they have. */
+const CAPS = ["topic", "label", "rec", "num", "src"];
+/** Which panels of the dock work on a layer: a caption has no entrance of its own, a sign and the footnote no shape and no ready looks. */
+const PANES_OF = { main: "presets text tf anim", tr: "presets text tf anim", title: "presets text tf anim", topic: "presets text tf", label: "presets text tf", rec: "presets text tf", num: "text", src: "text", qr: "text", logo: "text" };
 // The names people know from CapCut and other editors, with the English word editors use.
 const ANIMS = [
   ["none", "Без анимации", "Слова просто появляются"],
@@ -88,7 +94,13 @@ const SHADOW = [
   ["shadowBlur", "Мягкость краёв", 0, 12, 0.5, ""],
   ["glow", "Свечение", 0, 12, 0.5, ""],
 ];
-const UNITS = Object.fromEntries([...TF, ...SHADOW].map((x) => [x[0], x[5]]));
+/** The QR code's plate, rim and shadow (qrstyle.ts): key, label, min, max, step, unit. */
+const QR_SL = {
+  rimW: ["rimW", "Толщина", 0, 4, 0.5, ""], plateA: ["plateA", "Плотность", 0, 100, 1, "%"],
+  shA: ["shA", "Сила тени", 0, 100, 1, "%"], shX: ["shX", "Тень ←→", -24, 24, 1, ""], shY: ["shY", "Тень ↑↓", -24, 24, 1, ""], shB: ["shB", "Мягкость краёв", 0, 24, 1, ""],
+};
+const QR_SIZES = [["s", "Маленький"], ["m", "Средний"], ["l", "Большой"]];
+const UNITS = Object.fromEntries([...TF, ...SHADOW, ...Object.values(QR_SL)].map((x) => [x[0], x[5]]));
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const r3 = (v) => Math.round(v * 1000) / 1000, r4 = (v) => Math.round(v * 1e4) / 1e4;
 const store = {
@@ -103,7 +115,7 @@ function loadCss() {
   cssReady = new Promise((res) => {
     const link = document.createElement("link");
     link.rel = "stylesheet";
-    link.href = new URL("./fontstudio.css?v=20261226pair", import.meta.url).href;
+    link.href = new URL("./fontstudio.css?v=20261226lay", import.meta.url).href;
     link.onload = link.onerror = () => res();
     document.head.append(link);
   });
@@ -173,6 +185,8 @@ const HTML = `
     <div class="fs-rec hidden" data-fs="rec" data-drag="rec" aria-hidden="true"></div>
     <div class="fs-logo hidden" data-fs="logo"><img alt="" draggable="false" data-fs="logoImg" /><i class="fs-lh" data-lh></i></div>
     <div class="fs-infopic hidden" data-fs="infoPic" aria-hidden="true"></div>
+    <div class="fs-cap hidden" data-fs="cap">${HANDLES}</div>
+    <button type="button" class="fs-capgo hidden" data-fs="capGo">Настроить</button>
     <div class="fs-modes" data-fs="modes">
       <button type="button" class="hidden" data-fs="aa" tabindex="-1">Aa</button><button type="button" class="hidden" data-fs="sf" tabindex="-1">SF</button>
       <button type="button" data-al="left" title="Прижать к левому полю"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h9M4 18h13"/></svg></button><button type="button" data-al="center" title="По центру"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7.5 12h9M5.5 18h13"/></svg></button><button type="button" data-al="right" title="Прижать к правому полю"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M11 12h9M7 18h13"/></svg></button>
@@ -195,16 +209,29 @@ const HTML = `
     </div>
     <div data-pane="text" class="hidden">
       <div class="fs-seg fs-wide" data-fs="lookSeg">${LOOK_TABS.map(([k, t]) => `<button type="button" data-lt="${k}">${t}</button>`).join("")}</div>
+      <div data-fs="qrBox" class="hidden">
+        <div data-qlook="text">
+          <div class="fs-row"><span class="fs-lbl">Размер</span><div class="fs-seg" data-fs="qrSize">${QR_SIZES.map(([k, t]) => `<button type="button" data-qs="${k}">${t}</button>`).join("")}</div></div>
+          <div data-fs="qrInk"><div class="fs-lbl">Цвет надписей</div>${swatches("qr.ink")}</div>
+          <div data-fs="qrArBox"><div class="fs-lbl">Арабский шрифт</div><div class="fs-fonts" data-fs="qrAr"></div></div>
+          <div data-fs="qrRuBox"><div class="fs-lbl">Русский шрифт</div><div class="fs-fonts" data-fs="qrRu"></div></div>
+          <button type="button" class="fs-reset" data-fs="qrAll">Все настройки QR-кода</button>
+          <p class="fs-note">Вид QR-кода один для всех видов.</p>
+        </div>
+        <div data-qlook="outline"><div class="fs-lbl">Цвет обводки</div>${swatches("qr.rim")}${slider("qr", QR_SL.rimW)}</div>
+        <div data-qlook="box"><div class="fs-lbl">Цвет подложки</div>${swatches("qr.plate")}${slider("qr", QR_SL.plateA)}</div>
+        <div data-qlook="shadow">${toggle("qr.shOn", "Тень")}<div class="fs-grid" data-fs="qrShBox">${slider("qr", QR_SL.shA)}${slider("qr", QR_SL.shB)}${slider("qr", QR_SL.shX)}${slider("qr", QR_SL.shY)}</div></div>
+      </div>
       <div data-look="text">
       <div class="fs-lbl" data-fs="fontsLbl">Шрифт</div>
       <div class="fs-fonts" data-fs="fonts"></div>
       <div data-fs="numBox" class="hidden"><div class="fs-lbl">Номер аята</div><div class="fs-fonts fs-nums" data-fs="nums"></div></div>
       <label class="fs-row fs-arrow hidden" data-fs="arBox"><span class="fs-lbl">Арабские слова</span><select data-fs="arFont"></select></label>
       ${slider("L", ["sizePx", "Размер", 36, 140, 1])}
-      <div class="fs-lbl">Цвет текста</div>${swatches("L.color")}
+      <div class="fs-lbl" data-fs="colorLbl">Цвет текста</div>${swatches("L.color")}
       <div data-fs="activeBox"><div class="fs-lbl">Активное слово</div>${swatches("m.activeWordColor")}</div>
       ${slider("fx", ["spacing", "Между буквами", -4, 20, 0.5])}
-      <div class="fs-row"><span class="fs-lbl">Выравнивание текста</span><div class="fs-seg" data-fs="alignSeg"><button type="button" data-al="left">⇤ Слева</button><button type="button" data-al="center">По центру</button><button type="button" data-al="right">Справа ⇥</button></div></div>
+      <div class="fs-row" data-fs="alignRow"><span class="fs-lbl">Выравнивание текста</span><div class="fs-seg" data-fs="alignSeg"><button type="button" data-al="left">⇤ Слева</button><button type="button" data-al="center">По центру</button><button type="button" data-al="right">Справа ⇥</button></div></div>
       </div>
       <div data-look="outline" class="hidden">
         <div class="fs-lbl">Цвет обводки</div>${swatches("L.outlineColor")}
@@ -232,7 +259,7 @@ const HTML = `
       <button type="button" class="fs-reset" data-fs="tfReset">Выровнять текст</button>
       <details class="fs-more"><summary>Тонкие настройки</summary>
         <div class="fs-grid">${TF.map((x) => slider("tf", x)).join("")}
-          ${slider("pos", ["positionX", "Место ←→", 0.1, 0.9, 0.01])}${slider("pos", ["positionY", "Место ↑↓", 0.1, 0.95, 0.01])}</div>
+          <div data-fs="posBox">${slider("pos", ["positionX", "Место ←→", 0.1, 0.9, 0.01])}${slider("pos", ["positionY", "Место ↑↓", 0.1, 0.95, 0.01])}</div></div>
       </details>
     </div>
     <div data-pane="anim" class="hidden">
@@ -331,6 +358,8 @@ export async function openFontStudio(opts = {}) {
   }
   // Сцена: вместо примера с фотографией в кадре стоит сама карточка вида, текст слоёв рисуется её буквами на её местах.
   const SC = opts.scene || null;
+  /** The look of the QR code, one for the user (`opts.qr`): style(), set(patch), all() opens all its settings, fonts. */
+  const QR = (SC && opts.qr) || null;
   /** Последний ответ сцены и где на её кадре стоят низы строк слоёв, доли высоты кадра. */
   let shot = null;
   const AT = { main: 0, tr: 0, title: 0 };
@@ -384,11 +413,20 @@ export async function openFontStudio(opts = {}) {
   const isTr = () => V.layer === "tr";
   /** The title: a layer of its own (the short title of a video, the Quran reel's «Заголовок»). */
   const isTitle = () => V.layer === "title";
-  const sub = () => isTr() || isTitle();
+  // «Нужно, чтобы любой слой можно было выделить, чтобы у него появилась рамка выделения, и чтобы его можно было настроить
+  // в плане цвет, обводка, тень, размер, шрифт» (Mi 2026-12-26). A caption of the scene is drawn by the card itself; what it
+  // has now and where a change goes is counted by the scene (`capView`, `capPut`, quran/caplayers.js).
+  const isCap = (id = V.layer) => CAPS.includes(id);
+  const isQr = () => V.layer === "qr";
+  /** A layer whose letters the card draws: its frame is `cap`, not a glass plate under the text. */
+  const onCard = () => isCap() || isQr();
+  /** The ayah's number and the source: a sign and a footnote with fonts of their own, sized in percent. */
+  const isSign = () => V.layer === "num" || V.layer === "src";
+  const sub = () => isTr() || isTitle() || onCard();
   /** Where the chosen layer's values are kept. */
   const raw = () => (isTitle() ? s().title : isTr() ? s().translation : s());
   /** The chosen layer as it is drawn ("auto" values of the translation and of the title worked out). */
-  const view = () => (isTitle() ? titleLayer(s()) : isTr() ? trLayer(s(), trLang()) : s());
+  const view = () => (isCap() ? SC.capView(V.layer, s()) : isTitle() ? titleLayer(s()) : isTr() ? trLayer(s(), trLang()) : s());
   /** Effects of the chosen layer. A title that still followed the main line gets its own copy once it is worked on. */
   const fx = () => {
     const r = raw();
@@ -399,6 +437,14 @@ export async function openFontStudio(opts = {}) {
     }
     return r.fx;
   };
+  /** The effects as they are drawn. A caption gets its own copy with the first change, not by being chosen. */
+  const fxNow = () => (onCard() ? (isCap() ? view().fx : TF_NEUTRAL) : fx());
+  /** A change of the chosen layer: its own values, `fx` its effects. */
+  function put({ fx: f, ...rest }) {
+    if (isCap()) { SC.capPut(V.layer, s(), { ...rest, ...(f ? { fx: f } : {}) }); return; }
+    if (f) Object.assign(fx(), f);
+    Object.assign(raw(), rest);
+  }
   /** The example of the title: the page's own (the Quran page's «Заголовок») or a plain word. */
   // The title's text: typed here (the pencil in «Слои»), else the page's own, else a stand-in. A page that opened the
   // editor takes the typed text into its title field (opts.onTitle); without a page it stays here as the example.
@@ -456,8 +502,14 @@ export async function openFontStudio(opts = {}) {
   }
   const titleSub = () => (titleOwn ?? opts.sample?.title)?.trim() || "Название ролика";
   const titleLang = () => (/[\u0600-\u06FF]/.test(titleText()) ? "ar" : lang() === "ar" ? "ru" : lang());
-  const layerLang = () => (isTitle() ? titleLang() : isTr() ? trLang() : mainL());
-  const selEl = () => q(isTitle() ? "tiSel" : isTr() ? "trSel" : "sel");
+  /** Whose letters a caption has: the reciter's name as the style says, the label and the topic as they are written now. */
+  const capLang = () => {
+    if (V.layer === "rec") return s().reciter.lang === "ru" ? "ru" : "ar";
+    const t = isCap() && !isSign() ? stage.querySelector(`.fs-scene .txt [data-k="${V.layer}"]`)?.textContent || "" : "";
+    return /[\u0600-\u06FF]/.test(t) ? "ar" : /[\u0400-\u04FF]/.test(t) || !t ? "ru" : "en";
+  };
+  const layerLang = () => (onCard() ? capLang() : isTitle() ? titleLang() : isTr() ? trLang() : mainL());
+  const selEl = () => q(onCard() ? "cap" : isTitle() ? "tiSel" : isTr() ? "trSel" : "sel");
   /** The translation becomes a layer of its own, starting from where it is drawn now. */
   function trFree() {
     const t = s().translation;
@@ -537,11 +589,13 @@ export async function openFontStudio(opts = {}) {
   }
   /** Размер букв выбранного слоя, каким он виден: длинный текст кадр уменьшает, и ручка размера тянет от видимого. */
   const sizeNow = () => {
-    const px = view().sizePx, seen = SC && shot && !isTitle() ? shot.px[role(V.layer) === "tr" ? "tr" : "ar"] : 0;
+    if (isQr()) return QR.style().size === "s" ? 4 : QR.style().size === "l" ? 6 : 5; // px of a module of the code
+    const px = view().sizePx, seen = SC && shot && !isCap() && !isTitle() ? shot.px[role(V.layer) === "tr" ? "tr" : "ar"] : 0;
     return seen > 0 ? Math.min(px, seen) : px;
   };
   /** Where the chosen layer sits now (for the translation: where it is drawn, whatever its place). */
   const posView = () => {
+    if (onCard()) return { x: 0.5, y: 0.5 }; // the card keeps the places of its captions
     if (SC) return { x: roomOf(V.layer).x, y: AT[V.layer] };
     if (isTitle()) return { x: s().title.positionX, y: s().title.positionY };
     if (!isTr()) return { x: s().positionX ?? 0.5, y: s().positionY };
@@ -591,6 +645,7 @@ export async function openFontStudio(opts = {}) {
   const own = () => (isTitle() ? s().title : isTr() ? (SC && tied() && !SC.pairDrag("tr")?.both ? s() : trFree()) : s());
   /** The chosen layer is no longer its ready look. */
   const unlook = () => {
+    if (onCard()) return;
     if (isTitle()) s().title.styleId = "";
     else if (isTr()) s().translation.styleId = "";
     else if (!s().styleId.startsWith("my:")) s().styleId = "";
@@ -602,6 +657,9 @@ export async function openFontStudio(opts = {}) {
    * room of the main text, which is left alone.
    */
   const setSize = (v, from) => {
+    if (isQr()) { const size = v < 4.5 ? "s" : v < 5.5 ? "m" : "l"; if (size !== QR.style().size) { QR.set({ size }); haptic(); } return; }
+    // (a caption of one line grows until it is as wide as the frame's row)
+    if (isCap()) { put({ sizePx: Math.min(v, SC.capMax(V.layer, SC.capSize[V.layer][1])) }); return; }
     const W = FORMATS[V.fmt][0], room = roomOf(V.layer), box = lineBox(room.x, room.w, W);
     const base = from ?? { size: sizeNow(), L: box.left / W, R: (box.left + box.width) / W };
     const n = Math.round(clamp(v, isTitle() || isTr() ? 24 : 36, 140));
@@ -620,13 +678,15 @@ export async function openFontStudio(opts = {}) {
   const pk = (id) => (flip() ? (id === "tr" ? "main" : "tr") : id);
   // What a layer is for the reel: in a Quran reel the ayah is the main text and the other line its translation,
   // whichever of the two layers of the style holds it. Names, hints and the order of the rows follow that.
-  const role = (id) => (id === "title" ? id : pk(id));
+  const role = (id) => (id === "main" || id === "tr" ? pk(id) : id);
   const layOrder = () => (flip() ? ["tr", "main", "title"] : ["main", "tr", "title"]);
   /** The name a layer goes by: in a Quran reel the main text is called what it is, «Аят». */
   const layName = (id) => (opts.ayah && role(id) === "main" ? "Аят" : LAYER_SHORT[role(id)]);
   // The Quran page has its own «Заголовок» switch (Mi 2026-12-13: the editor showed a title the reel didn't have).
-  const layerOn = (id) => (id === "title" ? (P && "title" in P ? P.title : s().title.on !== false) : P ? P[pk(id)] : id === "tr" ? s().translation.on !== false : s().mainOn !== false);
+  const layerOn = (id) => (id === "logo" ? lgOn() : id === "rec" ? recOn() : isCap(id) || id === "qr" ? Boolean(infoOf(id)?.on()) : id === "title" ? (P && "title" in P ? P.title : s().title.on !== false) : P ? P[pk(id)] : id === "tr" ? s().translation.on !== false : s().mainOn !== false);
   function setLayerOn(id, on) {
+    if (id === "rec") { opts.reciter.onToggle(on); return; }
+    if (isCap(id) || id === "qr") { infoOf(id)?.onToggle(on); return; }
     // The title is an extra: it goes on and off by itself, the two lines of text keep at least one of them.
     if (id === "title") {
       if (P && "title" in P) { P.title = on; opts.onLayers?.({ ...P }); if (on) s().title.on = true; } else s().title.on = on;
@@ -653,6 +713,12 @@ export async function openFontStudio(opts = {}) {
     if (n) return flip() ? n.tr : n.ar;
     return (flip() && opts.sample?.[opts.translationLang?.()]) || sample(mainL());
   };
+  /** Every layer of the frame that may be chosen, in the order of the lists: the texts, the captions of the card, the logo. */
+  const infoOf = (id) => infoLayers().find((x) => x.id === id);
+  const capIds = () => (SC ? [...CAPS.filter((id) => (id === "rec" ? opts.reciter : infoOf(id))), ...(QR && infoOf("qr") ? ["qr"] : [])] : []);
+  const works = (id, tab) => PANES_OF[id].split(" ").includes(tab);
+  /** What the panel works on: the logo has its own choice (`logoPick`). */
+  const nowOn = () => (logoPicked() ? "logo" : V.layer);
   function setLayer(layer, { quiet = false } = {}) {
     logoPick(false);
     // Choosing a layer that is switched off switches it on.
@@ -662,10 +728,12 @@ export async function openFontStudio(opts = {}) {
     V.layer = layer;
     V.group = null;
     tg?.HapticFeedback?.selectionChanged?.();
+    draw(); // first: a caption that has just been switched on is measured where it stands
     fillPanes();
-    draw();
     head();
-    if (V.open === "presets") renderCards();
+    // The open panel cannot work on this layer: «Текст» can on any.
+    if (V.open === "logo" || (["presets", "tf", "anim"].includes(V.open) && !works(layer, V.open))) showTab("text");
+    else if (V.open === "presets") renderCards();
     fitStage();
   }
 
@@ -710,14 +778,35 @@ export async function openFontStudio(opts = {}) {
     const std = st.styleId === STD_ID;
     q("name").textContent = LK ? LK.title : std ? STD_NAME : my ? `⭐ ${my.name}` : look ? look.title : "Последний вариант";
     const dirty = Boolean(my) && sig(fillStyle(my.style)) !== sig(st);
-    q("sub").textContent = dirty ? "Есть изменения · нажмите «Сохранить»" : `${layName(V.layer)} · ${fontOf(view().font).label}${my ? "" : " · сохраняется само"}`;
+    q("sub").textContent = dirty ? "Есть изменения · нажмите «Сохранить»" : `${layName(V.layer)}${onCard() && !(isCap() && view().font) ? "" : ` · ${fontOf(view().font).label}`}${my ? "" : " · сохраняется само"}`;
     q("update").classList.toggle("hidden", !dirty);
     q("lang").classList.toggle("hidden", Boolean(LK)); // у готового вида главная строка — аят
     // Which layer the panel works on: every layer that is switched on, in sight, one tap away (it was a chip that went round them).
-    q("laySeg").innerHTML = layOrder().filter((id) => layerOn(id) || id === V.layer)
-      .map((id) => `<button type="button" role="tab" data-ls="${id}" aria-selected="${id === V.layer}" class="${id === V.layer ? "on" : ""}">${layName(id)}</button>`).join("");
+    // Only the layers this panel can change; with many of them the row is swiped sideways, the chosen one is always in sight.
+    const seg = q("laySeg"), cur = nowOn(), tab = V.open === "logo" ? "text" : V.open;
+    const list = [...layOrder(), ...capIds(), ...(lgOn() ? ["logo"] : [])].filter((id) => (layerOn(id) || id === cur) && (!tab || !PANES_OF.main.includes(tab) || works(id, tab)));
+    const html = list.map((id) => `<button type="button" role="tab" data-ls="${id}" aria-selected="${id === cur}" class="${id === cur ? "on" : ""}">${layName(id)}</button>`).join("");
+    if (seg._html !== html) { seg._html = html; seg.innerHTML = html; seg._at = ""; }
+    // (the row has a width only when the panel is open; a row the finger has scrolled is left alone)
+    if (seg._at === cur || !seg.clientWidth) return;
+    seg._at = cur;
+    const on = seg.querySelector(".on");
+    if (on) seg.scrollLeft = on.offsetLeft - (seg.clientWidth - on.offsetWidth) / 2;
+    segMore();
   }
-  q("laySeg").onclick = (e) => { const b = e.target.closest("[data-ls]"); if (b) { haptic(); setLayer(b.dataset.ls); } };
+  /** A layer row that goes on past its side fades out there, so it is seen that there is more. */
+  const segMore = () => {
+    const seg = q("laySeg");
+    seg.classList.toggle("moreL", seg.scrollLeft > 4);
+    seg.classList.toggle("moreR", seg.scrollWidth - seg.clientWidth - seg.scrollLeft > 4);
+  };
+  q("laySeg").addEventListener("scroll", segMore, { passive: true });
+  q("laySeg").onclick = (e) => {
+    const b = e.target.closest("[data-ls]");
+    if (!b) return;
+    haptic();
+    if (b.dataset.ls === "logo") { logoPick(true); showTab("logo"); } else setLayer(b.dataset.ls);
+  };
   q("update").onclick = async () => {
     const my = myOf(s().styleId);
     if (!my) return;
@@ -793,31 +882,38 @@ export async function openFontStudio(opts = {}) {
   // A tap beside the panel closes it too, so there is no need to aim at the cross. The text and its handles,
   // the dock and the tools around the frame keep working with the panel open.
   q("wrap").addEventListener("pointerdown", (e) => {
-    if (V.open && !e.target.closest("[data-layer], [data-fs=modes], [data-fs=rail], [data-fs=layMenu], [data-fs=anMenu], [data-fs=logo]")) hidePop();
+    if (V.open && !infoG && !e.target.closest("[data-layer], [data-fs=modes], [data-fs=rail], [data-fs=layMenu], [data-fs=anMenu], [data-fs=logo], [data-fs=cap]")) hidePop();
   });
   function hidePop() {
     V.open = null;
     q("panel").classList.add("hidden");
+    placeCap();
     all("[data-tab]").forEach((b) => b.classList.remove("on"));
     modes();
     fitStage();
   }
   function showTab(t) {
+    // «Текст» of the chosen logo is the logo's own panel; a panel that has nothing for the chosen caption works on the text.
+    if (t === "text" && logoPicked()) t = "logo";
     V.open = t;
+    const other = ["presets", "tf", "anim"].includes(t) && !works(V.layer, t);
+    if (other) V.layer = layOrder().find((id) => layerOn(id)) || "main";
     if (t !== "bg" && t !== "logo") { V.tab = t; store.set("tab", t); }
     // The studio hides the photo: picking one there showed nothing (the editor leaves the studio first).
     if (t === "bg" && V.mode === "sf") { setMode("aa"); draw(); }
     // The «Форма» panel works with the handles of the «SF» mode.
     if (t === "tf") setMode("sf");
-    if (t === "tf" || (SC && !V.picked && ["presets", "text", "anim"].includes(t))) { V.picked = true; draw(); }
+    if (t === "tf" || other || (SC && !V.picked && ["presets", "text", "anim"].includes(t))) { logoPick(false); V.picked = true; draw(); }
+    if (other) fillPanes();
+    placeCap();
     q("panel").classList.remove("hidden");
     q("panel").classList.toggle("tall", t === "logo"); // every setting of the logo in sight at once
     q("popTitle").textContent = TITLES[t] || "";
     // A panel that works on one layer shows the layers instead of its name (the dock already says which panel it is).
-    const whole = ["layers", "my", "bg", "logo"].includes(t);
+    const whole = ["layers", "my", "bg"].includes(t) || (t === "logo" && !logoPicked());
     q("laySeg").classList.toggle("hidden", whole);
     q("popTitle").classList.toggle("hidden", !whole);
-    all("[data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
+    all("[data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === (t === "logo" && logoPicked() ? "text" : t)));
     all("[data-pane]").forEach((p) => p.classList.toggle("hidden", p.dataset.pane !== t));
     root.querySelector(".fs-body").scrollTop = 0;
     root.querySelector(`.fs-dock [data-tab="${t}"]`)?.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" });
@@ -827,6 +923,7 @@ export async function openFontStudio(opts = {}) {
     if (t === "layers") renderLayers();
     if (t === "bg") renderBg();
     if (t === "logo") renderLogoPane();
+    head();
     fitStage();
   }
 
@@ -862,8 +959,8 @@ export async function openFontStudio(opts = {}) {
   /* ---------- toolbar ---------- */
   q("fontBtn").onclick = () => { V.lookTab = "text"; fillPanes(); showTab("text"); root.querySelector(".fs-fonts .on")?.scrollIntoView({ block: "nearest", inline: "center" }); };
   q("colBtn").onclick = () => { V.lookTab = "text"; fillPanes(); showTab("text"); };
-  q("italic").onclick = () => { fx().slant = fx().slant ? 0 : 12; haptic(); changed({ refill: true, look: false }); };
-  q("caps").onclick = () => { fx(); raw().uppercase = !raw().uppercase; haptic(); changed({ refill: true }); };
+  q("italic").onclick = () => { put({ fx: { slant: fxNow().slant ? 0 : 12 } }); haptic(); changed({ refill: true, look: false }); };
+  q("caps").onclick = () => { if (isCap()) put({ uppercase: !view().uppercase }); else { fx(); raw().uppercase = !raw().uppercase; } haptic(); changed({ refill: true }); };
   q("lang").onclick = () => { const order = ["ru", "en", "ar"]; setLang(order[(order.indexOf(lang()) + 1) % 3]); };
   q("fmt").onclick = () => {
     const order = Object.keys(FORMATS);
@@ -880,7 +977,7 @@ export async function openFontStudio(opts = {}) {
     return layOrder().map((id) => {
       const on = layerOn(id), l = look[id];
       const sub = id === "title" ? `<small data-tisub>${esc(titleSub())}</small>` : `<small>${esc(fontOf(l.font).label)} · ${Math.round(l.sizePx)}</small>`;
-      return `<div class="fs-lm${V.layer === id && on ? " cur" : ""}${on ? "" : " off"}" data-lm="${id}" role="menuitemcheckbox" aria-checked="${on}">${TICK(on, ` data-chk="${id}"`)}<span><b>${layName(id)}</b>${sub}</span>${id === "title" ? PEN("title", "Вписать заголовок") : ""}</div>${id === "title" ? titleInput() : ""}`;
+      return `<div class="fs-lm${V.layer === id && on && !logoPicked() ? " cur" : ""}${on ? "" : " off"}" data-lm="${id}" role="menuitemcheckbox" aria-checked="${on}">${TICK(on, ` data-chk="${id}"`)}<span><b>${layName(id)}</b>${sub}</span>${id === "title" ? PEN("title", "Вписать заголовок") : ""}</div>${id === "title" ? titleInput() : ""}`;
     }).join("") + recRow() + infoRows() + logoRow() + modeRows();
   }
   function renderLayRows(box, headHtml = "") {
@@ -929,13 +1026,20 @@ export async function openFontStudio(opts = {}) {
   function recRow() {
     if (!opts.reciter) return "";
     const on = recOn(), name = recName();
-    return `<div class="fs-lm${on ? "" : " off"}" data-rc role="menuitemcheckbox" aria-checked="${on}">${TICK(on)}<span><b>Чтец</b>${name ? `<small>${esc(name)}</small>` : ""}</span></div>`;
+    return `<div class="fs-lm${on ? "" : " off"}${curRow("rec")}" data-rc role="menuitemcheckbox" aria-checked="${on}">${TICK(on, " data-chk")}<span><b>Чтец</b>${name ? `<small>${esc(name)}</small>` : ""}</span></div>`;
   }
   function bindRecRow(box, again) {
     const el = box.querySelector("[data-rc]");
     if (!el) return;
-    el.onclick = () => { haptic(); opts.reciter.onToggle(!recOn()); draw(); again(); };
+    el.onclick = (e) => {
+      haptic();
+      if (SC && !e.target.closest("[data-chk]")) setLayer("rec", { quiet: true });
+      else { opts.reciter.onToggle(!recOn()); draw(); fillPanes(); head(); }
+      again();
+    };
   }
+  /** The chosen layer's row: the name of a caption chooses it, as the name of a text does (Mi 2026-12-26). */
+  const curRow = (id) => (V.picked && V.layer === id && layerOn(id) ? " cur" : "");
   // Подписи-сведения Корана (Mi 2026-12-17: «тема отдельным слоем… туда будем добавлять все слои другие»: джуз, хизб,
   // мекканская/мединская): opts.infoLayers = [{ id, name, sub(), on(), onToggle(v) }], каждая — галочка страницы, как «Чтец».
   // Вид у них — вид заголовка: «Тема». QR-код (Mi 2026-12-21) — картинка в кадре: `frame(W, H, k, style)` отдаёт его
@@ -953,13 +1057,18 @@ export async function openFontStudio(opts = {}) {
   function infoRows() {
     return infoLayers().map((x) => {
       const on = Boolean(x.on()), sub = x.sub?.() || "";
-      return `<div class="fs-lm${on ? "" : " off"}" data-info="${esc(x.id)}" role="menuitemcheckbox" aria-checked="${on}">${TICK(on)}<span><b>${esc(x.name)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span></div>`;
+      return `<div class="fs-lm${on ? "" : " off"}${curRow(x.id)}" data-info="${esc(x.id)}" role="menuitemcheckbox" aria-checked="${on}">${TICK(on, " data-chk")}<span><b>${esc(x.name)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span></div>`;
     }).join("");
   }
   function bindInfoRows(box, again) {
     box.querySelectorAll("[data-info]").forEach((el) => {
       const x = infoLayers().find((i) => i.id === el.dataset.info);
-      if (x) el.onclick = () => { haptic(); x.onToggle(!x.on()); draw(); if (V.open === "text") renderFonts(); again(); };
+      if (x) el.onclick = (e) => {
+        haptic();
+        if (capIds().includes(x.id) && !e.target.closest("[data-chk]")) setLayer(x.id, { quiet: true });
+        else { x.onToggle(!x.on()); draw(); fillPanes(); head(); }
+        again();
+      };
     });
   }
   /** The reciter's name in the frame as the reel draws it: the line's bottom at style.reciter.positionY. */
@@ -996,7 +1105,8 @@ export async function openFontStudio(opts = {}) {
   function anMenu(on) {
     q("anMenu").classList.toggle("hidden", !on);
     q("anBtn").classList.toggle("on", on);
-    if (on) { layMenu(false); if (!V.picked) { V.picked = true; draw(); } fillPanes(); }
+    // The nine places are for the texts; a caption is moved by the finger.
+    if (on) { layMenu(false); if (onCard()) V.layer = layOrder().find((id) => layerOn(id)) || "main"; V.picked = true; logoPick(false); draw(); fillPanes(); head(); }
   }
   q("anBtn").onclick = () => anMenu(q("anMenu").classList.contains("hidden"));
   root.addEventListener("pointerdown", (e) => {
@@ -1022,7 +1132,7 @@ export async function openFontStudio(opts = {}) {
   q("bgBtn").onclick = () => (V.open === "bg" ? hidePop() : showTab("bg"));
   /** ▭: the plate on or off for both lines at once. */
   q("boxQuick").onclick = () => {
-    fx().box = !fx().box; // the chosen layer only
+    put({ fx: { box: !fxNow().box } }); // the chosen layer only
     haptic();
     changed({ refill: true, look: false });
   };
@@ -1207,48 +1317,112 @@ export async function openFontStudio(opts = {}) {
     if (!SC) paintTopic(st, k, H, tiB, showTi);
     V.trY = 1 - trB / (H * k);
     // The glass plate with its handles goes to the chosen layer; the two mode buttons sit under it.
-    const act = isTitle() ? (showTi ? "title" : showMain ? "main" : "tr") : isTr() && !showTr ? "main" : !isTr() && !showMain ? "tr" : V.layer;
-    if (act !== V.layer) V.layer = act;
-    q("sel").classList.toggle("act", V.picked && act === "main");
-    q("trSel").classList.toggle("act", V.picked && act === "tr");
-    q("tiSel").classList.toggle("act", V.picked && act === "title");
-    q("modes").classList.toggle("hidden", !V.picked);
-    for (const [id, el] of [["main", "mainLine"], ["tr", "trLine"], ["title", "tiLine"]]) q(el).classList.toggle("act", V.picked && act === id);
-    const line = q({ main: "mainLine", tr: "trLine", title: "tiLine" }[act]), y = 1 - { main: mainB, tr: trB, title: tiB }[act] / (H * k);
-    if (q("modes").parentElement !== line) line.append(q("modes"));
-    // the block hangs 3 px under the plate itself, not under the line's bottom in the video (see fitPlate)
-    q("modes").style.marginTop = `${11 - (parseFloat(q({ main: "sel", tr: "trSel", title: "tiSel" }[act]).style.marginBottom) || 0)}px`;
-    // The handles and the two buttons never change sides (the owner's rule, as in the reference): the buttons sit
-    // under the left corner of the plate, the handles keep their corners.
-    const plate = selEl();
-    // (in special effects they step right, clear of the grip of the left margin)
-    q("modes").style.left = `${plate.offsetLeft}px`;
-    plate.classList.toggle("compact", plate.offsetHeight < 32);
-    // The levers stick out of the corners on a slant, as in the reference. Near the side of the frame they step
-    // inwards, so the frame does not cut them off.
-    // (measured as the plate is seen: a line stretched wide (scaleX) reaches further than its box, and its levers are
-    // stretched with it, so the room they need and the step inwards are counted in the plate's own pixels)
-    const sr = q("stage").getBoundingClientRect(), br = plate.getBoundingClientRect(), sx = Math.max(0.6, (view().fx?.scaleX ?? 100) / 100);
-    plate.style.setProperty("--inL", `${Math.max(0, Math.min(30, 31 - (br.left - sr.left) / sx)).toFixed(1)}px`);
-    plate.style.setProperty("--inR", `${Math.max(0, Math.min(30, 31 - (sr.right - br.right) / sx)).toFixed(1)}px`);
-    // The buttons step over the other layer when it lies right under the plate.
-    // (the block hangs on the lower left corner of the plate in every mode and never steps away from it)
-    const v = view();
-    q("fontName").textContent = fontOf(v.font).label;
+    if (onCard() && !layerOn(V.layer)) { V.layer = "main"; V.picked = false; } // its tick was taken off
+    const cap = onCard();
+    if (cap) {
+      for (const id of ["sel", "trSel", "tiSel", "mainLine", "trLine", "tiLine"]) q(id).classList.remove("act");
+      q("modes").classList.add("hidden");
+    } else {
+      const act = isTitle() ? (showTi ? "title" : showMain ? "main" : "tr") : isTr() && !showTr ? "main" : !isTr() && !showMain ? "tr" : V.layer;
+      if (act !== V.layer) V.layer = act;
+      q("sel").classList.toggle("act", V.picked && act === "main");
+      q("trSel").classList.toggle("act", V.picked && act === "tr");
+      q("tiSel").classList.toggle("act", V.picked && act === "title");
+      q("modes").classList.toggle("hidden", !V.picked);
+      for (const [id, el] of [["main", "mainLine"], ["tr", "trLine"], ["title", "tiLine"]]) q(el).classList.toggle("act", V.picked && act === id);
+      const line = q({ main: "mainLine", tr: "trLine", title: "tiLine" }[act]), y = 1 - { main: mainB, tr: trB, title: tiB }[act] / (H * k);
+      if (q("modes").parentElement !== line) line.append(q("modes"));
+      // the block hangs 3 px under the plate itself, not under the line's bottom in the video (see fitPlate)
+      q("modes").style.marginTop = `${11 - (parseFloat(q({ main: "sel", tr: "trSel", title: "tiSel" }[act]).style.marginBottom) || 0)}px`;
+      // The handles and the two buttons never change sides (the owner's rule, as in the reference): the buttons sit
+      // under the left corner of the plate, the handles keep their corners.
+      const plate = selEl();
+      // (in special effects they step right, clear of the grip of the left margin)
+      q("modes").style.left = `${plate.offsetLeft}px`;
+      plate.classList.toggle("compact", plate.offsetHeight < 32);
+      // The levers stick out of the corners on a slant, as in the reference. Near the side of the frame they step
+      // inwards, so the frame does not cut them off.
+      // (measured as the plate is seen: a line stretched wide (scaleX) reaches further than its box, and its levers are
+      // stretched with it, so the room they need and the step inwards are counted in the plate's own pixels)
+      const sr = q("stage").getBoundingClientRect(), br = plate.getBoundingClientRect(), sx = Math.max(0.6, (view().fx?.scaleX ?? 100) / 100);
+      plate.style.setProperty("--inL", `${Math.max(0, Math.min(30, 31 - (br.left - sr.left) / sx)).toFixed(1)}px`);
+      plate.style.setProperty("--inR", `${Math.max(0, Math.min(30, 31 - (sr.right - br.right) / sx)).toFixed(1)}px`);
+      // The buttons step over the other layer when it lies right under the plate.
+      // (the block hangs on the lower left corner of the plate in every mode and never steps away from it)
+    }
+    placeCap();
+    const v = isQr() ? { color: QR.style().ink, outlineColor: QR.style().rim } : view();
+    q("fontName").textContent = isQr() ? "QR-код" : isSign() ? layName(V.layer) : fontOf(v.font).label;
     q("colDot").style.background = v.color;
     q("colDot").style.borderColor = v.outlineColor;
-    q("italic").classList.toggle("on", Boolean(fx().slant));
-    q("caps").classList.toggle("on", Boolean(isTitle() ? v.uppercase : raw().uppercase));
-    q("boxQuick").classList.toggle("on", Boolean(view().fx?.box));
+    // A sign, the footnote and the code have no slant, capitals or plate under the letters.
+    for (const k of ["italic", "caps", "boxQuick"]) q(k).classList.toggle("fs-dim", isQr() || isSign());
+    q("italic").classList.toggle("on", Boolean(fxNow().slant) && !isQr());
+    q("caps").classList.toggle("on", Boolean(isTitle() || cap ? v.uppercase : raw().uppercase));
+    q("boxQuick").classList.toggle("on", Boolean(v.fx?.box));
     q("lang").textContent = L.toUpperCase();
     placeLogo();
   }
+  /**
+   * The frame of the chosen caption (the topic, the surah and ayah, the reciter, the number's sign, the source, the QR code).
+   * The card draws the letters, so the frame lies over them: exactly on the letters, turned and slanted with them, with the
+   * same balls as the plate of a text. «Настроить» under it opens the settings of this layer.
+   */
+  const numEls = () => all(".fs-line:not(.hidden) .fs-mir [data-k=\"num\"]");
+  function capBox() {
+    if (V.layer !== "num") return SC.box(V.layer);
+    const el = numEls().at(-1), R = stage.getBoundingClientRect(), r = el?.getBoundingClientRect();
+    if (!r?.width || el.closest(".fs-anim").style.visibility === "hidden") return null;
+    // The sign is about as tall as it is wide; its line has no height of its own, whatever room its font asks for.
+    const h = r.width * 1.1;
+    return { x: r.left - R.left, y: r.top - R.top + (r.height - h) / 2, w: r.width, h, m: "", o: "" };
+  }
+  /** Is the finger on the sign of the ayah's number? */
+  const onSign = (x, y) => numEls().some((el) => {
+    const b = el.getBoundingClientRect(), h = b.width * 1.1;
+    return b.width && x > b.left - 4 && x < b.right + 4 && Math.abs(y - b.top - b.height / 2) < h / 2 + 4;
+  });
+  function placeCap() {
+    const box = q("cap"), go = q("capGo"), b = onCard() && V.picked && !logoPicked() ? capBox() : null;
+    box.classList.toggle("hidden", !b);
+    go.classList.toggle("hidden", !b || Boolean(V.open));
+    if (!b) return;
+    const pad = 6, W = stage.clientWidth, H = stage.clientHeight;
+    box.classList.toggle("mark", isQr() || isSign());
+    box.classList.toggle("num", V.layer === "num");
+    // The levers of the special effects stand all around it: a thin line gets a frame with room for them.
+    if (V.mode === "sf" && !isQr() && !isSign()) {
+      const dx = Math.max(0, 96 - b.w) / 2, dy = Math.max(0, 40 - b.h) / 2;
+      Object.assign(b, { x: b.x - dx, y: b.y - dy, w: b.w + 2 * dx, h: b.h + 2 * dy });
+      if (b.o) { const [ox, oy] = b.o.split(" ").map(parseFloat); b.o = `${ox + dx}px ${oy + dy}px`; }
+    }
+    Object.assign(box.style, { left: `${b.x - pad}px`, top: `${b.y - pad}px`, width: `${b.w + 2 * pad}px`, height: `${b.h + 2 * pad}px`, transform: b.m });
+    if (b.o) { const [ox, oy] = b.o.split(" ").map(parseFloat); box.style.transformOrigin = `${ox + pad}px ${oy + pad}px`; } else box.style.transformOrigin = "";
+    // Near the side of the frame the balls step inwards, near its top and bottom too: the frame would cut them off.
+    box.style.setProperty("--inL", `${Math.max(0, 31 - (b.x - pad)).toFixed(1)}px`);
+    box.style.setProperty("--inR", `${Math.max(0, 31 - (W - b.x - b.w - pad)).toFixed(1)}px`);
+    box.classList.toggle("attop", b.y - pad < 34);
+    box.classList.toggle("atbot", H - b.y - b.h - pad < 34);
+    if (V.open) return;
+    // Under the frame as it stands (turned, too), beside the ball of its lower corner; no room beside it, lower than the ball.
+    const S0 = stage.getBoundingClientRect(), at = (el) => { const r = el.getBoundingClientRect(); return { l: r.left - S0.left, r: r.right - S0.left, t: r.top - S0.top, b: r.bottom - S0.top }; };
+    const c = at(box), ball = at(box.querySelector(".fs-h.size")), gw = go.offsetWidth, gh = go.offsetHeight;
+    const fit = (x) => clamp(x, 8, Math.max(8, W - gw - 8)), meets = (x, y) => x < ball.r - 6 && x + gw > ball.l + 6 && y < ball.b - 6 && y + gh > ball.t + 6;
+    let x = fit((c.l + c.r - gw) / 2), y = c.b + 12;
+    if (meets(x, y)) x = fit(ball.l + 6 - gw);
+    if (meets(x, y)) { x = fit((c.l + c.r - gw) / 2); y = ball.b; }
+    if (y + gh > H - 6) y = Math.max(6, c.t - 12 - gh);
+    go.style.left = `${x}px`;
+    go.style.top = `${y}px`;
+  }
+  q("capGo").onclick = () => { haptic(); V.lookTab = "text"; fillPanes(); showTab("text"); };
   /** Play the entrance on the example when a new group of words starts. */
   // Every layer has its own entrance (the owner's rule: only the chosen layer is edited). A translation saved
   // before that follows the main text, a title left alone fades in and out the usual way (as the video does).
   const TITLE_USUAL = { anim: "fade", animMs: 150, animOutMs: 200 };
   const animStore = (id) => (id === "tr" ? s().translation : id === "title" ? s().title : s());
   const animOf = (id) => {
+    if (!(id in ANIM_EL)) return { anim: "none" }; // a caption is on screen all the time
     const o = animStore(id);
     if (id === "main" || o.anim !== undefined) return { anim: o.anim || "none", animMs: o.animMs, animOutMs: o.animOutMs };
     return id === "title" ? TITLE_USUAL : { anim: s().anim || "none", animMs: s().animMs, animOutMs: s().animOutMs };
@@ -1264,7 +1438,7 @@ export async function openFontStudio(opts = {}) {
   /** A ready shape may bring its entrance («Звёздные войны» flies away, «Шихаб» falls); a plain one takes such an entrance off. */
   function setShapeAnim(p) {
     const now = animOf(V.layer).anim, next = presetAnim(p, now);
-    if (next === now) return;
+    if (next === now || onCard()) return;
     const o = animEdit();
     o.anim = next;
     delete o.animMs;
@@ -1340,7 +1514,7 @@ export async function openFontStudio(opts = {}) {
   const guides = (v, h) => { q("gv").classList.toggle("on", v); q("gh").classList.toggle("on", h); };
   const tip = (t) => { q("hint").textContent = t; q("hint").classList.toggle("gone", !t); root.classList.toggle("tipping", Boolean(t)); };
   /** What the gesture changes, and under it the whole shape of the layer (Mi: a slant must always be in sight). */
-  const shapeTip = (head) => tip(`${head ? `${head}\n` : ""}${formLabel(fx())}`);
+  const shapeTip = (head) => tip(`${head ? `${head}\n` : ""}${isQr() || isSign() ? "" : formLabel(fxNow())}`.trim());
   /** The same after a slider or a ready shape: it stays for a moment and goes. */
   let tipTimer = 0;
   const flashTip = (head) => { shapeTip(head); clearTimeout(tipTimer); tipTimer = setTimeout(() => root && !G && tip(""), 1800); };
@@ -1352,6 +1526,11 @@ export async function openFontStudio(opts = {}) {
     const p = [...ptrs.values()], pv = posView();
     // The example stops playing while the text is held: a line that had faded out comes back and stays in sight.
     for (const id of Object.keys(ANIM_EL)) stopAnim(id);
+    if (onCard()) {
+      G = { cap: true, handle, size: sizeNow(), fx: { ...TF_NEUTRAL, ...fxNow() }, p0: p.map((x) => ({ ...x })), c: centre(), moved: false, axis: null };
+      reach(p, handle);
+      return;
+    }
     // A dragged plate keeps its shape (the owner's rule): the text may go sideways only as far as its lines fit
     // as they are. Further than that the video would have to break the lines anew.
     // The room of the lines moves with the text and keeps its width; near a side of the frame it gets narrower, but
@@ -1363,6 +1542,10 @@ export async function openFontStudio(opts = {}) {
     if (handle === "sideL" || handle === "sideR") handle = handle === "sideL" ? "edgeL" : "edgeR";
     G = { ...rowNow(), minW: handle === "edgeL" || handle === "edgeR" ? minLine() : 0.2, lo, hi, lw0: box.width / W, L: box.left / W, R: (box.left + box.width) / W, handle, x: pv.x, y: pv.y, size: sizeNow(), fx: { ...TF_NEUTRAL, ...fx() }, p0: p.map((x) => ({ ...x })), c: centre(), moved: false, axis: null };
     if (SC && !handle && p.length === 1 && !isTitle()) { G.put = carry(); const t = s().translation; G.two = { x: [s().positionX ?? 0.5, t.positionX ?? 0.5], w: [s().lineW, t.lineW] }; }
+    reach(p, handle);
+  }
+  /** How far apart the fingers are (or the finger and the middle of the plate) when a gesture begins, and at what angle. */
+  function reach(p, handle) {
     if (p.length === 2) {
       G.d = Math.hypot(p[1].x - p[0].x, p[1].y - p[0].y) || 1;
       G.a = Math.atan2(p[1].y - p[0].y, p[1].x - p[0].x);
@@ -1371,6 +1554,31 @@ export async function openFontStudio(opts = {}) {
       G.a = Math.atan2(p[0].y - G.c.y, p[0].x - G.c.x);
     }
   }
+  /**
+   * The balls and the pinch on the frame of a caption: size, turn and, in the special effects, the shape, as on the plate of a
+   * text. One finger on it carries the caption (`infoG`), the same gesture as on the card.
+   */
+  function moveCap(p) {
+    const dx = p[0].x - G.p0[0].x, dy = p[0].y - G.p0[0].y, turns = !isQr() && !isSign();
+    const spin = (a) => { if (turns) put({ fx: { rotate: snapAngle(G.fx.rotate + ((a - G.a) * 180) / Math.PI) } }); };
+    let size = false;
+    if (p.length >= 2 && G.p0.length >= 2) {
+      setSize(G.size * (Math.hypot(p[1].x - p[0].x, p[1].y - p[0].y) / G.d), G);
+      spin(Math.atan2(p[1].y - p[0].y, p[1].x - p[0].x));
+      size = true;
+    } else if (G.handle === "size") {
+      setSize(G.size * (Math.hypot(p[0].x - G.c.x, p[0].y - G.c.y) / G.d), G);
+      size = true;
+    } else if (G.handle === "rot") spin(Math.atan2(p[0].y - G.c.y, p[0].x - G.c.x));
+    else if (G.handle && turns) {
+      if (G.handle === "skew" && !G.axis) { G.axis = skewAxis(dx, dy); if (!G.axis) return; }
+      put({ fx: dragHandle(G.handle, G.fx, dx, dy, G.axis) });
+    } else return;
+    G.moved = true;
+    draw();
+    shapeTip(size ? sizeTip() : "");
+  }
+  const sizeTip = () => (isQr() ? `Размер: ${QR_SIZES.find(([k]) => k === QR.style().size)[1].toLowerCase()}` : isSign() ? `Размер ${view().sizePx}%` : handleLabel("size", fxNow(), view().sizePx));
   /**
    * While a layer is moved or its side is pulled: both margins are shaded over the whole height of the frame, and
    * the line at the top says what is held: the length of the line and the margins, the font, the anchor point
@@ -1426,6 +1634,7 @@ export async function openFontStudio(opts = {}) {
   }
   function moveGesture() {
     if (!G) return;
+    if (G.cap) { moveCap([...ptrs.values()]); return; }
     const p = [...ptrs.values()], r = stage.getBoundingClientRect(), f = fx();
     const dx = p[0].x - G.p0[0].x, dy = p[0].y - G.p0[0].y;
     if (p.length >= 2 && G.p0.length >= 2) {
@@ -1482,14 +1691,41 @@ export async function openFontStudio(opts = {}) {
   const INFO_Y = { rec: [() => s().reciter, 0.05, 0.97], topic: [() => s().title, 0.05, 0.95] };
   stage.addEventListener("pointerdown", (e) => {
     if (e.target.closest("[data-fs=modes]")) return;
+    if (e.target.closest("[data-fs=capGo]")) return;
     logoPick(false);
     let on = e.target.closest("[data-layer]");
-    if (SC && !on && ptrs.size === 0 && SC.grab(e)) {
-      // подпись суры, тема, чтец, сноска и QR-код карточки: тот же перенос, что на ней самой
-      e.preventDefault();
-      try { stage.setPointerCapture?.(e.pointerId); } catch { /* a pointer that is already gone */ }
-      infoG = { id: e.pointerId, kind: "card" };
+    // The frame of a caption: its balls, and a second finger on it, change the size and the turn (moveCap).
+    const inCap = e.target.closest("[data-fs=cap]"), ball = inCap && e.target.dataset.h;
+    const hold = () => { e.preventDefault(); try { stage.setPointerCapture?.(e.pointerId); } catch { /* a pointer that is already gone */ } };
+    if (infoG && onCard() && ptrs.size === 0 && e.pointerId !== infoG.id && infoG.kind === "card") {
+      hold();
+      SC.drop();
+      ptrs.set(infoG.id, { x: infoG.x, y: infoG.y });
+      infoG = null;
+    } else if (infoG) return;
+    if (onCard() && (ball || ptrs.size)) {
+      hold();
+      ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      startGesture(ptrs.size === 1 ? ball : null);
       return;
+    }
+    if (SC && ptrs.size === 0 && !(on && e.target.dataset.h)) {
+      // Подпись суры, тема, чтец, сноска и QR-код карточки: нажали — слой выбран и в рамке, повели — тот же перенос, что на ней
+      // самой. Строки в кадре тонкие, поэтому рядом с ней палец тоже попал; на плашке текста — только по самим буквам подписи.
+      const k = SC.hit(e.clientX, e.clientY, on ? 0 : 14) || (inCap ? V.layer : "");
+      if (k && capIds().includes(k)) {
+        hold();
+        if (k !== V.layer || !V.picked) setLayer(k);
+        SC.grab(e, k);
+        infoG = { id: e.pointerId, kind: "card", x: e.clientX, y: e.clientY };
+        return;
+      }
+      // Знак номера стоит в строке аята: нажали на него — выбран он, повели — едет аят.
+      if (on && capIds().includes("num") && onSign(e.clientX, e.clientY)) {
+        hold();
+        infoG = { id: e.pointerId, kind: "num", x: e.clientX, y: e.clientY, layer: on.dataset.layer };
+        return;
+      }
     }
     const dg = on ? "" : e.target.closest("[data-drag]")?.dataset.drag;
     if (dg === "topic" && layerOn("title")) on = q("tiSel");
@@ -1515,7 +1751,21 @@ export async function openFontStudio(opts = {}) {
     startGesture(ptrs.size === 1 ? e.target.dataset.h || null : null);
   });
   stage.addEventListener("pointermove", (e) => {
-    if (infoG && e.pointerId === infoG.id && infoG.kind === "card") { SC.drag(e); return; }
+    if (infoG && e.pointerId === infoG.id && infoG.kind === "card") {
+      infoG.x = e.clientX; infoG.y = e.clientY;
+      SC.drag(e);
+      moveRaf ||= requestAnimationFrame(() => { moveRaf = 0; if (root && infoG) placeCap(); });
+      return;
+    }
+    if (infoG && e.pointerId === infoG.id && infoG.kind === "num") {
+      if (Math.hypot(e.clientX - infoG.x, e.clientY - infoG.y) < 5) return;
+      const { x, y, layer } = infoG;
+      infoG = null;
+      setLayer(layer);
+      ptrs.set(e.pointerId, { x, y });
+      selEl().classList.add("on");
+      startGesture(null);
+    }
     if (infoG && e.pointerId === infoG.id) {
       const dy = e.clientY - infoG.y0, [of, lo, hi] = INFO_Y[infoG.kind];
       if (!infoG.moved && Math.abs(dy) < 5) return;
@@ -1531,8 +1781,14 @@ export async function openFontStudio(opts = {}) {
   });
   const up = (e) => {
     if (infoG && e.pointerId === infoG.id && infoG.kind === "card") {
+      if (moveRaf) { cancelAnimationFrame(moveRaf); moveRaf = 0; }
       infoG = null;
-      if (SC.drop()) { haptic("soft"); draw(); } else if (!V.open && V.picked) { V.picked = false; draw(); }
+      if (SC.drop()) { haptic("soft"); draw(); }
+      return;
+    }
+    if (infoG && e.pointerId === infoG.id && infoG.kind === "num") {
+      infoG = null;
+      if (e.type === "pointerup") setLayer("num");
       return;
     }
     if (infoG && e.pointerId === infoG.id) {
@@ -1563,15 +1819,18 @@ export async function openFontStudio(opts = {}) {
     layAgain();
     fitStage();
   };
+  // A long press on the letters of the card must not call the phone's own text tools: on an iPhone the magnifier with a
+  // selected word lay over the topic that was being moved (Mi's screenshot 2026-12-26). The buttons keep their taps.
+  stage.addEventListener("touchstart", (e) => { if (e.cancelable && !e.target.closest("button, input")) e.preventDefault(); }, { passive: false });
   stage.addEventListener("pointerup", up);
   stage.addEventListener("pointercancel", up);
   // Desktop: the wheel resizes.
   stage.addEventListener("wheel", (e) => {
-    const on = e.target.closest("[data-layer]");
-    if (!on) return;
+    const on = e.target.closest("[data-layer]"), cap = !on && onCard() && V.picked && e.target.closest("[data-fs=cap]");
+    if (!on && !cap) return;
     e.preventDefault();
-    if (on.dataset.layer !== V.layer || !V.picked) setLayer(on.dataset.layer);
-    setSize(sizeNow() - Math.sign(e.deltaY) * 2);
+    if (on && (on.dataset.layer !== V.layer || !V.picked)) setLayer(on.dataset.layer);
+    setSize(sizeNow() - Math.sign(e.deltaY) * (isQr() ? 1 : 2));
     changed({ refill: true, look: false });
   }, { passive: false });
 
@@ -1579,7 +1838,7 @@ export async function openFontStudio(opts = {}) {
   function looksIn(group) {
     return S.cat.looks.filter((l) => (l.group || "base") === group && l.langs.includes(layerLang()));
   }
-  const lookIdNow = () => (isTitle() ? s().title.styleId : isTr() ? s().translation.styleId : s().styleId);
+  const lookIdNow = () => (isCap() ? "" : isTitle() ? s().title.styleId : isTr() ? s().translation.styleId : s().styleId);
   function renderCards() {
     if (!V.group || !looksIn(V.group).length) V.group = lookOf(lookIdNow())?.group || "base";
     q("langRow").classList.toggle("hidden", sub() || Boolean(LK));
@@ -1597,7 +1856,9 @@ export async function openFontStudio(opts = {}) {
       paint(el.querySelector(".fs-cm"), null, full, 0.24, CARD_TEXT[L], "", L, L, sub() || opts.ayah ? -1 : 0);
       el.onclick = () => {
         // Only the chosen layer takes the look; its size, its place and the other layer stay.
-        cell.style = applyLookToLayer(s(), full, V.layer, { trSize: view().sizePx, fontOk: has(fontOf(full.font), SCRIPT[L]) });
+        const fontOk = has(fontOf(full.font), SCRIPT[L]);
+        if (isCap()) SC.capLook(V.layer, s(), full, fontOk);
+        else cell.style = applyLookToLayer(s(), full, V.layer, { trSize: view().sizePx, fontOk });
         tg?.HapticFeedback?.selectionChanged?.();
         leaveStd();
         keep();
@@ -1990,25 +2251,54 @@ export async function openFontStudio(opts = {}) {
     if (V.layer === "main") { for (const o of [st.translation, st.title]) if (o.shadow === undefined) o.shadow = st.shadow; return st; }
     return raw();
   };
-  const target = { L: () => raw(), m: () => s(), fx: () => fx(), tf: () => fx(), sh: shadowStore };
+  const target = { m: () => s(), sh: shadowStore };
+  /** One value of the chosen layer is changed by a slider, a colour or a switch. */
+  const setVal = (g, k, v) => {
+    if (g === "qr") setQr(k, v);
+    else if (g === "fx" || g === "tf") put({ fx: { [k]: v } });
+    else if (g === "L" || (g === "sh" && isCap())) put({ [k]: v });
+    else target[g]()[k] = v;
+  };
+  /**
+   * The look of the QR code is one for the user, not a part of the style. What is chosen shows at once: a shadow or a rim that
+   * was off comes on with its first change, a rim of a colour is dense enough to be seen on the picture.
+   */
+  const SH_ON = 55, RIM_ON = 90;
+  function setQr(k, v) {
+    const st = QR.style(), p = k === "shOn" ? { shA: v ? SH_ON : 0 } : { [k]: v };
+    if (["shX", "shY", "shB"].includes(k) && !st.shA) p.shA = SH_ON;
+    if (k === "rim") { p.rimA = v === "#FFFFFF" ? 38 : RIM_ON; if (!st.rimW) p.rimW = 1; }
+    if (k === "plate" && !st.plateA) p.plateA = 47;
+    QR.set(p);
+  }
   const readVal = (g, k) => {
+    if (g === "qr") return QR ? QR.style()[k] : 0;
     if (g === "pos") return k === "positionX" ? posView().x : posView().y;
-    if (g === "L") return view()[k];
-    const v = target[g]()[k];
+    if (g === "L") return isQr() ? 0 : view()[k];
+    const v = fxNow()[k];
     return v === undefined ? (g === "tf" ? TF_NEUTRAL[k] : 0) : v;
   };
-  const labelOf = (g, k, v) => (g === "pos" || k === "boxOpacity" ? `${Math.round(v * 100)}%` : `${v}${UNITS[k] ?? ""}`);
+  const labelOf = (g, k, v) => (g === "L" && k === "sizePx" && isSign() ? `${v}%` : g === "pos" || k === "boxOpacity" ? `${Math.round(v * 100)}%` : `${v}${UNITS[k] ?? ""}`);
   function fillPanes() {
-    const st = s(), v = view(), f = fx(), tr = sub();
+    const st = s(), qr = isQr() ? QR.style() : null, v = qr ? { color: "#FFFFFF", outlineColor: "#000000", outlinePx: 0, shadow: false } : view(), f = fxNow(), tr = sub();
     const size = root.querySelector('[data-r="L.sizePx"]');
-    size.min = tr ? 24 : 36;
+    [size.min, size.max] = SC && isCap() ? SC.capSize[V.layer] : [tr ? 24 : 36, 140];
+    // What this layer has at all: a sign and the footnote have no plate, no glow and no letter spacing, a caption keeps its place.
+    const sign = isSign(), cap = onCard();
+    if (V.lookTab === "box" && sign) V.lookTab = "text";
+    const hide = (k, on) => (typeof k === "string" ? q(k) : k)?.classList.toggle("hidden", on);
+    const slBox = (k) => root.querySelector(`[data-r="${k}"]`)?.closest(".fs-sl");
+    hide(root.querySelector('[data-lt="box"]'), sign);
+    hide(slBox("fx.glow"), sign);
+    hide("alignRow", cap); hide("posBox", cap);
+    q("colorLbl").textContent = V.layer === "num" ? "Цвет знака" : "Цвет текста";
     all("[data-r]").forEach((inp) => {
       const [g, k] = inp.dataset.r.split(".");
       const val = readVal(g, k);
       inp.value = val;
       show(inp.dataset.r, labelOf(g, k, val));
     });
-    const colours = { "L.color": v.color, "L.outlineColor": v.outlineColor, "m.activeWordColor": st.activeWordColor, "fx.boxColor": f.boxColor };
+    const colours = { "L.color": v.color, "L.outlineColor": v.outlineColor, "m.activeWordColor": st.activeWordColor, "fx.boxColor": f.boxColor || "#000000", ...(QR ? { "qr.ink": QR.style().ink, "qr.rim": QR.style().rim, "qr.plate": QR.style().plate } : {}) };
     for (const [key, c] of Object.entries(colours)) {
       const sw = root.querySelector(`[data-sw="${key}"]`);
       sw.querySelectorAll("[data-c]").forEach((b) => b.classList.toggle("on", b.dataset.c.toUpperCase() === c.toUpperCase()));
@@ -2017,7 +2307,7 @@ export async function openFontStudio(opts = {}) {
       own.parentElement.classList.toggle("on", !SWATCHES.some((x) => x.toUpperCase() === c.toUpperCase()));
       own.parentElement.style.setProperty("--c", c);
     }
-    const toggles = { "sh.shadow": raw().shadow ?? st.shadow, "m.popActiveWord": st.popActiveWord, "fx.box": f.box };
+    const toggles = { "sh.shadow": cap ? v.shadow : raw().shadow ?? st.shadow, "m.popActiveWord": st.popActiveWord, "fx.box": f.box, "qr.shOn": Boolean(QR?.style().shA) };
     for (const [key, on] of Object.entries(toggles)) root.querySelector(`[data-t="${key}"]`).checked = Boolean(on);
     q("activeBox").classList.toggle("hidden", tr);
     all("[data-al]").forEach((b) => b.classList.toggle("on", b.dataset.al === (raw().align || "center")));
@@ -2025,14 +2315,17 @@ export async function openFontStudio(opts = {}) {
     q("anLen").value = lw;
     q("anLenVal").textContent = `${Math.round(lineBox(room.x, room.w, FORMATS[V.fmt][0]).width)} px · ${lw}%`;
     q("anTitle").textContent = `Место: ${layName(V.layer)}`;
-    const pv = posView(), blk = blockOf(), cur = anchorOf(raw().align, pv.x, blk.w, pv.y, blk.h);
+    const pv = posView(), blk = cap ? { w: 0, h: 0 } : blockOf(), cur = cap ? 0 : anchorOf(raw().align, pv.x, blk.w, pv.y, blk.h);
     all("[data-an]").forEach((b) => b.classList.toggle("on", Number(b.dataset.an) === cur));
     // a Quran reel has no word highlighted in turn
     if (opts.ayah) q("activeBox").classList.add("hidden");
     q("boxOpts").classList.toggle("hidden", !f.box);
     q("outlineNote").classList.toggle("hidden", !f.box);
     all("[data-lt]").forEach((b) => b.classList.toggle("on", b.dataset.lt === V.lookTab));
-    all("[data-look]").forEach((p) => p.classList.toggle("hidden", p.dataset.look !== V.lookTab));
+    all("[data-look]").forEach((p) => p.classList.toggle("hidden", Boolean(qr) || p.dataset.look !== V.lookTab));
+    all("[data-qlook]").forEach((p) => p.classList.toggle("hidden", p.dataset.qlook !== V.lookTab));
+    hide("qrBox", !qr);
+    if (qr) fillQr(qr);
     all("[data-op]").forEach((b) => {
       const p = OUTLINE_PRESETS.find((x) => x.id === b.dataset.op);
       b.classList.toggle("on", !f.box && v.outlineColor.toUpperCase() === p.color && v.outlinePx === p.px && f.shadowBlur === p.blur);
@@ -2049,7 +2342,7 @@ export async function openFontStudio(opts = {}) {
     q("trLangRow").classList.toggle("hidden", Boolean(opts.ayah)); // a Quran reel has its translation chosen on the page
     // Arabic letters are joined: neither the frame nor the reel puts spacing inside an Arabic word (ass.ts `\\fsp0`), so
     // a layer of Arabic has no «Между буквами»: a slider that changes nothing reads as a broken one.
-    root.querySelector('[data-r="fx.spacing"]')?.closest(".fs-sl").classList.toggle("hidden", layerLang() === "ar");
+    hide(slBox("fx.spacing"), sign || layerLang() === "ar");
     layAgain();
     all(".fs-slt input").forEach(slFill);
   }
@@ -2061,13 +2354,40 @@ export async function openFontStudio(opts = {}) {
    * строка осталась той же ширины (правило «Строка 1000 px», `ayahPxFor` на сервере). Номер — настройка кадра этого вида.
    */
   const AL = opts.ayahLook || null;
-  const ayahLayer = () => Boolean(AL) && !isTitle() && layerLang() === "ar";
+  const ayahLayer = () => Boolean(AL) && !isTitle() && !onCard() && layerLang() === "ar";
   const MARKS = [["", "Без номера"], ["mushaf", "Мусхаф"], ["ring", "Кольцо"], ["rosette", "Узор"]];
   // the sign as the reel draws it: the mushaf's own ornate digit, the ring «۝» of Noto Naskh, the rosette of our font
   const MARK_FONT = { mushaf: "'KFGQPC Uthmanic Script HAFS'", ring: "'Noto Naskh Arabic'", rosette: "'Firdaws Ayah Rosette'" };
   const markHtml = (m) => (MARK_FONT[m] ? `<span class="fs-mk" style="font-family:${MARK_FONT[m]},serif;font-weight:${m === "mushaf" ? 400 : 700}">${m === "rosette" ? String.fromCodePoint(0xE007) : m === "ring" ? "\u06DD٧" : "٧"}</span>` : "");
+  /** The strip of the number's signs, under the writings of the ayah and as the «font» of the sign itself. */
+  function renderNums() {
+    const num = AL.num(), mark = num.on ? num.mark : "";
+    q("nums").innerHTML = MARKS.map(([m, t]) => `<button type="button" class="${m === mark ? "on" : ""}" data-mk="${m}"><span dir="rtl">${markHtml(m) || "—"}</span><b>${t}</b></button>`).join("");
+    q("nums").querySelectorAll("button").forEach((b) => (b.onclick = () => {
+      haptic();
+      AL.setNum(b.dataset.mk ? { on: true, mark: b.dataset.mk } : { on: false, mark: num.mark });
+      draw(); if (V.layer === "num" || onCard()) { fillPanes(); head(); } else renderFonts(); layAgain();
+    }));
+  }
+  /** The QR code in «Текст»: its size and the fonts of its lines; the rest of what it can is in «Все настройки QR-кода». */
+  function fillQr(st) {
+    all("[data-qs]").forEach((b) => b.classList.toggle("on", b.dataset.qs === st.size));
+    const info = st.look !== "code", ru = info && (st.ru || st.origin || st.num);
+    q("qrInk").classList.toggle("hidden", !(info && (st.ar || ru)));
+    q("qrArBox").classList.toggle("hidden", !(info && st.ar));
+    q("qrRuBox").classList.toggle("hidden", !ru);
+    q("qrShBox").classList.toggle("fs-dim2", !st.shA);
+    for (const [k, box, key, txt] of [["ar", "qrAr", "arFont", "سورة"], ["ru", "qrRu", "ruFont", "СУРА"]]) {
+      q(box).innerHTML = QR.fonts[k].map((f) => `<button type="button" class="${f.id === st[key] ? "on" : ""}" data-qf="${esc(f.id)}"><span style="font-family:'${esc(f.family)}',sans-serif;font-weight:${f.weight}">${txt}</span><b>${esc(f.label)}</b></button>`).join("");
+      q(box).querySelectorAll("button").forEach((b) => (b.onclick = () => { QR.set({ [key]: b.dataset.qf }); haptic(); draw(); fillPanes(); }));
+    }
+  }
   function renderFonts() {
-    const tr = sub(), sc = SCRIPT[layerLang()], cur = raw().font, ay = ayahLayer();
+    const sign = isSign(), qr = isQr();
+    q("fonts").classList.toggle("hidden", sign || qr);
+    q("fontsLbl").classList.toggle("hidden", sign || qr);
+    if (sign || qr) { q("numBox").classList.toggle("hidden", V.layer !== "num"); if (V.layer === "num") renderNums(); return; }
+    const cv = isCap() ? view() : null, tr = sub() && V.layer !== "rec", sc = SCRIPT[layerLang()], cur = cv ? (cv.auto ? "auto" : cv.font) : raw().font, ay = ayahLayer();
     let good = S.cat.fonts.filter((f) => has(f, sc));
     q("fontsLbl").textContent = ay ? "Написание аята" : "Шрифт";
     q("fonts").classList.toggle("fs-ayahs", ay);
@@ -2079,12 +2399,7 @@ export async function openFontStudio(opts = {}) {
       const words = (opts.sample?.ar || AYAH.ar).split(/\s+/).filter((w) => !/^\u06DD/.test(w)).slice(0, 2).join(" ");
       q("fonts").innerHTML = good.map((f) => `<button type="button" class="${f.id === cur ? "on" : ""}" data-font="${esc(f.id)}">
         <span dir="rtl" style="font-family:'${esc(f.family)}',serif;font-weight:${f.weight}">${esc(words)}${markHtml(mark)}</span><b>${esc(f.label)}</b></button>`).join("");
-      q("nums").innerHTML = MARKS.map(([m, t]) => `<button type="button" class="${m === mark ? "on" : ""}" data-mk="${m}"><span dir="rtl">${markHtml(m) || "—"}</span><b>${t}</b></button>`).join("");
-      q("nums").querySelectorAll("button").forEach((b) => (b.onclick = () => {
-        haptic();
-        AL.setNum(b.dataset.mk ? { on: true, mark: b.dataset.mk } : { on: false, mark: num.mark });
-        draw(); renderFonts(); layAgain();
-      }));
+      renderNums();
     } else {
       const sample = { cyr: "Аа", lat: "Aa", ar: "بسم" }[sc];
       q("fonts").innerHTML = (tr ? `<button type="button" class="${cur === "auto" ? "on" : ""}" data-font="auto"><span>✦</span><b>Сам подберу</b></button>` : "")
@@ -2092,6 +2407,7 @@ export async function openFontStudio(opts = {}) {
         <span style="font-family:'${esc(f.family)}',sans-serif;font-weight:${f.weight}">${sample}</span><b>${esc(f.label)}</b></button>`).join("");
     }
     q("fonts").querySelectorAll("button").forEach((b) => (b.onclick = () => {
+      if (cv) { put({ font: b.dataset.font }); haptic(); changed({ refill: true }); return; }
       const o = raw(), was = o.font;
       o.font = b.dataset.font;
       if (ay) {
@@ -2181,8 +2497,15 @@ export async function openFontStudio(opts = {}) {
     if (g === "pos" && k === "positionY") putY(v);
     else if (g === "pos") own()[k] = v;
     else if (g === "L" && k === "sizePx") setSize(v);
-    else target[g]()[k] = v;
+    else setVal(g, k, v);
     show(inp.dataset.r, labelOf(g, k, v));
+    if (g === "qr") {
+      const on = root.querySelector('[data-t="qr.shOn"]'), a = QR.style().shA, sl = root.querySelector('[data-r="qr.shA"]');
+      on.checked = a > 0; q("qrShBox").classList.toggle("fs-dim2", !a);
+      if (k !== "shA" && Number(sl.value) !== a) { sl.value = a; show("qr.shA", labelOf(g, "shA", a)); slFill(sl); }
+      draw();
+      return;
+    }
     // Size, shape and place keep the chosen ready look; the look of the letters does not.
     const geometry = g === "pos" || g === "tf" || k === "sizePx";
     if (!geometry) unlook();
@@ -2190,12 +2513,12 @@ export async function openFontStudio(opts = {}) {
     keep();
     draw();
     head();
-    if (g === "tf" || k === "sizePx") flashTip(k === "sizePx" ? handleLabel("size", fx(), view().sizePx) : "");
-    if (g === "tf") { const id = transformIdOf(fx(), animOf(V.layer).anim); all("[data-tp]").forEach((b) => b.classList.toggle("on", b.dataset.tp === id)); }
+    if (g === "tf" || k === "sizePx") flashTip(k === "sizePx" ? sizeTip() : "");
+    if (g === "tf") { const id = transformIdOf(fxNow(), animOf(V.layer).anim); all("[data-tp]").forEach((b) => b.classList.toggle("on", b.dataset.tp === id)); }
   }));
   all("[data-sw]").forEach((sw) => {
     const [g, k] = sw.dataset.sw.split(".");
-    const set = (c) => { target[g]()[k] = c.toUpperCase(); haptic(); changed({ refill: true }); };
+    const set = (c) => { setVal(g, k, c.toUpperCase()); haptic(); if (g === "qr") { draw(); fillPanes(); } else changed({ refill: true }); };
     sw.querySelectorAll("[data-c]").forEach((b) => (b.onclick = () => set(b.dataset.c)));
     sw.querySelector("[data-cc]").addEventListener("input", (e) => set(e.target.value));
   });
@@ -2215,21 +2538,23 @@ export async function openFontStudio(opts = {}) {
   root.addEventListener("pointerdown", endPick, true);
   all("[data-t]").forEach((inp) => inp.addEventListener("change", () => {
     const [g, k] = inp.dataset.t.split(".");
-    target[g]()[k] = inp.checked;
+    setVal(g, k, inp.checked);
+    if (g === "qr") { draw(); fillPanes(); return; }
     changed({ refill: k === "box" });
   }));
   all("[data-lt]").forEach((b) => (b.onclick = () => { V.lookTab = b.dataset.lt; fillPanes(); fitStage(); }));
   all("[data-op]").forEach((b) => (b.onclick = () => {
     const p = OUTLINE_PRESETS.find((x) => x.id === b.dataset.op);
-    Object.assign(raw(), { outlineColor: p.color, outlinePx: p.px });
-    Object.assign(fx(), { shadowBlur: p.blur, box: false });
+    // (made for the big letters of a text: on a small caption the outline is thinner by as much)
+    const thin = isCap() && !isSign() ? Math.min(1, view().sizePx / 72) : isSign() ? 0.5 : 1;
+    put({ outlineColor: p.color, outlinePx: Math.max(0.5, Math.round(p.px * thin * 2) / 2), fx: isSign() ? {} : { shadowBlur: p.blur, box: false } });
     haptic();
     changed({ refill: true });
   }));
   all("[data-tp]").forEach((b) => {
     const p = TRANSFORM_PRESETS.find((x) => x.id === b.dataset.tp);
     b.querySelector("b").style.transform = lineTransform(transformOf(p), 0.12);
-    b.onclick = () => { Object.assign(fx(), transformOf(p)); setShapeAnim(p); haptic(); changed({ refill: true, look: false }); fitStage(); flashTip(p.title); };
+    b.onclick = () => { put({ fx: transformOf(p) }); setShapeAnim(p); haptic(); changed({ refill: true, look: false }); fitStage(); flashTip(p.title); };
   });
   all("[data-a]").forEach((b) => (b.onclick = () => { const o = animEdit(); o.anim = b.dataset.a; delete o.animMs; /* a new effect starts with its own length */ haptic(); changed({ refill: true, look: false }); playAnim(V.layer); }));
   /**
@@ -2238,7 +2563,7 @@ export async function openFontStudio(opts = {}) {
    * (Mi 2026-12-12: «тапнул, он на один пролистнулся; следующий тап ещё на один»). Measured before the tap rebuilds
    * the strip, turned on the next frame, smoothly, like a carousel.
    */
-  for (const id of ["fonts", "tfPresets"]) nudgeStrip(q(id));
+  for (const id of ["fonts", "tfPresets", "laySeg"]) nudgeStrip(q(id));
   all(".fs-sw, .fs-ochips").forEach(nudgeStrip);
   function nudgeStrip(strip) {
     strip.addEventListener("click", (e) => {
@@ -2253,6 +2578,8 @@ export async function openFontStudio(opts = {}) {
       requestAnimationFrame(() => strip.scrollBy({ left: dx, behavior: "smooth" }));
     }, true);
   }
+  all("[data-qs]").forEach((b) => (b.onclick = () => { QR.set({ size: b.dataset.qs }); haptic(); draw(); fillPanes(); }));
+  q("qrAll").onclick = () => { haptic(); QR.all(() => { if (root) { draw(); fillPanes(); } }); };
   q("arFont").onchange = () => { s().arabicFont = q("arFont").value; changed(); };
   q("trPlace").onchange = () => {
     const t = s().translation, place = q("trPlace").value;
@@ -2280,10 +2607,9 @@ export async function openFontStudio(opts = {}) {
     holdRow(at.row, at.top0, at.mid0, at.y0);
     changed({ refill: true, look: false });
   };
-  q("tfReset").onclick = () => { Object.assign(fx(), TF_NEUTRAL); setShapeAnim({}); haptic("medium"); changed({ refill: true, look: false }); flashTip("Текст выровнен"); };
+  q("tfReset").onclick = () => { put({ fx: { ...TF_NEUTRAL } }); setShapeAnim({}); haptic("medium"); changed({ refill: true, look: false }); flashTip("Текст выровнен"); };
   q("fxReset").onclick = () => {
-    Object.assign(fx(), { shadowX: 0, shadowY: 0, shadowBlur: 0, glow: 0 });
-    if (!sub()) s().shadow = false;
+    put({ fx: { shadowX: 0, shadowY: 0, shadowBlur: 0, glow: 0 }, ...(isCap() || !sub() ? { shadow: false } : {}) });
     haptic("medium");
     changed({ refill: true });
   };

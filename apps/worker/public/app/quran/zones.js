@@ -83,10 +83,10 @@ export function logoBaseY(logo, frameH, logoH) {
 // ---------- сноска «Источник» (Mi 2026-12-22) ----------
 /** Вид сноски, те же числа, что в packages/shared/src/source-look.ts; строки приходят с сервера уже разложенными. */
 export const SOURCE_LOOK = { family: "Golos Text", boldWeight: 700, textWeight: 500, lh: 1.21, gap: 4, color: "#FFFFFF", dim: "#E6E6E6", rule: { w: 96, h: 3, gap: 14 } };
-/** Где стоит сноска: левый край и низ (px кадра); как sourcePlace там же. */
-export function sourcePlace(deco, W, H) {
+/** Где стоит сноска: левый край и низ (px кадра); как sourcePlace там же. `k` — её размер, выбранный в редакторе (1 — обычный). */
+export function sourcePlace(deco, W, H, k = 1) {
   const tall = H / W > 1.5, fb = frameBars(deco, W, H), low = tall ? 0.86 * H : 0.94 * H;
-  return { x: (W - 920) / 2, bottom: Math.round(Math.min(low, fb.bottom > 0 ? (1 - fb.bottom) * H - 40 : low)) };
+  return { x: Math.round(Math.min((W - 920) / 2, (W - (tall ? 780 : 920) * k) / 2)), bottom: Math.round(Math.min(low, fb.bottom > 0 ? (1 - fb.bottom) * H - 40 : low)) };
 }
 /** Тонкая линия над сноской: золотая у видов с золотыми линиями, у остальных белая. */
 export const sourceRuleColor = (deco) => (deco?.color && ((deco.line ?? "none") !== "none" || deco.barEdge === "gold") ? deco.color : SOURCE_LOOK.color);
